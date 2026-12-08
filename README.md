@@ -57,6 +57,19 @@ queued once per tenant per stage.
    `.../darajaValidation?token=…` and `.../darajaConfirmation?token=…`.
 3. Ask Safaricom to enable external validation on the shortcode.
 
+## SMS reminders (Africa's Talking)
+
+Chosen 8 Dec 2026. Reminders queue daily at 08:00 Nairobi (D-3, D+1, D+5) and
+are sent through Africa's Talking when `AT_USERNAME` is set; a reminder older
+than 2 days is marked expired instead of being sent late.
+
+1. Create an Africa's Talking account; in the **sandbox** app, generate an API key.
+2. `firebase functions:secrets:set AT_API_KEY`, and set `AT_USERNAME=sandbox`,
+   `AT_ENV=sandbox` in `functions/.env.<project-id>` (see `functions/.env.example`).
+3. Call `sendTestSms` (admin only) and watch the message arrive in the AT simulator.
+4. For live: create a live app, top up, apply for an alphanumeric sender ID,
+   then set `AT_ENV=live`, `AT_USERNAME=<app username>`, `AT_SENDER_ID=<id>`.
+
 ## Decided (8 Dec 2026)
 
 One landlord per workbook; balance b/f dated October; November payments dated

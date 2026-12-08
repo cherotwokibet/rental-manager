@@ -11,7 +11,8 @@ import { ACCEPT, REJECT_ACCOUNT, C2BCallback, accountKey, amountCents, nairobiPe
 import { generateStatement } from "./statements";
 import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
-import { defineSecret } from "firebase-functions/params";
+import { defineSecret, defineString } from "firebase-functions/params";
+import { africasTalking } from "./sms/africastalking";
 import type { Invoice, Payment } from "./domain/types";
 
 initializeApp();
@@ -189,12 +190,39 @@ export const monthlyStatements = onSchedule(
   },
 );
 
-/** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send if a provider is configured. */
+// Africa's Talking. Leave AT_USERNAME empty to queue without sending.
+const atUsername = defineString("AT_USERNAME", { default: "" });
+const atEnv = defineString("AT_ENV", { default: "sandbox", input: { select: { options: [{ value: "sandbox" }, { value: "live" }] } } });
+const atSenderId = defineString("AT_SENDER_ID", { default: "" });
+const atApiKey = defineSecret("AT_API_KEY");
+
+function smsProvider() {
+  if (!atUsername.value()) return NO_PROVIDER;
+  return africasTalking({
+    username: atUsername.value(), apiKey: atApiKey.value(), senderId: atSenderId.value() || undefined,
+    env: atEnv.value() === "live" ? "live" : "sandbox",
+  });
+}
+
+/** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
 export const dailyReminders = onSchedule(
-  { region: REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi" },
+  { region: REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
   async () => {
     const queued = await queueReminders(db);
-    const sent = await sendQueued(db, NO_PROVIDER); // TODO: SMS provider adapter once chosen
+    const sent = await sendQueued(db, smsProvider());
     logger.info("reminders", { queued, sent });
   },
 );
+
+/** Admin: send one test SMS to a number, to check the Africa's Talking setup. */
+export const sendTestSms = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, to } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin"]);
+  const p = smsProvider();
+  if (!p) throw new HttpsError("failed-precondition", "No SMS provider configured (AT_USERNAME is empty)");
+  try {
+    return await p.send(String(to), "Test message from the rental manager. No action needed.");
+  } catch (e) {
+    throw new HttpsError("internal", String(e));
+  }
+});

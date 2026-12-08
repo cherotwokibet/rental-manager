@@ -22,3 +22,4 @@ app/.packages
 .idea/
 .vscode/
 functions/.secret.local
+!.env.example

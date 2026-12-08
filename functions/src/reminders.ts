@@ -53,7 +53,13 @@ export async function sendQueued(db: Firestore, provider: SmsProvider | null, li
   if (!provider) return 0;
   const q = await db.collectionGroup("messages").where("status", "==", "queued").limit(limit).get();
   let sent = 0;
+  const now = Date.now();
   for (const m of q.docs) {
+    // A reminder that waited more than 2 days (no provider, outage) is stale: never send it late.
+    if (now - new Date(m.get("createdAt")).getTime() > 2 * 86_400_000) {
+      await m.ref.update({ status: "expired" });
+      continue;
+    }
     try {
       const r = await provider.send(m.get("to"), m.get("text"));
       await m.ref.update({ status: "sent", provider: provider.name, providerId: r.id, sentAt: new Date().toISOString(), costCents: r.costCents ?? null });
