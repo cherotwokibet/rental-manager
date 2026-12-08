@@ -22,6 +22,7 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
   return {
     landlord: {
       id: landlord.id, name: landlord.get("name"), commissionBps: landlord.get("commissionBps") ?? null,
+      commissionPlaceholder: landlord.get("commissionPlaceholder") === true,
       residency: landlord.get("residency") ?? "resident", mriWithholding: landlord.get("mriWithholding") === true,
     },
     period,

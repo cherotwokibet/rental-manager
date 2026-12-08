@@ -7,6 +7,8 @@ export interface StatementInputs {
     name: string;
     /** Management commission in basis points of rent collected (1000 = 10%). null = not agreed yet. */
     commissionBps: number | null;
+    /** True while the rate is a placeholder, not one agreed with the landlord. */
+    commissionPlaceholder?: boolean;
     residency: "resident" | "non_resident";
     /** Agency appointed as rental income tax agent for this landlord. Off for the pilot. */
     mriWithholding: boolean;
@@ -94,7 +96,12 @@ export function buildStatement(i: StatementInputs): Statement {
 
   let commission = 0;
   if (i.landlord.commissionBps == null) warnings.push("Commission rate not set for this landlord: commission shown as 0");
-  else commission = pct(rentCollected, i.landlord.commissionBps);
+  else {
+    commission = pct(rentCollected, i.landlord.commissionBps);
+    if (i.landlord.commissionPlaceholder) {
+      warnings.push(`Commission uses a placeholder rate of ${i.landlord.commissionBps / 100}%, not yet agreed with the landlord`);
+    }
+  }
 
   let tax: Statement["tax"] = { rule: "none", rateBps: 0, baseCents: 0, note: "Agency is not a rental income tax agent for this landlord; landlord files MRI on eRITS" };
   if (i.landlord.mriWithholding) {

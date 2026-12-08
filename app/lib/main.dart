@@ -10,7 +10,9 @@ import 'board.dart';
 /// Local development runs against the Firebase emulators with a demo project.
 /// Real projects pass their own options via --dart-define (see README).
 const useEmulators = bool.fromEnvironment('USE_EMULATORS', defaultValue: true);
-const agencyId = String.fromEnvironment('AGENCY_ID', defaultValue: 'pilot');
+const agencyId = String.fromEnvironment('AGENCY_ID', defaultValue: 'demo');
+/// Shows the Demo screen (mock M-Pesa, invoicing, reminders). Backend must also have DEMO_MODE=true.
+const demoControls = bool.fromEnvironment('DEMO', defaultValue: useEmulators);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

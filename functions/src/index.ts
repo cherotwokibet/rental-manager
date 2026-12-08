@@ -5,7 +5,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { onCall, onRequest, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
-import { AlreadyPosted, postInvoice, postPayment, reverseEntry } from "./ledger/post";
+import { AlreadyPosted, postPayment, reverseEntry } from "./ledger/post";
 import { MPESA_RECEIPT, toCents } from "./domain/ledger";
 import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
@@ -14,7 +14,9 @@ import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
-import type { Invoice, Payment } from "./domain/types";
+import { mockSms } from "./sms/mock";
+import { generateInvoices } from "./invoicing";
+import type { Payment } from "./domain/types";
 
 initializeApp();
 const db = getFirestore();
@@ -67,24 +69,8 @@ export const reverseLedgerEntry = onCall({ region: REGION }, async (req) => {
 export const generateMonthlyInvoices = onSchedule(
   { region: REGION, schedule: "0 6 1 * *", timeZone: "Africa/Nairobi" },
   async () => {
-    const now = new Date();
-    const p = period(now);
-    const agencies = await db.collection("agencies").get();
-    for (const a of agencies.docs) {
-      const leases = await a.ref.collection("leases").where("status", "==", "active").get();
-      let made = 0;
-      for (const l of leases.docs) {
-        const rent = l.get("rentCents") as number;
-        if (!rent) continue;
-        const inv: Invoice = {
-          id: `${l.id}-${p}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
-          period: p, lines: [{ account: "rent", amountCents: rent, description: `Rent ${p}` }],
-          totalCents: rent, issuedAt: now.toISOString(), dueDate: `${p}-05`, source: "scheduler", // GUESS: due on the 5th
-        };
-        try { await postInvoice(db, a.id, inv); made++; } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
-      }
-      logger.info("invoices generated", { agency: a.id, period: p, made });
-    }
+    const made = await generateInvoices(db, period(new Date()));
+    logger.info("invoices generated", made);
   },
 );
 
@@ -158,11 +144,12 @@ export const monthlyStatements = onSchedule(
 
 // Africa's Talking. Leave AT_USERNAME empty to queue without sending.
 const atUsername = defineString("AT_USERNAME", { default: "" });
-const atEnv = defineString("AT_ENV", { default: "sandbox", input: { select: { options: [{ value: "sandbox" }, { value: "live" }] } } });
+const atEnv = defineString("AT_ENV", { default: "sandbox", input: { select: { options: [{ value: "mock" }, { value: "sandbox" }, { value: "live" }] } } });
 const atSenderId = defineString("AT_SENDER_ID", { default: "" });
 const atApiKey = defineSecret("AT_API_KEY");
 
 function smsProvider() {
+  if (atEnv.value() === "mock") return mockSms;
   if (!atUsername.value()) return NO_PROVIDER;
   return africasTalking({
     username: atUsername.value(), apiKey: atApiKey.value(), senderId: atSenderId.value() || undefined,
@@ -191,4 +178,57 @@ export const sendTestSms = onCall({ region: REGION, secrets: [atApiKey] }, async
   } catch (e) {
     throw new HttpsError("internal", String(e));
   }
+});
+
+// ---------------------------------------------------------------------------
+// Demo controls. Only exist when DEMO_MODE=true (emulator / demo project):
+// they let a presenter run a month of operations without real M-Pesa or SMS.
+// ---------------------------------------------------------------------------
+const demoMode = defineString("DEMO_MODE", { default: "false" });
+function requireDemo(req: CallableRequest, agencyId: string) {
+  if (demoMode.value() !== "true") throw new HttpsError("failed-precondition", "Demo controls are off (DEMO_MODE)");
+  return requireStaff(req, agencyId, ["admin"]);
+}
+const nairobiTransTime = (d: Date) =>
+  new Date(d.getTime() + 3 * 3_600_000).toISOString().replace(/[-:T]/g, "").slice(0, 14);
+
+/** Issue rent invoices for a month now (normally the scheduler does this on the 1st). */
+export const demoRunInvoicing = onCall({ region: REGION }, async (req) => {
+  const { agencyId, period: p } = req.data ?? {};
+  requireDemo(req, agencyId);
+  if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  return generateInvoices(db, p, { agencyId });
+});
+
+/**
+ * A tenant pays by M-Pesa: builds the callback Daraja would send and runs it
+ * through the real validation and confirmation code, so unit matching, the
+ * inbox and the duplicate guard all behave as in production.
+ */
+export const demoSimulateMpesa = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, accountTyped, amountKes, name, transId } = req.data ?? {};
+  requireDemo(req, agencyId);
+  const landlord = await db.doc(`agencies/${agencyId}/landlords/${landlordId}`).get();
+  const shortcode = landlord.get("paybill.shortcode");
+  if (!shortcode) throw new HttpsError("failed-precondition", "Landlord has no paybill shortcode");
+  const cb = {
+    TransactionType: "Pay Bill",
+    TransID: String(transId || `SIM${Math.random().toString(36).slice(2, 9)}`).toUpperCase(),
+    TransTime: nairobiTransTime(new Date()), TransAmount: String(amountKes), BusinessShortCode: String(shortcode),
+    BillRefNumber: String(accountTyped ?? ""), MSISDN: "demo", FirstName: String(name ?? "DEMO TENANT"),
+  };
+  const validation = await validateC2B(db, cb);
+  if (validation.ResultCode !== "0") return { stage: "validation", accepted: false, validation, transId: cb.TransID };
+  const outcome = await confirmC2B(db, cb);
+  return { stage: "confirmation", accepted: true, outcome, transId: cb.TransID };
+});
+
+/** Run the reminder job as if it were 08:00 on a given date, sending through the configured provider. */
+export const demoRunReminders = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, date } = req.data ?? {};
+  requireDemo(req, agencyId);
+  const at = date ? new Date(`${date}T05:00:00Z`) : new Date();
+  const queued = await queueReminders(db, at);
+  const sent = await sendQueued(db, smsProvider(), 500, at);
+  return { queued, sent, provider: smsProvider()?.name ?? "none" };
 });

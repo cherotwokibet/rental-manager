@@ -1,0 +1,32 @@
+// Monthly rent invoices: one per active lease per period. Safe to re-run:
+// the invoice id is {leaseId}-{period} and posting is create-only.
+import type { Firestore } from "firebase-admin/firestore";
+import { AlreadyPosted, postInvoice } from "./ledger/post";
+import type { Invoice } from "./domain/types";
+
+export async function generateInvoices(
+  db: Firestore, period: string, opts: { agencyId?: string; now?: Date } = {},
+): Promise<Record<string, number>> {
+  const now = opts.now ?? new Date();
+  const agencies = opts.agencyId
+    ? [await db.collection("agencies").doc(opts.agencyId).get()]
+    : (await db.collection("agencies").get()).docs;
+  const out: Record<string, number> = {};
+  for (const a of agencies) {
+    const dueDay = String(a.get("settings.dueDay") ?? 5).padStart(2, "0");
+    const leases = await a.ref.collection("leases").where("status", "==", "active").get();
+    let made = 0;
+    for (const l of leases.docs) {
+      const rent = l.get("rentCents") as number;
+      if (!rent) continue;
+      const inv: Invoice = {
+        id: `${l.id}-${period}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
+        period, lines: [{ account: "rent", amountCents: rent, description: `Rent ${period}` }],
+        totalCents: rent, issuedAt: now.toISOString(), dueDate: `${period}-${dueDay}`, source: "scheduler",
+      };
+      try { await postInvoice(db, a.id, inv); made++; } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
+    }
+    out[a.id] = made;
+  }
+  return out;
+}
