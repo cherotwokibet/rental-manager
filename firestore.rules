@@ -1,27 +1,47 @@
 rules_version = '2';
-// Staff carry custom claims { agencyId, role } (admin | accounts | caretaker).
+// Users carry custom claims { agencyId, role }:
+//   admin | accounts: office staff, see the whole agency;
+//   caretaker: also propertyIds, sees and works on those buildings only;
+//   tenant: also leaseId and unitId, sees only their own lease, unit, bills and payments.
 // Money collections are append-only and written ONLY by Cloud Functions
 // (the Admin SDK bypasses these rules). No client can create, edit or delete them.
 service cloud.firestore {
   match /databases/{database}/documents {
     // Agency-wide ledger queries (statements, reports) use a collection group.
     match /{path=**}/ledgerEntries/{id} {
-      allow read: if request.auth != null && resource.data.agencyId == request.auth.token.agencyId;
+      allow read: if request.auth != null && resource.data.agencyId == request.auth.token.agencyId
+        && (request.auth.token.role in ['admin', 'accounts']
+            || (request.auth.token.role == 'tenant' && resource.data.leaseId == request.auth.token.leaseId));
     }
+    /** Office staff (admin, accounts). */
     function staffOf(agencyId) {
-      return request.auth != null && request.auth.token.agencyId == agencyId;
+      return request.auth != null && request.auth.token.agencyId == agencyId
+        && request.auth.token.role in ['admin', 'accounts'];
+    }
+    function caretakerOf(agencyId) {
+      return request.auth != null && request.auth.token.agencyId == agencyId && request.auth.token.role == 'caretaker';
+    }
+    function caretakerFor(agencyId, propertyId) {
+      return caretakerOf(agencyId) && propertyId in request.auth.token.propertyIds;
+    }
+    function tenantOf(agencyId) {
+      return request.auth != null && request.auth.token.agencyId == agencyId && request.auth.token.role == 'tenant';
+    }
+    /** A tenant reading a document that belongs to their own lease. */
+    function ownLease(agencyId) {
+      return tenantOf(agencyId) && resource.data.leaseId == request.auth.token.leaseId;
     }
     function isAdmin(agencyId) {
       return staffOf(agencyId) && request.auth.token.role == 'admin';
     }
 
     match /agencies/{agencyId} {
-      allow read: if staffOf(agencyId);
+      allow read: if staffOf(agencyId) || caretakerOf(agencyId) || tenantOf(agencyId);
       allow write: if false;
 
       // Ledger: read-only to staff, never writable by clients.
-      match /invoices/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
-      match /payments/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
+      match /invoices/{id}         { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
+      match /payments/{id}         { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /openingBalances/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /reversals/{id}        { allow read: if staffOf(agencyId); allow write: if false; }
       match /importBatches/{id}    { allow read: if staffOf(agencyId); allow write: if false; }
@@ -32,7 +52,8 @@ service cloud.firestore {
 
       // Reference data: admins edit, but never the balance projection.
       match /units/{id} {
-        allow read: if staffOf(agencyId);
+        allow read: if staffOf(agencyId) || caretakerFor(agencyId, resource.data.propertyId)
+          || (tenantOf(agencyId) && request.auth.token.unitId == id);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId',
@@ -41,9 +62,12 @@ service cloud.firestore {
         // Status changes and listings go through functions so each one is recorded.
         match /statusHistory/{h} { allow read: if staffOf(agencyId); allow write: if false; }
       }
-      match /leases/{leaseId}/ledgerEntries/{id} { allow read: if staffOf(agencyId); allow write: if false; }
+      match /leases/{leaseId}/ledgerEntries/{id} {
+        allow read: if staffOf(agencyId) || (tenantOf(agencyId) && request.auth.token.leaseId == leaseId);
+        allow write: if false;
+      }
       match /leases/{id} {
-        allow read: if staffOf(agencyId);
+        allow read: if staffOf(agencyId) || (tenantOf(agencyId) && request.auth.token.leaseId == id);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance']);
@@ -60,9 +84,33 @@ service cloud.firestore {
         allow delete: if false;
         match /commissionTerms/{termId} { allow read: if staffOf(agencyId); allow write: if false; }
       }
+      // Meter readings: caretakers write them straight to Firestore so they queue
+      // offline (basements, weak signal). Create-only; a function checks each one
+      // against the last reading and works out consumption.
+      match /meterReadings/{id} {
+        allow read: if staffOf(agencyId) || caretakerFor(agencyId, resource.data.propertyId);
+        allow create: if caretakerFor(agencyId, request.resource.data.propertyId)
+          && request.resource.data.keys().hasOnly(['unitId', 'propertyId', 'period', 'readingM3', 'readAt', 'by', 'note'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.readingM3 is number && request.resource.data.readingM3 >= 0
+          && request.resource.data.period is string && request.resource.data.period.matches('^[0-9]{4}-[0-9]{2}$')
+          && id == request.resource.data.unitId + '_' + request.resource.data.period
+          && get(/databases/$(database)/documents/agencies/$(agencyId)/units/$(request.resource.data.unitId)).data.propertyId
+             == request.resource.data.propertyId;
+        allow update, delete: if false;
+      }
+      // Repair tickets: created and moved along by functions (reportRepair, updateRepair).
+      match /repairs/{id} {
+        allow read: if staffOf(agencyId) || caretakerFor(agencyId, resource.data.propertyId) || ownLease(agencyId);
+        allow write: if false;
+      }
+      match /properties/{id} {
+        allow read: if staffOf(agencyId) || caretakerFor(agencyId, id);
+        allow write: if isAdmin(agencyId);
+      }
       match /{coll}/{id} {
-        allow read: if staffOf(agencyId) && coll in ['properties', 'tenants', 'reconciliationInbox', 'importIssues', 'expenses'];
-        allow write: if isAdmin(agencyId) && coll in ['properties', 'tenants'];
+        allow read: if staffOf(agencyId) && coll in ['tenants', 'reconciliationInbox', 'importIssues', 'expenses'];
+        allow write: if isAdmin(agencyId) && coll in ['tenants'];
         // Inbox and issues: only the status/notes fields change, by functions or admins.
         allow update: if isAdmin(agencyId) && coll in ['reconciliationInbox', 'importIssues']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'resolvedBy', 'resolvedAt']);

@@ -186,6 +186,28 @@ unit fields so no tenant data can leave. Going under repair or off the market
 takes the listing down. The Realtor Platform connection is not built yet:
 `LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
 
+## Caretakers and tenants (one app, three homes)
+
+The same Flutter app shows a different home by the sign-in's role claim:
+office staff (`admin`, `accounts`) get the board; a `caretaker` (with
+`propertyIds`) gets phone screens for their buildings; a `tenant` (with
+`leaseId`, `unitId`) gets their own balance, how to pay (paybill and account),
+statement and repairs. `firestore.rules` limit each role to its own data:
+caretakers see only their buildings and no payments or landlords; tenants see
+only their own unit, lease, bills, payments and repair tickets.
+
+* **Meter readings**: caretakers write `meterReadings/{unit}_{YYYY-MM}` straight
+  to Firestore (create-only), so readings save on the phone with no signal and
+  sync later. A function compares each with the last one: first reading is a
+  baseline, a lower reading or a jump over 3x usual use is held for checking.
+  Checked readings are billed as a water invoice (`{lease}-{month}-water`) on the
+  1st, in buildings with `properties/{p}.waterRateCents` (mock data: KES 150/m³).
+* **Repairs**: tenants and caretakers report with photos (`reportRepairTicket`);
+  caretakers and the office move them to being fixed / fixed (`updateRepairTicket`).
+  Costs on landlord statements come later (Phase 2 expenses).
+* Demo logins: `caretaker@demo.test` and `tenant@demo.test`, password `pilot-dev-only`.
+  Real tenants will sign in by phone number (not built yet).
+
 ## Decided (8 Dec 2026)
 
 One landlord per workbook; balance b/f dated October; November payments dated

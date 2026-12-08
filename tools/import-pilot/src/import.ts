@@ -88,6 +88,8 @@ async function main() {
     await a.collection("properties").doc(`${landlordId}-${PREFIX[str(p.property)] ?? slug(str(p.property))}`).set({
       landlordId, name: str(p.property), prefix: PREFIX[str(p.property)] ?? null,
       unitsInSheet: p.units, occupiedInSheet: p.occupied,
+      // Water billed from meter readings only where the sheet gives a rate per m³.
+      ...(numOrNull(p.water_rate) ? { waterRateCents: toCents(numOrNull(p.water_rate)!) } : {}),
     }, { merge: true });
   }
 

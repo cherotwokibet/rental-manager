@@ -9,7 +9,7 @@
     "build": "tsc",
     "test": "tsc && node --test lib/test/*.test.js",
     "e2e": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/emulator.e2e.js",
-    "e2e:demo": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/demo.e2e.js",
+    "e2e:demo": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demo.e2e.js",
     "serve": "npm run build && firebase emulators:start --only functions"
   },
   "dependencies": {

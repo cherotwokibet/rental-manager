@@ -8,6 +8,7 @@ import 'main.dart' show demoControls;
 import 'landlords.dart';
 import 'statements.dart';
 import 'vacancies.dart';
+import 'repairs.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
 
@@ -54,6 +55,7 @@ class _BoardScreenState extends State<BoardScreen> {
             NavigationRailDestination(icon: Icon(Icons.move_to_inbox), label: Text('Unmatched')),
             NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
             NavigationRailDestination(icon: Icon(Icons.meeting_room_outlined), label: Text('Vacancies')),
+            NavigationRailDestination(icon: Icon(Icons.build_outlined), label: Text('Repairs')),
             NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
             NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Reminders')),
             NavigationRailDestination(icon: Icon(Icons.person_outline), label: Text('Landlords')),
@@ -67,9 +69,18 @@ class _BoardScreenState extends State<BoardScreen> {
             1 => InboxList(agency: agency),
             2 => IssuesList(agency: agency),
             3 => VacanciesScreen(agency: agency),
-            4 => StatementsScreen(agency: agency),
-            5 => MessagesScreen(agency: agency),
-            6 => LandlordsScreen(agency: agency),
+            4 => ListView(padding: const EdgeInsets.all(24), children: [
+                Text('Repairs', style: Theme.of(context).textTheme.headlineSmall),
+                const SizedBox(height: 12),
+                RepairList(
+                  agency: agency,
+                  canUpdate: true,
+                  query: agency.collection('repairs').orderBy('createdAt', descending: true).limit(200),
+                ),
+              ]),
+            5 => StatementsScreen(agency: agency),
+            6 => MessagesScreen(agency: agency),
+            7 => LandlordsScreen(agency: agency),
             _ => DemoScreen(agency: agency),
           },
         ),

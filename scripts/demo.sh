@@ -34,13 +34,14 @@ MOCK=/tmp/rental-mock-data.xlsx
 node tools/import-pilot/lib/tools/import-pilot/src/mock-data.js "$MOCK"
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=$PROJECT AGENCY_NAME="Demo agency" \
   node tools/import-pilot/lib/tools/import-pilot/src/import.js "$MOCK" demo
-FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 GCLOUD_PROJECT=$PROJECT \
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=$PROJECT \
   node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
 
 echo "5/5 Ready."
 cat <<TXT
   Admin app:   cd app && flutter run -d chrome
                sign in as admin@demo.test / pilot-dev-only, then open the Demo screen
+               or as caretaker@demo.test or tenant@demo.test (same password) for their phone screens
   Emulator UI: http://127.0.0.1:4000
   Check flow:  cd functions && npm run e2e:demo
   Stop:        kill the 'firebase emulators' process (or close this terminal)
