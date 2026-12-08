@@ -20,7 +20,7 @@ import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
-import { RepairError, reportRepair, updateRepair } from "./repairs";
+import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { chargesFrom, LeaseError, setLeaseCharges, startLease } from "./leases";
 import { applyPenalties } from "./penalties";
 import { PENALTY_OFF, validatePenalty } from "./domain/charges";
@@ -297,6 +297,14 @@ export const updateRepairTicket = onCall({ region: REGION }, async (req) => {
   const { agencyId, repairId, status, note } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   return updateRepair(db, agencyId, { uid, ...claims(req), role: claims(req).role! }, String(repairId), { status, note }).catch(repairErr);
+});
+
+/** Office staff record what a repair cost; it is deducted on the landlord's statement for that month. */
+export const addRepairCost = onCall({ region: REGION }, async (req) => {
+  const { agencyId, repairId, amountKes, description, period: p } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return recordRepairCost(db, agencyId, uid, String(repairId), { amountKes, description, period: p }, nairobiDate(new Date()))
+    .catch(repairErr);
 });
 
 /** The tenant's paybill and account number, so the app can show how to pay. */

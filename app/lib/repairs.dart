@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'models.dart' show kes;
 import 'statements.dart' show functions;
 
 const repairStatusLabel = {'open': 'Reported', 'in_progress': 'Being fixed', 'done': 'Fixed', 'cancelled': 'Cancelled'};
@@ -21,8 +22,17 @@ class RepairList extends StatelessWidget {
   final DocumentReference agency;
   final Query<Map<String, dynamic>> query;
   final bool canUpdate;
+
+  /// Office staff: see and add what repairs cost (charged to the landlord's statement).
+  final bool canCost;
   final String empty;
-  const RepairList({super.key, required this.agency, required this.query, this.canUpdate = false, this.empty = 'No repairs.'});
+  const RepairList(
+      {super.key,
+      required this.agency,
+      required this.query,
+      this.canUpdate = false,
+      this.canCost = false,
+      this.empty = 'No repairs.'});
 
   Future<void> _set(BuildContext context, String id, String status) async {
     try {
@@ -64,12 +74,25 @@ class RepairList extends StatelessWidget {
                       '${(d.data()['photoPaths'] as List?)?.isNotEmpty == true ? ' · ${(d['photoPaths'] as List).length} photo(s)' : ''}',
                       style: t.labelSmall),
                   if ((d.data()['photoPaths'] as List?)?.isNotEmpty == true) _Photos(paths: (d['photoPaths'] as List).cast<String>()),
-                  if (canUpdate && d['status'] != 'done' && d['status'] != 'cancelled')
-                    Wrap(spacing: 8, children: [
-                      if (d['status'] == 'open')
-                        TextButton(onPressed: () => _set(context, d.id, 'in_progress'), child: const Text('Being fixed')),
+                  if (canCost)
+                    for (final c in ((d.data()['costs'] as List?) ?? []).cast<Map>())
+                      Text('Cost${c['what'] != null ? ' (${c['what']})' : ''}: ${kes((c['amountCents'] as num).toInt())} on the ${c['period']} statement',
+                          style: t.bodySmall),
+                  Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    if (canUpdate && d['status'] == 'open')
+                      TextButton(onPressed: () => _set(context, d.id, 'in_progress'), child: const Text('Being fixed')),
+                    if (canUpdate && d['status'] != 'done' && d['status'] != 'cancelled')
                       TextButton(onPressed: () => _set(context, d.id, 'done'), child: const Text('Mark fixed')),
-                    ]),
+                    if (canCost && d['status'] != 'cancelled')
+                      TextButton.icon(
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: Text(d.data()['totalCostCents'] == null
+                            ? 'Add cost'
+                            : 'Add cost (so far ${kes((d['totalCostCents'] as num).toInt())})'),
+                        onPressed: () => showDialog(
+                            context: context, builder: (_) => _CostDialog(agency: agency, repair: d)),
+                      ),
+                  ]),
                 ]),
               ),
             ),
@@ -174,6 +197,81 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
           child: FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? 'Sending…' : 'Send')),
         ),
       ]),
+    );
+  }
+}
+
+
+class _CostDialog extends StatefulWidget {
+  final DocumentReference agency;
+  final QueryDocumentSnapshot<Map<String, dynamic>> repair;
+  const _CostDialog({required this.agency, required this.repair});
+  @override
+  State<_CostDialog> createState() => _CostDialogState();
+}
+
+class _CostDialogState extends State<_CostDialog> {
+  final _amount = TextEditingController();
+  final _what = TextEditingController();
+  late final _period = TextEditingController(text: () {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2, '0')}';
+  }());
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _save() async {
+    final amount = num.tryParse(_amount.text.trim().replaceAll(',', ''));
+    if (amount == null) {
+      setState(() => _error = 'Enter the cost in shillings');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await functions.httpsCallable('addRepairCost').call({
+        'agencyId': widget.agency.id,
+        'repairId': widget.repair.id,
+        'amountKes': amount,
+        'description': _what.text.trim(),
+        'period': _period.text.trim(),
+      });
+      if (mounted) Navigator.pop(context);
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Cost: ${widget.repair['unitId']} · ${widget.repair['title']}'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Paid by the landlord: deducted on their statement for the month below.',
+              style: Theme.of(context).textTheme.bodySmall),
+          TextField(
+            controller: _amount,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Cost', prefixText: 'KES '),
+          ),
+          TextField(controller: _what, decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)')),
+          TextField(controller: _period, decoration: const InputDecoration(labelText: 'Statement month (YYYY-MM)')),
+          if (_error != null) Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+      ],
     );
   }
 }

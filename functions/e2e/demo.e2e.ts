@@ -395,3 +395,19 @@ test("statements are emailed to the landlord through the mock sender, once per v
   });
   assert.equal(r.status, 403, "email address changes go through updateLandlordContact");
 });
+
+test("a repair cost is deducted on the landlord's statement for its month, with the item listed", async () => {
+  const u = (await A.collection("units").where("landlordId", "==", LANDLORD).where("status", "==", "occupied").limit(1).get()).docs[0];
+  const { id } = await call("reportRepairTicket", { unitId: u.id, title: "Leaking kitchen tap" });
+  await assert.rejects(call("addRepairCost", { repairId: id, amountKes: -5 }), /cost in shillings/);
+  const before = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2027-03" });
+  const c1 = await call("addRepairCost", { repairId: id, amountKes: 1200, description: "new tap", period: "2027-03" });
+  const c2 = await call("addRepairCost", { repairId: id, amountKes: 800, description: "plumber", period: "2027-03" });
+  assert.equal(c1.expenseId, `repair-${id}-1`);
+  assert.equal(c2.totalCostCents, 200_000);
+  const after = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2027-03" });
+  assert.equal(after.netPayoutCents, before.netPayoutCents - 200_000);
+  const st = (await A.collection("landlordStatements").doc(after.id).get()).data()!;
+  assert.deepEqual(st.expenseItems.map((e: { amountCents: number }) => e.amountCents).sort(), [120_000, 80_000].sort());
+  assert.match(st.expenseItems[0].description, /^Repair: Leaking kitchen tap/);
+});

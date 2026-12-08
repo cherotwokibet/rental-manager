@@ -78,6 +78,7 @@ class _BoardScreenState extends State<BoardScreen> {
                 RepairList(
                   agency: agency,
                   canUpdate: true,
+                  canCost: true,
                   query: agency.collection('repairs').orderBy('createdAt', descending: true).limit(200),
                 ),
               ]),

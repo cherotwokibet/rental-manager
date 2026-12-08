@@ -28,7 +28,7 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false), settings.penalty {enabled, type `percent`/`flat`, value (bps or cents), graceDays} (off) |
 | `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commission (latest terms; mirrored commissionBps, commissionPlaceholder), mriWithholding (switch, off), email, emailStatements (monthly auto-send; both set by `updateLandlordContact` only) |
 | `…/meterReadings/{unit}_{YYYY-MM}` | caretaker (create-only) + functions | no | unitId, propertyId, period, readingM3, readAt, by; **set by function:** previousM3, consumptionM3, status (`baseline`/`ok`/`check`), reason, billedInvoiceId |
-| `…/repairs/{id}` | functions | no | unitId, propertyId, leaseId (tenant's tickets), title, description, photoPaths, reportedBy, reportedByRole, status (`open`/`in_progress`/`done`/`cancelled`), history[] |
+| `…/repairs/{id}` | functions | no | unitId, propertyId, leaseId (tenant's tickets), title, description, photoPaths, reportedBy, reportedByRole, status (`open`/`in_progress`/`done`/`cancelled`), history[], **office:** costs[{expenseId, amountCents, period, description, what}], totalCostCents |
 | `…/units/{u}/statusHistory/{id}` | functions only | no | from, to, at, by, note, moveOutDate, leaseEnded |
 | `…/landlords/{id}/commissionTerms/{YYYY-MM}` | functions only | no | rateBps, basis (`rent_collected`/`rent_billed`), flatMonthlyCents, vatBps (0 or 1600), effectiveFrom, placeholder, setBy, setAt |
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
@@ -42,7 +42,7 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `…/landlordStatements/{landlordId}-{period}-v{n}` | functions | **no** | snapshot of the calculation (lines, totals, tax rule, warnings), version, pdfPath in Storage |
 | `…/statementEmails/{statementId}` | functions | status only | landlordId, period, version, to, subject, text, attachment, provider, status (`sent`/`failed`), messageId, error, sendCount, sentAt |
 | `…/messages/{leaseId}-{period}-{kind}` | functions | status only | reminder outbox: to, channel, kind (`due_soon`/`overdue_1`/`overdue_5`), text, status (`queued`/`sent`/`failed`) |
-| `…/expenses/{id}` | admin | yes | landlordId, unitId, period, description, amountCents (Phase 2 screen; already deducted on statements) |
+| `…/expenses/{id}` | admin + functions | yes | landlordId, unitId, period, description, amountCents, source (`repair` from addRepairCost, with repairId); deducted and listed on statements (`expenseItems`) |
 | `…/importIssues/{id}` | import tool | status only | source file/sheet/row, unitCode, text, status (`open`/`resolved`) |
 | `…/importBatches/{id}` | import tool | no | file, loadedAt, counts, checks |
 

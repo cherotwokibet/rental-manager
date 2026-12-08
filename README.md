@@ -248,6 +248,16 @@ Only a mock sender exists (`EMAIL_ENV=mock`, set by `scripts/demo.sh`). With no
 `EMAIL_ENV`, sending is refused, so nothing goes out until a provider is chosen.
 The demo's first landlord gets the made-up address landlord@example.com.
 
+## Repair costs
+
+Office staff add what a repair cost on the Repairs screen ("Add cost",
+`addRepairCost`): an amount, what it was for, and the statement month (this
+month by default). Each cost becomes an expense (`expenses/repair-{id}-{n}`,
+source `repair`) for the unit's landlord and is deducted on that month's
+statement, where it is listed item by item (screen and PDF). A repair can have
+several costs, such as parts and labour. Costs are shown to office staff only.
+GUESS: the landlord pays every repair; charging damage to a tenant is not built.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:
