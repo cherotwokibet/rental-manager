@@ -126,6 +126,7 @@ class _StatementCard extends StatelessWidget {
             const SizedBox(width: 8),
             Text('version ${d['version']}', style: t.bodySmall),
             const Spacer(),
+            _EmailButton(doc: doc),
             if (d['pdfPath'] != null)
               TextButton.icon(
                 icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -141,6 +142,8 @@ class _StatementCard extends StatelessWidget {
             kv('Rent billed', kes(c('rentBilledCents'))),
             kv('Rent collected', kes(c('rentCollectedCents'))),
             kv('Water collected', kes(c('waterCollectedCents'))),
+            if ((tot['serviceCollectedCents'] ?? 0) != 0) kv('Service charge collected', kes(c('serviceCollectedCents'))),
+            if ((tot['penaltiesCollectedCents'] ?? 0) != 0) kv('Penalties collected', kes(c('penaltiesCollectedCents'))),
             if ((tot['depositsReceivedCents'] ?? 0) != 0) kv('Deposits received (held)', kes(c('depositsReceivedCents'))),
             kv('Commission', kes(c('commissionCents'))),
             if ((tot['commissionVatCents'] ?? 0) != 0) kv('VAT on commission', kes(c('commissionVatCents'))),
@@ -155,6 +158,61 @@ class _StatementCard extends StatelessWidget {
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// Email this statement version to its landlord; shows when it was sent.
+class _EmailButton extends StatefulWidget {
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const _EmailButton({required this.doc});
+  @override
+  State<_EmailButton> createState() => _EmailButtonState();
+}
+
+class _EmailButtonState extends State<_EmailButton> {
+  bool _busy = false;
+
+  Future<void> _send(bool resend) async {
+    setState(() => _busy = true);
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final r = await functions.httpsCallable('emailLandlordStatement').call({
+        'agencyId': widget.doc.reference.parent.parent!.id,
+        'statementId': widget.doc.id,
+        'resend': resend,
+      });
+      final st = r.data['status'];
+      m.showSnackBar(SnackBar(
+          content: Text(st == 'sent' ? 'Emailed to ${r.data['to']}' : 'Not sent: ${r.data['error'] ?? st}')));
+    } on FirebaseFunctionsException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final ref = widget.doc.reference.parent.parent!.collection('statementEmails').doc(widget.doc.id);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: ref.snapshots(),
+      builder: (context, s) {
+        final e = s.data?.data();
+        final sent = e?['status'] == 'sent';
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          if (sent)
+            Text('Emailed ${(e!['sentAt'] as String).substring(0, 10)}${e['provider'] == 'mock' ? ' (mock)' : ''}',
+                style: t.bodySmall),
+          if (e?['status'] == 'failed') Text('Email failed: ${e!['error']}', style: t.bodySmall?.copyWith(color: Colors.red)),
+          TextButton.icon(
+            icon: const Icon(Icons.forward_to_inbox_outlined),
+            label: Text(sent ? 'Send again' : 'Email to landlord'),
+            onPressed: _busy ? null : () => _send(sent),
+          ),
+        ]);
+      },
     );
   }
 }

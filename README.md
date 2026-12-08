@@ -234,6 +234,20 @@ day. The daily job posts `{lease}-{period}-penalty` on the `penalty` account, so
 it never charges twice. Set it on the Landlords screen (`setPenaltyRule`, admin
 only). Only switch it on when the tenancy agreements provide for a penalty.
 
+## Emailing landlord statements
+
+Each landlord can have an `email` and an `emailStatements` switch (Landlords
+screen, `updateLandlordContact`, admin only). "Email to landlord" on a statement
+(`emailLandlordStatement`) sends a short summary of the totals with the PDF
+attached; tenant names are never in the email. Each statement version is sent
+once (sending again needs a deliberate "Send again"), and the result is kept in
+`statementEmails/{statementId}`. With the switch on, the monthly job on the 3rd
+emails each new statement.
+
+Only a mock sender exists (`EMAIL_ENV=mock`, set by `scripts/demo.sh`). With no
+`EMAIL_ENV`, sending is refused, so nothing goes out until a provider is chosen.
+The demo's first landlord gets the made-up address landlord@example.com.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

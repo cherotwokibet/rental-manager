@@ -49,6 +49,7 @@ service cloud.firestore {
       match /landlordStatements/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /messages/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
       match /notices/{id}          { allow read: if staffOf(agencyId); allow write: if false; }
+      match /statementEmails/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
 
       // Reference data: admins edit, but never the balance projection.
@@ -79,9 +80,9 @@ service cloud.firestore {
       match /landlords/{id} {
         allow read: if staffOf(agencyId);
         allow create: if isAdmin(agencyId)
-          && !request.resource.data.keys().hasAny(['commission', 'commissionBps', 'commissionPlaceholder']);
+          && !request.resource.data.keys().hasAny(['commission', 'commissionBps', 'commissionPlaceholder', 'email', 'emailStatements']);
         allow update: if isAdmin(agencyId)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['commission', 'commissionBps', 'commissionPlaceholder']);
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['commission', 'commissionBps', 'commissionPlaceholder', 'email', 'emailStatements']);
         allow delete: if false;
         match /commissionTerms/{termId} { allow read: if staffOf(agencyId); allow write: if false; }
       }

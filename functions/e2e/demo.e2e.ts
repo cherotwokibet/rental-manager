@@ -365,3 +365,33 @@ test("service charge and garbage on the monthly bill; late penalty once, only wh
   assert.equal(pen.totalCents, 70_000); // 10% of February's unpaid rent of 7,000
   await call("setPenaltyRule", { enabled: false, type: "percent", value: 0, graceDays: 0 });
 });
+
+test("statements are emailed to the landlord through the mock sender, once per version", async () => {
+  const OTHER = "mwangaza-properties-demo";
+  await assert.rejects(call("updateLandlordContact", { landlordId: OTHER, email: "not-an-email" }), /not an email address/);
+  await assert.rejects(call("updateLandlordContact", { landlordId: OTHER, email: "", emailStatements: true }), /add an email address/);
+  const other = await call("generateLandlordStatement", { landlordId: OTHER, period: "2026-12" });
+  await assert.rejects(call("emailLandlordStatement", { statementId: other.id }), /has no email address/);
+
+  const st = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-12" });
+  const first = await call("emailLandlordStatement", { statementId: st.id });
+  assert.equal(first.status, "sent");
+  assert.equal(first.to, "landlord@example.com");
+  const mail = (await A.collection("statementEmails").doc(st.id).get()).data()!;
+  assert.equal(mail.provider, "mock");
+  assert.match(mail.subject, /rent statement for December 2026/);
+  assert.match(mail.attachment, /^statement-2026-12-v\d+\.pdf$/);
+  const tenantNames = (await A.collection("units").where("landlordId", "==", LANDLORD).limit(20).get()).docs
+    .map((d) => d.get("tenantName")).filter(Boolean);
+  for (const n of tenantNames) assert.ok(!mail.text.includes(n), `tenant name ${n} in email`);
+
+  assert.equal((await call("emailLandlordStatement", { statementId: st.id })).status, "already_sent");
+  assert.equal((await call("emailLandlordStatement", { statementId: st.id, resend: true })).status, "sent");
+  assert.equal((await A.collection("statementEmails").doc(st.id).get()).get("sendCount"), 2);
+
+  const r = await fetch(`http://127.0.0.1:8080/v1/projects/demo-rental-manager/databases/(default)/documents/agencies/demo/landlords/${LANDLORD}?updateMask.fieldPaths=email`, {
+    method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${await idToken()}` },
+    body: JSON.stringify({ fields: { email: { stringValue: "someone@else.com" } } }),
+  });
+  assert.equal(r.status, 403, "email address changes go through updateLandlordContact");
+});

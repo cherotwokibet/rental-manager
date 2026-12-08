@@ -82,6 +82,20 @@ class _LandlordCard extends StatelessWidget {
             ),
           ]),
           if (paybill != null) Text('Paybill $paybill', style: t.bodySmall),
+          Row(children: [
+            Icon(Icons.mail_outline, size: 16, color: t.bodySmall?.color),
+            const SizedBox(width: 6),
+            Text(
+              d['email'] == null
+                  ? 'No email address: statements cannot be emailed'
+                  : '${d['email']} · ${d['emailStatements'] == true ? 'statements emailed each month' : 'statements emailed when you send them'}',
+              style: t.bodySmall,
+            ),
+            TextButton(
+              onPressed: () => showDialog(context: context, builder: (_) => ContactDialog(landlord: doc)),
+              child: Text(d['email'] == null ? 'Add email' : 'Change'),
+            ),
+          ]),
           const SizedBox(height: 8),
           Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(describeCommission(c, legacyBps: d['commissionBps'] as num?), style: t.titleSmall),
@@ -212,6 +226,70 @@ class _CommissionDialogState extends State<CommissionDialog> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(_error!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
             ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
+
+class ContactDialog extends StatefulWidget {
+  final QueryDocumentSnapshot<Map<String, dynamic>> landlord;
+  const ContactDialog({super.key, required this.landlord});
+  @override
+  State<ContactDialog> createState() => _ContactDialogState();
+}
+
+class _ContactDialogState extends State<ContactDialog> {
+  late final _email = TextEditingController(text: widget.landlord.data()['email'] ?? '');
+  late bool _monthly = widget.landlord.data()['emailStatements'] == true;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await functions.httpsCallable('updateLandlordContact').call({
+        'agencyId': widget.landlord.reference.parent.parent!.id,
+        'landlordId': widget.landlord.id,
+        'email': _email.text.trim(),
+        'emailStatements': _monthly,
+      });
+      if (mounted) Navigator.pop(context);
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Statement email: ${widget.landlord.data()['name']}'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email address'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Email each month automatically'),
+            subtitle: const Text('Sent on the 3rd with the PDF attached'),
+            value: _monthly,
+            onChanged: (v) => setState(() => _monthly = v),
+          ),
+          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
         ]),
       ),
       actions: [

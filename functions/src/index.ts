@@ -29,6 +29,8 @@ import { agencyDashboard } from "./dashboard";
 import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
+import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
+import { mockEmail, NO_EMAIL } from "./email";
 
 initializeApp();
 const db = getFirestore();
@@ -154,6 +156,30 @@ export const generateLandlordStatement = onCall({ region: REGION }, async (req) 
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
   const r = await generateStatement(db, getStorage().bucket(), agencyId, landlordId, p, uid);
   return { id: r.id, pdfPath: r.pdfPath, netPayoutCents: r.statement.totals.netPayoutCents, warnings: r.statement.warnings };
+});
+
+// Email: mock only until the agency picks a provider (EMAIL_ENV=mock).
+const emailEnv = defineString("EMAIL_ENV", { default: "none" });
+const emailProvider = () => (emailEnv.value() === "mock" ? mockEmail : NO_EMAIL);
+const emailErr = (e: unknown): never => {
+  if (e instanceof StatementEmailError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Office staff email a statement to its landlord. Sending the same version twice needs resend: true. */
+export const emailLandlordStatement = onCall({ region: REGION }, async (req) => {
+  const { agencyId, statementId, resend } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return emailStatement(db, getStorage().bucket(), emailProvider(), agencyId, String(statementId), uid, { resend: resend === true })
+    .catch(emailErr);
+});
+
+/** Admin: a landlord's email address, and whether statements are emailed automatically each month. */
+export const updateLandlordContact = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, email, emailStatements } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return setLandlordContact(db, agencyId, String(landlordId), email ? String(email) : null, emailStatements === true, uid)
+    .catch(emailErr);
 });
 
 /**
@@ -295,7 +321,12 @@ export const monthlyStatements = onSchedule(
     const p = period(last);
     for (const a of (await db.collection("agencies").get()).docs) {
       for (const l of (await a.ref.collection("landlords").get()).docs) {
-        await generateStatement(db, getStorage().bucket(), a.id, l.id, p, "scheduler");
+        const r = await generateStatement(db, getStorage().bucket(), a.id, l.id, p, "scheduler");
+        if (l.get("emailStatements") === true) {
+          const sent = await emailStatement(db, getStorage().bucket(), emailProvider(), a.id, r.id, "scheduler")
+            .catch((e) => ({ status: "failed", error: String(e) }));
+          if (sent.status === "failed") logger.warn("statement email failed", { agency: a.id, statement: r.id, sent });
+        }
       }
     }
   },
