@@ -1,0 +1,186 @@
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import 'statements.dart' show functions;
+
+/// 0712 345 678 / 712345678 / +254 712… -> +254712345678; null if not a Kenyan mobile.
+String? toE164(String input) {
+  final d = input.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 12 && RegExp(r'^254[17]').hasMatch(d)) return '+$d';
+  if (d.length == 10 && RegExp(r'^0[17]').hasMatch(d)) return '+254${d.substring(1)}';
+  if (d.length == 9 && RegExp(r'^[17]').hasMatch(d)) return '+254$d';
+  return null;
+}
+
+/// Tenants sign in with the phone number the agency has for them: an SMS code, no password.
+class PhoneSignIn extends StatefulWidget {
+  final VoidCallback onBack;
+  const PhoneSignIn({super.key, required this.onBack});
+  @override
+  State<PhoneSignIn> createState() => _PhoneSignInState();
+}
+
+class _PhoneSignInState extends State<PhoneSignIn> {
+  final _phone = TextEditingController();
+  final _code = TextEditingController();
+  ConfirmationResult? _pending;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _run(Future<void> Function() f) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await f();
+    } on FirebaseAuthException catch (e) {
+      setState(() => _error = switch (e.code) {
+            'invalid-verification-code' => 'That code is not right. Check the SMS and try again.',
+            'too-many-requests' => 'Too many tries. Wait a few minutes and try again.',
+            _ => e.message ?? e.code,
+          });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _send() => _run(() async {
+        final e164 = toE164(_phone.text);
+        if (e164 == null) {
+          setState(() => _error = 'Enter a Safaricom or Airtel number like 0712 345 678');
+          return;
+        }
+        final r = await FirebaseAuth.instance.signInWithPhoneNumber(e164);
+        setState(() => _pending = r);
+      });
+
+  Future<void> _confirm() => _run(() async {
+        await _pending!.confirm(_code.text.trim());
+        // Signed in: the app moves on to linking the tenancy (LinkTenancy).
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Tenant sign-in', style: t.headlineSmall),
+                const SizedBox(height: 4),
+                Text('Use the phone number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
+                const SizedBox(height: 20),
+                if (_pending == null)
+                  TextField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Phone number', hintText: '0712 345 678'),
+                    onSubmitted: (_) => _send(),
+                  )
+                else
+                  TextField(
+                    controller: _code,
+                    keyboardType: TextInputType.number,
+                    autofocus: true,
+                    decoration: InputDecoration(labelText: 'Code from the SMS', helperText: 'Sent to ${_phone.text.trim()}'),
+                    onSubmitted: (_) => _confirm(),
+                  ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ],
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: _busy ? null : (_pending == null ? _send : _confirm),
+                  child: Text(_pending == null ? 'Send code' : 'Sign in'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
+                  child: Text(_pending == null ? 'Back to staff sign-in' : 'Use a different number'),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A phone-verified account with no access yet: find the tenant's current lease.
+class LinkTenancy extends StatefulWidget {
+  final VoidCallback onLinked;
+  const LinkTenancy({super.key, required this.onLinked});
+  @override
+  State<LinkTenancy> createState() => _LinkTenancyState();
+}
+
+class _LinkTenancyState extends State<LinkTenancy> {
+  String? _error;
+  List<Map<String, dynamic>>? _choices;
+
+  @override
+  void initState() {
+    super.initState();
+    _link();
+  }
+
+  Future<void> _link([String? leaseId]) async {
+    setState(() => _error = null);
+    try {
+      final r = await functions.httpsCallable('linkMyTenancy').call({if (leaseId != null) 'leaseId': leaseId});
+      if (r.data['status'] == 'linked') {
+        widget.onLinked();
+      } else {
+        setState(() => _choices = (r.data['choices'] as List).map((c) => (c as Map).cast<String, dynamic>()).toList());
+      }
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (_error != null) ...[
+                Text(_error!, style: t.bodyLarge),
+                const SizedBox(height: 16),
+                TextButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
+              ] else if (_choices != null) ...[
+                Text('Which home?', style: t.headlineSmall),
+                const SizedBox(height: 12),
+                for (final c in _choices!)
+                  Card(
+                    child: ListTile(
+                      title: Text(c['unitId']),
+                      subtitle: Text(c['agencyName'] ?? ''),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _link(c['leaseId']),
+                    ),
+                  ),
+              ] else ...[
+                const Center(child: CircularProgressIndicator()),
+                const SizedBox(height: 16),
+                Text('Finding your home…', textAlign: TextAlign.center, style: t.bodyMedium),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -32,6 +32,8 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
+import { claimTenancy, TenancyError } from "./tenantLogin";
+import { getAuth } from "firebase-admin/auth";
 
 initializeApp();
 const db = getFirestore();
@@ -339,6 +341,16 @@ export const addRepairCost = onCall({ region: REGION }, async (req) => {
   const uid = requireStaff(req, agencyId);
   return recordRepairCost(db, agencyId, uid, String(repairId), { amountKes, description, period: p }, nairobiDate(new Date()))
     .catch(repairErr);
+});
+
+/** After phone sign-in: link the account to the tenant's current lease (tenant claims). */
+export const linkMyTenancy = onCall({ region: REGION }, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const t = req.auth.token as { phone_number?: string; role?: string; firebase?: { sign_in_provider?: string } };
+  // Only a number Firebase verified by SMS counts.
+  const phone = t.firebase?.sign_in_provider === "phone" ? t.phone_number : undefined;
+  return claimTenancy(db, getAuth(), req.auth.uid, phone, t.role, req.data?.leaseId ? String(req.data.leaseId) : undefined)
+    .catch((e) => { if (e instanceof TenancyError) throw new HttpsError("failed-precondition", e.message); throw e; });
 });
 
 /** The tenant's paybill and account number, so the app can show how to pay. */
