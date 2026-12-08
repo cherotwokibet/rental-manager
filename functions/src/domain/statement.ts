@@ -1,0 +1,134 @@
+// Monthly landlord statement: pure calculation, no Firestore.
+import type { Account, Cents, UnitUse } from "./types";
+
+export interface StatementInputs {
+  landlord: {
+    id: string;
+    name: string;
+    /** Management commission in basis points of rent collected (1000 = 10%). null = not agreed yet. */
+    commissionBps: number | null;
+    residency: "resident" | "non_resident";
+    /** Agency appointed as rental income tax agent for this landlord. Off for the pilot. */
+    mriWithholding: boolean;
+  };
+  period: string; // YYYY-MM
+  units: { code: string; use: UnitUse; tenantName: string | null; balanceCents: Cents }[];
+  /** Invoice lines issued in the period. */
+  billed: { unitId: string; account: Account; amountCents: Cents }[];
+  /** Payments whose period is the statement period. */
+  collected: { unitId: string; account: Account; amountCents: Cents }[];
+  expenses: { description: string; unitId?: string; amountCents: Cents }[];
+}
+
+export interface StatementLine {
+  unitId: string;
+  tenantName: string | null;
+  use: UnitUse;
+  rentBilledCents: Cents;
+  rentCollectedCents: Cents;
+  waterCollectedCents: Cents;
+  balanceCents: Cents;
+}
+
+export interface Statement {
+  landlordId: string;
+  landlordName: string;
+  period: string;
+  lines: StatementLine[];
+  totals: {
+    rentBilledCents: Cents;
+    rentCollectedCents: Cents;
+    residentialRentCollectedCents: Cents;
+    commercialRentCollectedCents: Cents;
+    waterCollectedCents: Cents;
+    commissionCents: Cents;
+    taxWithheldCents: Cents;
+    expensesCents: Cents;
+    netPayoutCents: Cents;
+    arrearsCents: Cents;
+    creditCents: Cents;
+  };
+  tax: { rule: "none" | "mri_7_5" | "non_resident_30"; rateBps: number; baseCents: Cents; note: string };
+  commissionBps: number | null;
+  warnings: string[];
+}
+
+/** 7.5% MRI on gross residential rent (KRA, since 1 Jan 2024). */
+export const MRI_BPS = 750;
+/** Non-resident landlords: 30% of gross rent (since 1 Jul 2026, per plan research). */
+export const NON_RESIDENT_BPS = 3000;
+
+/** Round half up to whole cents, on a non-negative base. */
+const pct = (base: Cents, bps: number) => Math.round((base * bps) / 10_000);
+
+export function buildStatement(i: StatementInputs): Statement {
+  const warnings: string[] = [];
+  const unitMap = new Map(i.units.map((u) => [u.code, u]));
+  const lineMap = new Map<string, StatementLine>();
+  const line = (unitId: string) => {
+    let l = lineMap.get(unitId);
+    if (!l) {
+      const u = unitMap.get(unitId);
+      l = {
+        unitId, tenantName: u?.tenantName ?? null, use: u?.use ?? "unknown",
+        rentBilledCents: 0, rentCollectedCents: 0, waterCollectedCents: 0, balanceCents: u?.balanceCents ?? 0,
+      };
+      lineMap.set(unitId, l);
+    }
+    return l;
+  };
+  for (const u of i.units) line(u.code);
+  for (const b of i.billed) if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
+  for (const c of i.collected) {
+    if (c.account === "rent") line(c.unitId).rentCollectedCents += c.amountCents;
+    else if (c.account === "water") line(c.unitId).waterCollectedCents += c.amountCents;
+  }
+  const lines = [...lineMap.values()].sort((a, b) => a.unitId.localeCompare(b.unitId, "en", { numeric: true }));
+
+  const sum = (f: (l: StatementLine) => number) => lines.reduce((s, l) => s + f(l), 0);
+  const rentCollected = sum((l) => l.rentCollectedCents);
+  const residential = sum((l) => (l.use === "residential" ? l.rentCollectedCents : 0));
+  const commercial = sum((l) => (l.use === "commercial" ? l.rentCollectedCents : 0));
+  const unknownUse = lines.filter((l) => l.use === "unknown" && l.rentCollectedCents > 0).length;
+  if (unknownUse) warnings.push(`${unknownUse} units with rent collected have no use (residential/commercial) recorded`);
+
+  let commission = 0;
+  if (i.landlord.commissionBps == null) warnings.push("Commission rate not set for this landlord: commission shown as 0");
+  else commission = pct(rentCollected, i.landlord.commissionBps);
+
+  let tax: Statement["tax"] = { rule: "none", rateBps: 0, baseCents: 0, note: "Agency is not a rental income tax agent for this landlord; landlord files MRI on eRITS" };
+  if (i.landlord.mriWithholding) {
+    if (i.landlord.residency === "non_resident") {
+      tax = { rule: "non_resident_30", rateBps: NON_RESIDENT_BPS, baseCents: rentCollected, note: "Non-resident landlord: 30% of gross rent" };
+    } else {
+      // Units of unknown use are treated as residential so tax is not under-withheld.
+      const base = rentCollected - commercial;
+      tax = { rule: "mri_7_5", rateBps: MRI_BPS, baseCents: base, note: "7.5% MRI on residential rent collected; commercial rent excluded" };
+    }
+  }
+  const taxWithheld = pct(tax.baseCents, tax.rateBps);
+  const expenses = i.expenses.reduce((s, e) => s + e.amountCents, 0);
+  const water = sum((l) => l.waterCollectedCents);
+  // GUESS: water collected passes to the landlord (who pays the water bill); commission is on rent only.
+  const net = rentCollected + water - commission - taxWithheld - expenses;
+  if (net < 0) warnings.push("Net payout is negative: deductions exceed collections");
+
+  return {
+    landlordId: i.landlord.id, landlordName: i.landlord.name, period: i.period, lines,
+    totals: {
+      rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
+      residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
+      waterCollectedCents: water, commissionCents: commission, taxWithheldCents: taxWithheld,
+      expensesCents: expenses, netPayoutCents: net,
+      arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
+    },
+    tax, commissionBps: i.landlord.commissionBps, warnings,
+  };
+}
+
+/** Annual MRI scope from 12 months of residential rent (KES 288,000 – 15M). */
+export function mriScope(annualResidentialCents: Cents): "exempt" | "in_scope" | "over_limit" {
+  if (annualResidentialCents < 288_000_00) return "exempt";
+  if (annualResidentialCents > 15_000_000_00) return "over_limit";
+  return "in_scope";
+}

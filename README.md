@@ -33,16 +33,46 @@ The import checks every unit's rent balance against the sheet's closing
 balance and exits non-zero if any differ. On the pilot file: 176 units, 169
 leases, 446 ledger entries, 0 mismatches. Re-running it changes nothing.
 
+## End-to-end check (emulators)
+
+With the emulators running (`--only firestore,auth,functions,storage`), the pilot
+data and dev user loaded, and `functions/.secret.local` containing
+`DARAJA_CALLBACK_TOKEN=local-dev-token`:
+
+```bash
+cd functions && npm run e2e
+```
+
+It checks: paybill validation accepts `kp 109` / `KP-109` / `Kp109` and refuses
+unknown units, other landlords' units and bad tokens; a confirmation posts once
+even when Daraja repeats it; an unknown account lands in the inbox and matching
+it posts the payment; a landlord statement and PDF are generated; reminders are
+queued once per tenant per stage.
+
+## M-Pesa setup per landlord (not done yet)
+
+1. Landlord's paybill goes live on Daraja; store `paybill.shortcode` on the landlord
+   and the Daraja keys in Secret Manager (never in Firestore).
+2. Register C2B URLs with `ResponseType: Cancelled` so validation is enforced:
+   `.../darajaValidation?token=…` and `.../darajaConfirmation?token=…`.
+3. Ask Safaricom to enable external validation on the shortcode.
+
+## Decided (8 Dec 2026)
+
+One landlord per workbook; balance b/f dated October; November payments dated
+15 Nov; water a separate account.
+
 ## First-version guesses (to confirm)
 
-* One landlord per workbook (KCB Group, Graneko).
-* Balance b/f is dated October, so it ages as 60+ days; the sheets do not say how old it is.
-* November payments are dated 15 Nov (the sheets have no dates). Jan–Oct payments are kept as
-  reference history only, since November's balance b/f already includes them.
+* Jan–Oct payments are kept as reference history only, since November's balance b/f already includes them.
+* Commission is charged on rent collected (not billed), and not on water. Water collected passes to the landlord.
+* Units with unknown use are taxed as residential when MRI withholding is on, so tax is never under-withheld.
+* Landlord statement PDFs list units and amounts but not tenant names.
+* Reminder wording is a first draft; an advocate should approve it before wider rollout.
 * Rent is due on the 1st for ageing; invoices show the 5th as the due date.
 * Water is its own account, so the rent balance matches the sheet and water is shown beside it.
 * Region `africa-south1`; neutral theme until the Realtor Platform's `packages/ui` is wired in.
-* Daraja validation/confirmation handlers are written but not yet tested against the sandbox.
+* Daraja handlers are tested on the emulator with Daraja-shaped payloads, not yet against the real sandbox.
 
 ```text
 ```

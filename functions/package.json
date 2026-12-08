@@ -2,18 +2,23 @@
   "name": "rental-manager-functions",
   "private": true,
   "main": "lib/src/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc",
     "test": "tsc && node --test lib/test/*.test.js",
+    "e2e": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/*.e2e.js",
     "serve": "npm run build && firebase emulators:start --only functions"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",
-    "firebase-functions": "^7.4.0"
+    "firebase-functions": "^7.4.0",
+    "pdfkit": "^0.21.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pdfkit": "^0.17.7",
     "typescript": "^5.9.0"
   }
 }

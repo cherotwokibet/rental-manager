@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'statements.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
 
@@ -49,6 +50,8 @@ class _BoardScreenState extends State<BoardScreen> {
             NavigationRailDestination(icon: Icon(Icons.grid_view), label: Text('Units')),
             NavigationRailDestination(icon: Icon(Icons.move_to_inbox), label: Text('Unmatched')),
             NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
+            NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
+            NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Reminders')),
           ],
         ),
         const VerticalDivider(width: 1),
@@ -56,7 +59,9 @@ class _BoardScreenState extends State<BoardScreen> {
           child: switch (_tab) {
             0 => UnitsBoard(agency: agency),
             1 => InboxList(agency: agency),
-            _ => IssuesList(agency: agency),
+            2 => IssuesList(agency: agency),
+            3 => StatementsScreen(agency: agency),
+            _ => MessagesScreen(agency: agency),
           },
         ),
       ]),

@@ -28,13 +28,16 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
 | `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commissionBps, mriWithholding (switch, off) |
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
-| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
+| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
 | `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |
 | `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
 | `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |
 | `…/payments/{paymentId}` | functions | **no** | leaseId, unitId, landlordId, amountCents, account, method (`mpesa`/`bank`/`cash`/`import`), mpesaReceipts[], period, paidAt, source, flags[] |
 | `…/leases/{leaseId}/ledgerEntries/{entryId}` | functions | **no** | agencyId, leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/…), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
 | `…/reconciliationInbox/{id}` | functions | status only | payments that could not be matched to a unit: nameAsWritten, amountCents (or null), receipts[], status (`open`/`matched`/`ignored`), matchedPaymentId |
+| `…/landlordStatements/{landlordId}-{period}-v{n}` | functions | **no** | snapshot of the calculation (lines, totals, tax rule, warnings), version, pdfPath in Storage |
+| `…/messages/{leaseId}-{period}-{kind}` | functions | status only | reminder outbox: to, channel, kind (`due_soon`/`overdue_1`/`overdue_5`), text, status (`queued`/`sent`/`failed`) |
+| `…/expenses/{id}` | admin | yes | landlordId, unitId, period, description, amountCents (Phase 2 screen; already deducted on statements) |
 | `…/importIssues/{id}` | import tool | status only | source file/sheet/row, unitCode, text, status (`open`/`resolved`) |
 | `…/importBatches/{id}` | import tool | no | file, loadedAt, counts, checks |
 

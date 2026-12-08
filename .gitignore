@@ -21,3 +21,4 @@ app/.flutter-plugins*
 app/.packages
 .idea/
 .vscode/
+functions/.secret.local

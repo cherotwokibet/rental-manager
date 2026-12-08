@@ -1,0 +1,10 @@
+rules_version = '2';
+// Statement PDFs: staff of the agency can read; only Cloud Functions write.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /statements/{agencyId}/{file} {
+      allow read: if request.auth != null && request.auth.token.agencyId == agencyId;
+      allow write: if false;
+    }
+  }
+}

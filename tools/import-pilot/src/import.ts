@@ -14,6 +14,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore, Firestore } from "firebase-admin/firestore";
 import { AlreadyPosted, postInvoice, postOpeningBalance, postPayment } from "../../../functions/src/ledger/post";
 import { MPESA_RECEIPT, toCents } from "../../../functions/src/domain/ledger";
+import { accountKey } from "../../../functions/src/domain/mpesa";
 import type { Invoice, InvoiceLine, Payment, UnitStatus, UnitUse } from "../../../functions/src/domain/types";
 
 type Row = Record<string, unknown>;
@@ -118,7 +119,7 @@ async function main() {
     const rentCents = toCents(numOrNull(u.base_rent) ?? numOrNull(o?.rent) ?? 0);
 
     await a.collection("units").doc(code).set({
-      code, label: str(u.room_as_written) || code, landlordId,
+      code, accountKey: accountKey(code), label: str(u.room_as_written) || code, landlordId,
       propertyId: `${landlordId}-${PREFIX[str(u.property)] ?? slug(str(u.property))}`, propertyName: str(u.property),
       floor: str(u.floor) || null, use: useMap[str(u.use)] ?? "unknown", baseRentCents: rentCents,
       status, currentLeaseId: leaseId, tenantName: t ? str(t.tenant_names) : null,

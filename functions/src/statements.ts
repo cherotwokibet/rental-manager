@@ -1,0 +1,111 @@
+// Landlord statements: gather the month's ledger documents, calculate, store
+// a versioned snapshot and a PDF. Statements are never edited; regenerating
+// creates the next version.
+import type { Firestore } from "firebase-admin/firestore";
+import type { Bucket } from "@google-cloud/storage";
+import PDFDocument from "pdfkit";
+import { buildStatement, Statement, StatementInputs } from "./domain/statement";
+import { formatKes } from "./domain/ledger";
+import type { Account, UnitUse } from "./domain/types";
+
+export async function gatherInputs(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<StatementInputs> {
+  const a = db.collection("agencies").doc(agencyId);
+  const [landlord, units, invoices, payments, expenses] = await Promise.all([
+    a.collection("landlords").doc(landlordId).get(),
+    a.collection("units").where("landlordId", "==", landlordId).get(),
+    a.collection("invoices").where("landlordId", "==", landlordId).where("period", "==", period).get(),
+    a.collection("payments").where("landlordId", "==", landlordId).where("period", "==", period).get(),
+    a.collection("expenses").where("landlordId", "==", landlordId).where("period", "==", period).get(),
+  ]);
+  if (!landlord.exists) throw new Error(`no landlord ${landlordId}`);
+  // Reversed payments are excluded: a reversal marker exists for their ledger entry.
+  return {
+    landlord: {
+      id: landlord.id, name: landlord.get("name"), commissionBps: landlord.get("commissionBps") ?? null,
+      residency: landlord.get("residency") ?? "resident", mriWithholding: landlord.get("mriWithholding") === true,
+    },
+    period,
+    units: units.docs.map((u) => ({
+      code: u.id, use: (u.get("use") ?? "unknown") as UnitUse, tenantName: u.get("tenantName") ?? null,
+      balanceCents: u.get("balance.totalCents") ?? 0,
+    })),
+    billed: invoices.docs.flatMap((d) =>
+      (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents }))),
+    collected: payments.docs.map((d) => ({ unitId: d.get("unitId"), account: d.get("account"), amountCents: d.get("amountCents") })),
+    expenses: expenses.docs.map((d) => ({ description: d.get("description"), unitId: d.get("unitId"), amountCents: d.get("amountCents") })),
+  };
+}
+
+export async function generateStatement(
+  db: Firestore, bucket: Bucket | null, agencyId: string, landlordId: string, period: string, by: string,
+): Promise<{ id: string; statement: Statement; pdfPath: string | null }> {
+  const statement = buildStatement(await gatherInputs(db, agencyId, landlordId, period));
+  const col = db.collection("agencies").doc(agencyId).collection("landlordStatements");
+  const prior = await col.where("landlordId", "==", landlordId).where("period", "==", period).get();
+  const version = prior.size + 1;
+  const id = `${landlordId}-${period}-v${version}`;
+  let pdfPath: string | null = null;
+  if (bucket) {
+    pdfPath = `statements/${agencyId}/${id}.pdf`;
+    await bucket.file(pdfPath).save(await renderPdf(statement, version), { contentType: "application/pdf" });
+  }
+  await col.doc(id).create({ ...statement, version, pdfPath, generatedAt: new Date().toISOString(), generatedBy: by });
+  return { id, statement, pdfPath };
+}
+
+export function renderPdf(s: Statement, version: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margin: 40 });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    const k = (c: number) => formatKes(c);
+    const less = (c: number) => (c ? `-${k(c)}` : k(0));
+    const monthName = new Date(`${s.period}-01T00:00:00Z`).toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
+    doc.fontSize(18).text(`Landlord statement: ${s.landlordName}`);
+    doc.fontSize(11).fillColor("#555").text(`${monthName} · version ${version} · generated ${new Date().toISOString().slice(0, 10)}`);
+    doc.moveDown();
+    doc.fillColor("#000").fontSize(12);
+    const rows: [string, string][] = [
+      ["Rent billed", k(s.totals.rentBilledCents)],
+      ["Rent collected", k(s.totals.rentCollectedCents)],
+      ["Water collected", k(s.totals.waterCollectedCents)],
+      [`Management commission${s.commissionBps != null ? ` (${s.commissionBps / 100}%)` : ""}`, less(s.totals.commissionCents)],
+      [`Tax withheld${s.tax.rateBps ? ` (${s.tax.rateBps / 100}%)` : ""}`, less(s.totals.taxWithheldCents)],
+      ["Expenses", less(s.totals.expensesCents)],
+    ];
+    for (const [label, v] of rows) {
+      const y = doc.y;
+      doc.text(label, 40, y);
+      doc.text(v, 360, y, { width: 190, align: "right" });
+    }
+    doc.moveTo(40, doc.y + 4).lineTo(550, doc.y + 4).stroke();
+    doc.moveDown(0.6).font("Helvetica-Bold");
+    const y = doc.y;
+    doc.text("Net due to landlord", 40, y);
+    doc.text(k(s.totals.netPayoutCents), 360, y, { width: 190, align: "right" });
+    doc.font("Helvetica").fontSize(9).fillColor("#555").moveDown(0.5)
+      .text(`Tenant balances when generated: arrears ${k(s.totals.arrearsCents)}, in credit ${k(-s.totals.creditCents)}.`, 40)
+      .text(s.tax.note, 40);
+    for (const w of s.warnings) doc.fillColor("#b45309").text(`Note: ${w}`, 40);
+    doc.moveDown().fillColor("#000").fontSize(9);
+
+    // Unit table. Tenant names are omitted: the landlord sees units and amounts only (data minimisation).
+    const cols = [40, 130, 230, 330, 420, 490];
+    const head = ["Unit", "Use", "Rent billed", "Rent paid", "Water paid", "Balance"];
+    const row = (cells: string[], bold = false) => {
+      if (doc.y > 780) doc.addPage();
+      const yy = doc.y;
+      doc.font(bold ? "Helvetica-Bold" : "Helvetica");
+      cells.forEach((c, i) => doc.text(c, cols[i], yy, { width: i < 2 ? 90 : 65, align: i < 2 ? "left" : "right", lineBreak: false }));
+      doc.moveDown(0.4);
+    };
+    row(head, true);
+    for (const l of s.lines) {
+      row([l.unitId, l.use, k(l.rentBilledCents), k(l.rentCollectedCents), k(l.waterCollectedCents), k(l.balanceCents)]);
+    }
+    doc.end();
+  });
+}

@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 
 import 'board.dart';
@@ -18,12 +20,15 @@ Future<void> main() async {
       appId: String.fromEnvironment('FIREBASE_APP_ID', defaultValue: '1:000000000000:web:0000000000'),
       messagingSenderId: '000000000000',
       projectId: String.fromEnvironment('FIREBASE_PROJECT_ID', defaultValue: 'demo-rental-manager'),
+      storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET', defaultValue: 'demo-rental-manager.appspot.com'),
     ),
   );
   if (useEmulators) {
     const host = String.fromEnvironment('EMULATOR_HOST', defaultValue: 'localhost');
     FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
     await FirebaseAuth.instance.useAuthEmulator(host, 9099);
+    FirebaseFunctions.instanceFor(region: 'africa-south1').useFunctionsEmulator(host, 5001);
+    await FirebaseStorage.instance.useStorageEmulator(host, 9199);
   }
   runApp(const RentalAdminApp());
 }

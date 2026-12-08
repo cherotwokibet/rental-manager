@@ -6,7 +6,12 @@ import { onCall, onRequest, HttpsError, CallableRequest } from "firebase-functio
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { AlreadyPosted, postInvoice, postPayment, reverseEntry } from "./ledger/post";
-import { toCents } from "./domain/ledger";
+import { MPESA_RECEIPT, toCents } from "./domain/ledger";
+import { ACCEPT, REJECT_ACCOUNT, C2BCallback, accountKey, amountCents, nairobiPeriod, parseTransTime } from "./domain/mpesa";
+import { generateStatement } from "./statements";
+import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
+import { getStorage } from "firebase-admin/storage";
+import { defineSecret } from "firebase-functions/params";
 import type { Invoice, Payment } from "./domain/types";
 
 initializeApp();
@@ -81,51 +86,115 @@ export const generateMonthlyInvoices = onSchedule(
   },
 );
 
-/**
- * Daraja C2B validation URL: refuse a payment whose account number is not a
- * unit code on that landlord's paybill, before the money leaves the phone.
- * NOT YET TESTED against the Daraja sandbox.
- */
-export const darajaValidation = onRequest({ region: REGION }, async (req, res) => {
-  const { BusinessShortCode, BillRefNumber } = req.body ?? {};
-  const code = String(BillRefNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
-  const landlords = await db.collectionGroup("landlords").where("paybill.shortcode", "==", String(BusinessShortCode)).limit(1).get();
+// ---------------------------------------------------------------------------
+// M-Pesa (Daraja C2B). Register these URLs per landlord paybill as
+//   https://<region>-<project>.cloudfunctions.net/darajaValidation?token=<DARAJA_CALLBACK_TOKEN>
+// Daraja does not sign callbacks, so the URL carries a secret token.
+// ---------------------------------------------------------------------------
+const darajaToken = defineSecret("DARAJA_CALLBACK_TOKEN");
+
+async function findUnit(b: C2BCallback) {
+  const landlords = await db.collectionGroup("landlords")
+    .where("paybill.shortcode", "==", String(b.BusinessShortCode)).limit(1).get();
   const landlord = landlords.docs[0];
-  if (landlord) {
-    const agencyRef = landlord.ref.parent.parent!;
-    const unit = await agencyRef.collection("units").doc(code).get();
-    if (unit.exists && unit.get("landlordId") === landlord.id && unit.get("currentLeaseId")) {
-      res.json({ ResultCode: "0", ResultDesc: "Accepted" });
-      return;
-    }
-  }
-  res.json({ ResultCode: "C2B00012", ResultDesc: "Invalid Account Number" });
+  if (!landlord) return { landlord: undefined, agencyRef: undefined, unit: undefined };
+  const agencyRef = landlord.ref.parent.parent!;
+  const key = accountKey(b.BillRefNumber);
+  const units = key
+    ? await agencyRef.collection("units").where("landlordId", "==", landlord.id).where("accountKey", "==", key).limit(1).get()
+    : undefined;
+  const unit = units?.docs[0];
+  return { landlord, agencyRef, unit: unit?.get("currentLeaseId") ? unit : undefined };
+}
+
+/** Refuse a payment whose account is not a let unit on that paybill, before money leaves the phone. */
+export const darajaValidation = onRequest({ region: REGION, secrets: [darajaToken] }, async (req, res) => {
+  if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
+  const { unit } = await findUnit(req.body as C2BCallback);
+  res.json(unit ? ACCEPT : REJECT_ACCOUNT);
 });
 
-/** Daraja C2B confirmation URL: record the payment once, keyed by TransID. */
-export const darajaConfirmation = onRequest({ region: REGION }, async (req, res) => {
-  const b = req.body ?? {};
-  const code = String(b.BillRefNumber ?? "").trim().toUpperCase().replace(/\s+/g, "");
-  const landlords = await db.collectionGroup("landlords").where("paybill.shortcode", "==", String(b.BusinessShortCode)).limit(1).get();
-  const landlord = landlords.docs[0];
-  const agencyRef = landlord?.ref.parent.parent;
-  const unit = agencyRef ? await agencyRef.collection("units").doc(code).get() : undefined;
-  const paidAt = new Date().toISOString(); // TODO parse TransTime (YYYYMMDDHHmmss, Nairobi time)
-  if (agencyRef && unit?.exists && unit.get("currentLeaseId")) {
+/** Record the payment once, keyed by TransID; anything unmatched goes to the reconciliation inbox. */
+export const darajaConfirmation = onRequest({ region: REGION, secrets: [darajaToken] }, async (req, res) => {
+  if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
+  const b = req.body as C2BCallback;
+  const { landlord, agencyRef, unit } = await findUnit(b);
+  const paidAt = parseTransTime(b.TransTime);
+  const transId = String(b.TransID).toUpperCase();
+  if (agencyRef && landlord && unit) {
     const p: Payment = {
-      id: String(b.TransID), leaseId: unit.get("currentLeaseId"), unitId: unit.id, landlordId: landlord!.id,
-      amountCents: toCents(Number(b.TransAmount)), account: "rent", method: "mpesa", mpesaReceipts: [String(b.TransID)],
-      period: paidAt.slice(0, 7), paidAt, source: "daraja", flags: [],
+      id: transId, leaseId: unit.get("currentLeaseId"), unitId: unit.id, landlordId: landlord.id,
+      amountCents: amountCents(b.TransAmount), account: "rent", method: "mpesa", mpesaReceipts: [transId],
+      period: nairobiPeriod(paidAt), paidAt, source: "daraja", flags: [],
     };
     try { await postPayment(db, agencyRef.id, p); } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
   } else if (agencyRef) {
-    await agencyRef.collection("reconciliationInbox").doc(String(b.TransID)).set({
+    await agencyRef.collection("reconciliationInbox").doc(transId).set({
       nameAsWritten: [b.FirstName, b.MiddleName, b.LastName].filter(Boolean).join(" "),
-      accountAsTyped: b.BillRefNumber ?? null, amountCents: toCents(Number(b.TransAmount)),
-      receipts: [String(b.TransID)], status: "open", source: "daraja", createdAt: paidAt,
+      accountAsTyped: b.BillRefNumber ?? null, amountCents: amountCents(b.TransAmount),
+      receipts: [transId], status: "open", source: `M-Pesa paybill ${b.BusinessShortCode}`,
+      landlordId: landlord?.id ?? null, createdAt: new Date().toISOString(), flags: ["unknown_account"],
     }, { merge: true });
   } else {
-    logger.error("payment to unknown paybill", { shortcode: b.BusinessShortCode, transId: b.TransID });
+    logger.error("payment to unknown paybill", { shortcode: b.BusinessShortCode, transId });
   }
-  res.json({ ResultCode: "0", ResultDesc: "Accepted" });
+  res.json(ACCEPT); // always acknowledge, or Daraja retries
 });
+
+/** Match an inbox payment to a unit: posts the payment and closes the inbox item. */
+export const matchInboxPayment = onCall({ region: REGION }, async (req) => {
+  const { agencyId, inboxId, unitId, amountKes } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  const a = db.collection("agencies").doc(agencyId);
+  const [item, unit] = await Promise.all([a.collection("reconciliationInbox").doc(inboxId).get(), a.collection("units").doc(unitId).get()]);
+  if (!item.exists || item.get("status") !== "open") throw new HttpsError("failed-precondition", "Inbox item is not open");
+  if (!unit.get("currentLeaseId")) throw new HttpsError("failed-precondition", "Unit has no active lease");
+  const cents = item.get("amountCents") ?? toCents(Number(amountKes));
+  if (!cents) throw new HttpsError("invalid-argument", "Amount needed: the original amount is unknown");
+  const receipts = (item.get("receipts") as string[]) ?? [];
+  const when = item.get("createdAt") ?? new Date().toISOString();
+  const p: Payment = {
+    id: receipts[0] && MPESA_RECEIPT.test(receipts[0]) ? receipts[0] : `inbox-${inboxId}`,
+    leaseId: unit.get("currentLeaseId"), unitId, landlordId: unit.get("landlordId"), amountCents: cents, account: "rent",
+    method: "mpesa", mpesaReceipts: receipts, period: nairobiPeriod(when), paidAt: when, source: "manual",
+    flags: [`matched_from_inbox:${inboxId}`, `matched_by:${uid}`],
+  };
+  await postPayment(db, agencyId, p);
+  await item.ref.update({ status: "matched", matchedPaymentId: p.id, resolvedBy: uid, resolvedAt: new Date().toISOString() });
+  return { paymentId: p.id };
+});
+
+// ---------------------------------------------------------------------------
+// Landlord statements and reminders
+// ---------------------------------------------------------------------------
+export const generateLandlordStatement = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, period: p } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  const r = await generateStatement(db, getStorage().bucket(), agencyId, landlordId, p, uid);
+  return { id: r.id, pdfPath: r.pdfPath, netPayoutCents: r.statement.totals.netPayoutCents, warnings: r.statement.warnings };
+});
+
+/** 3rd of each month, 07:00 Nairobi: last month's statement for every landlord. */
+export const monthlyStatements = onSchedule(
+  { region: REGION, schedule: "0 7 3 * *", timeZone: "Africa/Nairobi" },
+  async () => {
+    const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
+    const p = period(last);
+    for (const a of (await db.collection("agencies").get()).docs) {
+      for (const l of (await a.ref.collection("landlords").get()).docs) {
+        await generateStatement(db, getStorage().bucket(), a.id, l.id, p, "scheduler");
+      }
+    }
+  },
+);
+
+/** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send if a provider is configured. */
+export const dailyReminders = onSchedule(
+  { region: REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi" },
+  async () => {
+    const queued = await queueReminders(db);
+    const sent = await sendQueued(db, NO_PROVIDER); // TODO: SMS provider adapter once chosen
+    logger.info("reminders", { queued, sent });
+  },
+);
