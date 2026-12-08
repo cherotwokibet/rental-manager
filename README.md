@@ -278,6 +278,22 @@ Manager, and the callback URL. `darajaClient().stkPush` is built and unit
 tested but not yet wired per landlord. Without `STK_ENV` the button is hidden
 and tenants see the paybill instructions only.
 
+## Tenant sign-in with a phone number
+
+Tenants need no email or password: "Tenant? Sign in with your phone number" on
+the sign-in screen sends an SMS code (Firebase phone auth). After sign-in the app
+calls `linkMyTenancy`, which takes the number Firebase verified (from the ID
+token, never from the app), finds the tenant with that number (stored as
+2547…, 07… or +2547…) and their active lease, and sets the tenant claims. With
+several current tenancies the tenant picks one. Staff accounts are never changed.
+A number with no current tenancy is told to ask the office to check their number.
+
+On the emulators no SMS is sent: the code is in the Auth emulator
+(`/emulator/v1/projects/demo-rental-manager/verificationCodes`, or the Emulator
+UI). In the demo, try 0700 000 001 (unit SC-101). Going live needs phone sign-in
+switched on in the Firebase console (Blaze plan; Google charges for each SMS
+code it sends) and the app's domain in the authorised domains for reCAPTCHA.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

@@ -456,3 +456,46 @@ test("tenant pays with an M-Pesa prompt: posted once by receipt, even if the pay
   assert.equal((await unit(unitId)).balance.totalCents, before - 150_000);
   assert.equal((await fetch(`${FN}/darajaStkResult?token=wrong`, { method: "POST" })).status, 403);
 });
+
+// --- tenant phone sign-in --------------------------------------------------------
+async function phoneSignIn(e164: string): Promise<{ idToken: string; uid: string }> {
+  const AUTH = "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1";
+  const s = await (await fetch(`${AUTH}/accounts:sendVerificationCode?key=demo`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phoneNumber: e164, recaptchaToken: "emulator" }),
+  })).json();
+  const codes = await (await fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-rental-manager/verificationCodes")).json();
+  const code = codes.verificationCodes.filter((c: { sessionInfo: string }) => c.sessionInfo === s.sessionInfo)[0].code;
+  const r = await (await fetch(`${AUTH}/accounts:signInWithPhoneNumber?key=demo`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionInfo: s.sessionInfo, code }),
+  })).json();
+  return { idToken: r.idToken, uid: r.localId };
+}
+const callWith = async (idToken: string, fn: string, data: object) => {
+  const r = await fetch(`${FN}/${fn}`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${idToken}` },
+    body: JSON.stringify({ data: { agencyId: "demo", ...data } }),
+  });
+  const j = await r.json();
+  if (j.error) throw new Error(JSON.stringify(j.error));
+  return j.result;
+};
+
+test("a tenant signs in with their phone number and lands on their own unit", async () => {
+  const u = (await A.collection("units").where("status", "==", "occupied").orderBy("code").limit(1).get()).docs[0];
+  const lease = await A.collection("leases").doc(u.get("currentLeaseId")).get();
+  const phone = ((await A.collection("tenants").doc(lease.get("tenantId")).get()).get("phones") as string[])[0];
+  const e164 = `+254${String(phone).replace(/\D/g, "").slice(-9)}`;
+
+  const first = await phoneSignIn(e164);
+  const linked = await callWith(first.idToken, "linkMyTenancy", {});
+  assert.equal(linked.status, "linked");
+  assert.equal(linked.choice.unitId, u.id);
+  const claims = (await getAuth().getUser(first.uid)).customClaims!;
+  assert.deepEqual({ ...claims }, { agencyId: "demo", role: "tenant", leaseId: lease.id, unitId: u.id });
+  const again = await phoneSignIn(e164); // a fresh token carries the claims
+  assert.equal((await callWith(again.idToken, "tenantPaymentInfo", {})).account, u.id);
+
+  const stranger = await phoneSignIn("+254799999999");
+  await assert.rejects(callWith(stranger.idToken, "linkMyTenancy", {}), /could not find a current tenancy/);
+  await assert.rejects(call("linkMyTenancy", {}), /phone number first/); // email/password staff account
+});

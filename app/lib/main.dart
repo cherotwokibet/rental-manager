@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'board.dart';
 import 'caretaker.dart';
 import 'tenant.dart';
+import 'phone_sign_in.dart';
 
 /// Local development runs against the Firebase emulators with a demo project.
 /// Real projects pass their own options via --dart-define (see README).
@@ -33,6 +34,8 @@ Future<void> main() async {
     const host = String.fromEnvironment('EMULATOR_HOST', defaultValue: 'localhost');
     FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
     await FirebaseAuth.instance.useAuthEmulator(host, 9099);
+    // The Auth emulator prints SMS codes in its log instead of sending them; no reCAPTCHA needed.
+    await FirebaseAuth.instance.setSettings(appVerificationDisabledForTesting: true);
     FirebaseFunctions.instanceFor(region: 'africa-south1').useFunctionsEmulator(host, 5001);
     await FirebaseStorage.instance.useStorageEmulator(host, 9199);
   }
@@ -59,14 +62,23 @@ class RentalAdminApp extends StatelessWidget {
 }
 
 /// One app, three homes: office staff get the board, caretakers and tenants their phone screens.
-class RoleHome extends StatelessWidget {
+class RoleHome extends StatefulWidget {
   final User user;
   const RoleHome({super.key, required this.user});
+  @override
+  State<RoleHome> createState() => _RoleHomeState();
+}
+
+class _RoleHomeState extends State<RoleHome> {
+  late Future<IdTokenResult> _token = widget.user.getIdTokenResult();
+
+  /// After the account gets new claims (tenant linked), read a fresh token.
+  void refresh() => setState(() => _token = widget.user.getIdTokenResult(true));
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<IdTokenResult>(
-      future: user.getIdTokenResult(),
+      future: _token,
       builder: (context, snap) {
         if (!snap.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final c = snap.data!.claims ?? {};
@@ -77,6 +89,7 @@ class RoleHome extends StatelessWidget {
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when c['leaseId'] != null =>
             TenantHome(agencyId: agency, unitId: c['unitId'] as String, leaseId: c['leaseId'] as String),
+          _ when widget.user.phoneNumber != null => LinkTenancy(onLinked: refresh),
           _ => Scaffold(
               body: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -102,6 +115,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _password = TextEditingController(text: useEmulators ? 'pilot-dev-only' : '');
   String? _error;
   bool _busy = false;
+  bool _phoneMode = false;
 
   Future<void> _signIn() async {
     setState(() {
@@ -120,6 +134,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_phoneMode) return PhoneSignIn(onBack: () => setState(() => _phoneMode = false));
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
@@ -144,6 +159,12 @@ class _SignInScreenState extends State<SignInScreen> {
                 ],
                 const SizedBox(height: 20),
                 FilledButton(onPressed: _busy ? null : _signIn, child: const Text('Sign in')),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  icon: const Icon(Icons.phone_android),
+                  label: const Text('Tenant? Sign in with your phone number'),
+                  onPressed: () => setState(() => _phoneMode = true),
+                ),
               ]),
             ),
           ),
