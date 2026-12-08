@@ -11,6 +11,8 @@ import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
 import { generateStatement } from "./statements";
 import { InvalidTerms, setCommission } from "./commission";
+import { changeUnitStatus, publishVacancy, StatusError, withdrawVacancy } from "./vacancy";
+import { mockListingApp, NO_LISTING_APP } from "./listings";
 import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
 import { defineSecret, defineString } from "firebase-functions/params";
@@ -144,6 +146,39 @@ export const setLandlordCommission = onCall({ region: REGION }, async (req) => {
     if (e instanceof InvalidTerms) throw new HttpsError("invalid-argument", e.message);
     throw e;
   }
+});
+
+// ---------------------------------------------------------------------------
+// Vacancies: notice, move-out, repair, and advertising on the agency's listing app
+// ---------------------------------------------------------------------------
+const listingsEnv = defineString("LISTINGS_ENV", { default: "none" });
+const listingSink = () => (listingsEnv.value() === "mock" ? mockListingApp(db) : NO_LISTING_APP);
+const statusErr = (e: unknown) => {
+  if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Notice given, notice withdrawn, moved out, under repair, not rented. Caretakers may record these too. */
+export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, to, moveOutDate, note } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  return changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note }, uid).catch(statusErr);
+});
+
+export const publishUnitListing = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, description } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return publishVacancy(db, listingSink(), agencyId, String(unitId), uid, { description }).catch((e) => {
+    if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
+    if (String(e).includes("No listing app")) throw new HttpsError("failed-precondition", String((e as Error).message));
+    throw e;
+  });
+});
+
+export const withdrawUnitListing = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return withdrawVacancy(db, listingSink(), agencyId, String(unitId), uid);
 });
 
 /** 3rd of each month, 07:00 Nairobi: last month's statement for every landlord. */

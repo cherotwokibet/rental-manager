@@ -27,9 +27,10 @@ Items marked **GUESS** are first-version assumptions to confirm.
 |---|---|---|---|
 | `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
 | `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commission (latest terms; mirrored commissionBps, commissionPlaceholder), mriWithholding (switch, off) |
+| `…/units/{u}/statusHistory/{id}` | functions only | no | from, to, at, by, note, moveOutDate, leaseEnded |
 | `…/landlords/{id}/commissionTerms/{YYYY-MM}` | functions only | no | rateBps, basis (`rent_collected`/`rent_billed`), flatMonthlyCents, vatBps (0 or 1600), effectiveFrom, placeholder, setBy, setAt |
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
-| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
+| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, moveOutDate, vacantSince, lastLeaseId, listing{live, externalId, availableFrom, …}, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
 | `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |
 | `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
 | `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |

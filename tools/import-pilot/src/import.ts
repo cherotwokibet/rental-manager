@@ -128,6 +128,7 @@ async function main() {
       propertyId: `${landlordId}-${PREFIX[str(u.property)] ?? slug(str(u.property))}`, propertyName: str(u.property),
       floor: str(u.floor) || null, use: useMap[str(u.use)] ?? "unknown", baseRentCents: rentCents,
       status, currentLeaseId: leaseId, tenantName: t ? str(t.tenant_names) : null,
+      vacantSince: status === "vacant" && /^\d{4}-\d{2}-\d{2}$/.test(str(u.vacant_since)) ? str(u.vacant_since) : null,
       importBatch: BATCH,
     }, { merge: true });
     counts.units++;
