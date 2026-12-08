@@ -57,7 +57,7 @@ class _BoardScreenState extends State<BoardScreen> {
             NavigationRailDestination(icon: Icon(Icons.meeting_room_outlined), label: Text('Vacancies')),
             NavigationRailDestination(icon: Icon(Icons.build_outlined), label: Text('Repairs')),
             NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
-            NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Reminders')),
+            NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Messages')),
             NavigationRailDestination(icon: Icon(Icons.person_outline), label: Text('Landlords')),
             if (demoControls) NavigationRailDestination(icon: Icon(Icons.play_circle_outline), label: Text('Demo')),
           ],

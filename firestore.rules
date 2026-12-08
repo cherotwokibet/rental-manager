@@ -48,6 +48,7 @@ service cloud.firestore {
       match /paymentHistory/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
       match /landlordStatements/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /messages/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
+      match /notices/{id}          { allow read: if staffOf(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
 
       // Reference data: admins edit, but never the balance projection.

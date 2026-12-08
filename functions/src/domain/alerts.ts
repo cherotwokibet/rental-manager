@@ -1,0 +1,34 @@
+// Wording for receipts, new-bill alerts and building notices. Pure, no Firestore.
+// First drafts: have an advocate approve the wording before wider rollout.
+import { formatKes } from "./ledger";
+import type { Cents } from "./types";
+
+const balanceLine = (b: Cents) =>
+  b > 0 ? `Balance now ${formatKes(b)}.` : b < 0 ? `You are ${formatKes(-b)} ahead.` : "You are fully paid up.";
+
+export function receiptText(p: {
+  firstName: string; unitCode: string; amountCents: Cents; receipt: string | null; paidOn: string; balanceAfterCents: Cents;
+}): string {
+  return `Hello ${p.firstName}, we have received ${formatKes(p.amountCents)} for ${p.unitCode} on ${p.paidOn}`
+    + `${p.receipt ? ` (M-Pesa ${p.receipt})` : ""}. ${balanceLine(p.balanceAfterCents)} Thank you.`;
+}
+
+export function billText(p: {
+  firstName: string; unitCode: string; lines: { description: string; amountCents: Cents }[];
+  dueDate: string; balanceAfterCents: Cents; paybill: string | null;
+}): string {
+  const items = p.lines.map((l) => `${l.description} ${formatKes(l.amountCents)}`).join(", ");
+  const pay = p.paybill ? ` Pay via M-Pesa Paybill ${p.paybill}, account ${p.unitCode}.` : ` Use account ${p.unitCode} when paying.`;
+  return `Hello ${p.firstName}, new bill for ${p.unitCode}: ${items}. Due ${p.dueDate}. Total to pay ${formatKes(Math.max(p.balanceAfterCents, 0))}.${pay}`;
+}
+
+export const NOTICE_MAX = 300;
+
+/** Building notices go out as typed, with the building's name in front. */
+export function noticeText(buildingName: string, text: string): string {
+  return `${buildingName}: ${text.trim()}`.slice(0, NOTICE_MAX + buildingName.length + 2);
+}
+
+/** "2026-12-05" -> "5 Dec". */
+export const shortDate = (iso: string) =>
+  new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });

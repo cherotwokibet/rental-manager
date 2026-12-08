@@ -313,3 +313,26 @@ test("a move-in payment pays the deposit first; statement keeps it out of rent",
   const line = doc.lines.find((l: { unitId: string }) => l.unitId === lease.get("unitId"));
   assert.equal(line.rentCollectedCents, 200_000);
 });
+
+test("receipts and bills go out by SMS at once; a notice reaches a whole building", async () => {
+  const receipt = await waitFor(async () => {
+    const m = await A.collection("messages").doc("receipt-SIMMOVEIN1").get();
+    return m.get("status") === "sent" ? m.data() : undefined;
+  });
+  assert.match(receipt.text, /received KES 9,000/);
+  const lease = (await A.collection("leases").where("billFrom", "==", "2027-01").limit(1).get()).docs[0];
+  const bill = await waitFor(async () => {
+    const m = await A.collection("messages").doc(`bill-${lease.id}-2027-01`).get();
+    return m.exists ? m.data() : undefined;
+  });
+  assert.match(bill.text, /new bill for .*Rent 2027-01 KES 7,000/);
+  // Imported history never sends anything.
+  assert.equal((await A.collection("messages").where("kind", "==", "receipt").get()).docs.every((d) => !String(d.id).includes("TKD")), true);
+
+  const prop = (await A.collection("properties").where("landlordId", "==", LANDLORD).limit(1).get()).docs[0];
+  await assert.rejects(call("sendNotice", { propertyId: prop.id, text: "hi" }), /Write the notice/);
+  const n = await call("sendNotice", { propertyId: prop.id, text: "Water off on Tuesday 9am to 1pm for tank cleaning." });
+  const occupied = (await A.collection("units").where("propertyId", "==", prop.id).get()).docs.filter((d) => d.get("currentLeaseId")).length;
+  assert.equal(n.queued + n.noPhone, occupied);
+  assert.equal(n.sent, n.queued);
+});

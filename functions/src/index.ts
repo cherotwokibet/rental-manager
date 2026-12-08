@@ -22,6 +22,7 @@ import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, startLease } from "./leases";
+import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 
@@ -283,6 +284,32 @@ function smsProvider() {
     env: atEnv.value() === "live" ? "live" : "sandbox",
   });
 }
+
+// Receipts and new-bill alerts go out as soon as the payment or bill is posted.
+export const onPaymentPosted = onDocumentCreated(
+  { region: REGION, document: "agencies/{agencyId}/payments/{paymentId}", secrets: [atApiKey] },
+  async (ev) => {
+    const ref = await queueReceipt(db, ev.params.agencyId, ev.params.paymentId);
+    if (ref) await sendNow(ref, smsProvider());
+  },
+);
+export const onInvoicePosted = onDocumentCreated(
+  { region: REGION, document: "agencies/{agencyId}/invoices/{invoiceId}", secrets: [atApiKey] },
+  async (ev) => {
+    const ref = await queueBill(db, ev.params.agencyId, ev.params.invoiceId);
+    if (ref) await sendNow(ref, smsProvider());
+  },
+);
+
+/** Office sends a notice by SMS to every current tenant of one building. */
+export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, propertyId, text } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  return sendBuildingNotice(db, smsProvider(), agencyId, String(propertyId), String(text ?? ""), uid).catch((e) => {
+    if (e instanceof NoticeError) throw new HttpsError("invalid-argument", e.message);
+    throw e;
+  });
+});
 
 /** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
 export const dailyReminders = onSchedule(
