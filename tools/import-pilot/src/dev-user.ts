@@ -25,6 +25,8 @@ async function main() {
   const a = getFirestore().collection("agencies").doc(agencyId);
   const landlord = (await a.collection("landlords").orderBy("name").limit(1).get()).docs[0];
   if (!landlord) return;
+  // Demo only: a made-up address (example.com is reserved) so statement emails work at once.
+  if (agencyId === "demo" && !landlord.get("email")) await landlord.ref.update({ email: "landlord@example.com", emailStatements: false });
   const props = await a.collection("properties").where("landlordId", "==", landlord.id).get();
   await login(`caretaker@${agencyId}.test`, "Caretaker (dev)", { role: "caretaker", propertyIds: props.docs.map((d) => d.id) });
   const unit = (await a.collection("units").where("landlordId", "==", landlord.id).where("status", "==", "occupied").orderBy("code").limit(1).get()).docs[0];
