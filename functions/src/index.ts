@@ -1,13 +1,14 @@
 // Cloud Functions entry points. All money logic lives here (and in ledger/),
 // apps only read Firestore and call these.
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore, DocumentReference } from "firebase-admin/firestore";
+import { getFirestore } from "firebase-admin/firestore";
 import { onCall, onRequest, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import { AlreadyPosted, postInvoice, postPayment, reverseEntry } from "./ledger/post";
 import { MPESA_RECEIPT, toCents } from "./domain/ledger";
-import { ACCEPT, REJECT_ACCOUNT, REJECT_AMOUNT, C2BCallback, accountKey, amountCents, nairobiPeriod, parseTransTime } from "./domain/mpesa";
+import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
+import { confirmC2B, validateC2B } from "./mpesa/c2b";
 import { generateStatement } from "./statements";
 import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
@@ -94,64 +95,16 @@ export const generateMonthlyInvoices = onSchedule(
 // ---------------------------------------------------------------------------
 const darajaToken = defineSecret("DARAJA_CALLBACK_TOKEN");
 
-/** Create a document unless it already exists (Daraja repeats callbacks). */
-async function createOnce(ref: DocumentReference, data: object) {
-  try { await ref.create(data); } catch (e) { if ((e as { code?: number }).code !== 6 /* ALREADY_EXISTS */) throw e; }
-}
-
-async function findUnit(b: C2BCallback) {
-  const landlords = await db.collectionGroup("landlords")
-    .where("paybill.shortcode", "==", String(b.BusinessShortCode)).limit(1).get();
-  const landlord = landlords.docs[0];
-  if (!landlord) return { landlord: undefined, agencyRef: undefined, unit: undefined };
-  const agencyRef = landlord.ref.parent.parent!;
-  const key = accountKey(b.BillRefNumber);
-  const units = key
-    ? await agencyRef.collection("units").where("landlordId", "==", landlord.id).where("accountKey", "==", key).limit(1).get()
-    : undefined;
-  const unit = units?.docs[0];
-  return { landlord, agencyRef, unit: unit?.get("currentLeaseId") ? unit : undefined };
-}
-
 /** Refuse a payment whose account is not a let unit on that paybill, before money leaves the phone. */
 export const darajaValidation = onRequest({ region: REGION, secrets: [darajaToken] }, async (req, res) => {
   if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
-  const b = req.body as C2BCallback;
-  if (!(Number(b?.TransAmount) > 0)) { res.json(REJECT_AMOUNT); return; }
-  const { unit } = await findUnit(b);
-  res.json(unit ? ACCEPT : REJECT_ACCOUNT);
+  res.json(await validateC2B(db, req.body as C2BCallback));
 });
 
 /** Record the payment once, keyed by TransID; anything unmatched goes to the reconciliation inbox. */
 export const darajaConfirmation = onRequest({ region: REGION, secrets: [darajaToken] }, async (req, res) => {
   if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
-  const b = req.body as C2BCallback;
-  const { landlord, agencyRef, unit } = await findUnit(b);
-  const paidAt = parseTransTime(b.TransTime);
-  const transId = String(b.TransID).toUpperCase();
-  if (agencyRef && landlord && unit) {
-    const p: Payment = {
-      id: transId, leaseId: unit.get("currentLeaseId"), unitId: unit.id, landlordId: landlord.id,
-      amountCents: amountCents(b.TransAmount), account: "rent", method: "mpesa", mpesaReceipts: [transId],
-      period: nairobiPeriod(paidAt), paidAt, source: "daraja", flags: [],
-    };
-    try { await postPayment(db, agencyRef.id, p); } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
-  } else if (agencyRef) {
-    // create(), not set(): a repeated callback must not reopen an item staff already matched.
-    await createOnce(agencyRef.collection("reconciliationInbox").doc(transId), {
-      nameAsWritten: [b.FirstName, b.MiddleName, b.LastName].filter(Boolean).join(" "),
-      accountAsTyped: b.BillRefNumber ?? null, amountCents: amountCents(b.TransAmount),
-      receipts: [transId], status: "open", source: `M-Pesa paybill ${b.BusinessShortCode}`,
-      landlordId: landlord?.id ?? null, createdAt: new Date().toISOString(), flags: ["unknown_account"],
-    });
-  } else {
-    // A paybill registered to us but not on any landlord: keep the money on record, never drop it.
-    logger.error("payment to unknown paybill", { shortcode: b.BusinessShortCode, transId });
-    await createOnce(db.collection("unroutedPayments").doc(transId), {
-      shortcode: String(b.BusinessShortCode), accountAsTyped: b.BillRefNumber ?? null,
-      amountCents: amountCents(b.TransAmount), paidAt, receivedAt: new Date().toISOString(), status: "open",
-    });
-  }
+  await confirmC2B(db, req.body as C2BCallback);
   res.json(ACCEPT); // always acknowledge, or Daraja retries
 });
 

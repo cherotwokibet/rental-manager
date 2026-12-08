@@ -2,10 +2,12 @@
 // Keys are passed in by the caller: they come from Secret Manager or a prompt,
 // never from a file in this repository. fetch is injectable for tests.
 
-export type DarajaEnv = "sandbox" | "production";
+/** "mock" is tools/daraja-sandbox's local stand-in for Safaricom (DARAJA_MOCK_URL). */
+export type DarajaEnv = "sandbox" | "production" | "mock";
 export const DARAJA_HOST: Record<DarajaEnv, string> = {
   sandbox: "https://sandbox.safaricom.co.ke",
   production: "https://api.safaricom.co.ke",
+  mock: process.env.DARAJA_MOCK_URL ?? "http://127.0.0.1:8089",
 };
 
 export interface DarajaKeys { consumerKey: string; consumerSecret: string }
@@ -22,7 +24,7 @@ export function checkCallbackUrl(url: string, env: DarajaEnv): string[] {
   let u: URL;
   try { u = new URL(url); } catch { return [`not a URL: ${url}`]; }
   if (env === "production" && u.protocol !== "https:") problems.push("production callback URLs must use https");
-  if (/^(localhost|127\.|10\.|192\.168\.)/.test(u.hostname)) problems.push("Daraja cannot reach a private address");
+  if (env !== "mock" && /^(localhost|127\.|10\.|192\.168\.)/.test(u.hostname)) problems.push("Daraja cannot reach a private address");
   if (/ngrok|mockbin|requestbin/i.test(u.hostname)) problems.push("Daraja usually blocks public URL testers such as ngrok");
   const lower = url.toLowerCase();
   for (const w of FORBIDDEN) if (lower.includes(w)) problems.push(`contains the word "${w}", which Daraja refuses`);
@@ -80,7 +82,7 @@ export function darajaClient(keys: DarajaKeys, env: DarajaEnv = "sandbox", f: Fe
     },
     /** Sandbox only: make Daraja send a test paybill payment to the registered URLs. */
     simulate(o: { shortcode: string; amountKes: number; account: string; msisdn?: string }) {
-      if (env !== "sandbox") throw new DarajaError("simulate works on the sandbox only", 0, null);
+      if (env === "production") throw new DarajaError("simulate works on the sandbox only", 0, null);
       return post("/mpesa/c2b/v1/simulate", {
         ShortCode: o.shortcode, CommandID: "CustomerPayBillOnline", Amount: Math.round(o.amountKes),
         Msisdn: o.msisdn ?? "254708374149", // Daraja's sandbox test number
