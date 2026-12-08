@@ -25,7 +25,7 @@ Items marked **GUESS** are first-version assumptions to confirm.
 
 | Path | Written by | Mutable | Key fields |
 |---|---|---|---|
-| `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
+| `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false), settings.penalty {enabled, type `percent`/`flat`, value (bps or cents), graceDays} (off) |
 | `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commission (latest terms; mirrored commissionBps, commissionPlaceholder), mriWithholding (switch, off) |
 | `…/meterReadings/{unit}_{YYYY-MM}` | caretaker (create-only) + functions | no | unitId, propertyId, period, readingM3, readAt, by; **set by function:** previousM3, consumptionM3, status (`baseline`/`ok`/`check`), reason, billedInvoiceId |
 | `…/repairs/{id}` | functions | no | unitId, propertyId, leaseId (tenant's tickets), title, description, photoPaths, reportedBy, reportedByRole, status (`open`/`in_progress`/`done`/`cancelled`), history[] |
@@ -34,10 +34,10 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
 | `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, moveOutDate, vacantSince, lastLeaseId, listing{live, externalId, availableFrom, …}, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
 | `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |
-| `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, startDate, endDate, billFrom (first month of monthly invoices), agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
+| `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, startDate, endDate, billFrom (first month of monthly invoices), charges[{kind `service`/`garbage`, amountCents}], agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
 | `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |
 | `…/payments/{paymentId}` | functions | **no** | leaseId, unitId, landlordId, amountCents, account, method (`mpesa`/`bank`/`cash`/`import`), mpesaReceipts[], period, paidAt, source, flags[] |
-| `…/leases/{leaseId}/ledgerEntries/{entryId}` | functions | **no** | agencyId, leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/…), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
+| `…/leases/{leaseId}/ledgerEntries/{entryId}` | functions | **no** | agencyId, leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/`service`/`penalty`/`deposit`), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
 | `…/reconciliationInbox/{id}` | functions | status only | payments that could not be matched to a unit: nameAsWritten, amountCents (or null), receipts[], status (`open`/`matched`/`ignored`), matchedPaymentId |
 | `…/landlordStatements/{landlordId}-{period}-v{n}` | functions | **no** | snapshot of the calculation (lines, totals, tax rule, warnings), version, pdfPath in Storage |
 | `…/messages/{leaseId}-{period}-{kind}` | functions | status only | reminder outbox: to, channel, kind (`due_soon`/`overdue_1`/`overdue_5`), text, status (`queued`/`sent`/`failed`) |

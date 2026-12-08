@@ -345,3 +345,23 @@ test("dashboard adds up", async () => {
   assert.equal(d.payouts.byLandlord.length, 2);
   for (let i = 1; i < d.arrears.top10.length; i++) assert.ok(d.arrears.top10[i - 1].balanceCents >= d.arrears.top10[i].balanceCents);
 });
+
+test("service charge and garbage on the monthly bill; late penalty once, only when switched on", async () => {
+  const lease = (await A.collection("leases").where("billFrom", "==", "2027-01").limit(1).get()).docs[0];
+  await call("updateLeaseCharges", { leaseId: lease.id, serviceKes: 500, garbageKes: 200 });
+  await call("demoRunInvoicing", { period: "2027-02" });
+  const feb = (await A.collection("invoices").doc(`${lease.id}-2027-02`).get()).data()!;
+  assert.equal(feb.totalCents, 700_000 + 50_000 + 20_000);
+
+  // Off by default: nothing happens.
+  assert.equal((await call("demoRunPenalties", { date: "2027-02-10" })).demo, 0);
+  await assert.rejects(call("setPenaltyRule", { enabled: true, type: "percent", value: 5000, graceDays: 2 }), /20%/);
+  await call("setPenaltyRule", { enabled: true, type: "percent", value: 1000, graceDays: 2 });
+  assert.equal((await call("demoRunPenalties", { date: "2027-02-06" })).demo, 0, "still in the grace period");
+  const r = await call("demoRunPenalties", { date: "2027-02-07" });
+  assert.ok(r.demo > 0);
+  assert.equal((await call("demoRunPenalties", { date: "2027-02-08" })).demo, 0, "once a month");
+  const pen = (await A.collection("invoices").doc(`${lease.id}-2027-02-penalty`).get()).data()!;
+  assert.equal(pen.totalCents, 70_000); // 10% of February's unpaid rent of 7,000
+  await call("setPenaltyRule", { enabled: false, type: "percent", value: 0, graceDays: 0 });
+});

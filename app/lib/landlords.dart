@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'vacancies.dart' show PenaltyRuleCard;
 
 const _amber = Color(0xFFB45309);
 
@@ -48,6 +49,7 @@ class LandlordsScreen extends StatelessWidget {
               '${placeholders > 0 ? ' $placeholders ${placeholders == 1 ? 'still uses' : 'still use'} a placeholder rate.' : ''}',
               style: t.bodySmall),
           const SizedBox(height: 12),
+          PenaltyRuleCard(agency: agency),
           for (final d in docs) _LandlordCard(doc: d),
         ]);
       },

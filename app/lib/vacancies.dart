@@ -260,6 +260,8 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   final _id = TextEditingController();
   late final _rent = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
   late final _deposit = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
+  final _service = TextEditingController(text: '0');
+  final _garbage = TextEditingController(text: '0');
   DateTime _start = DateTime.now();
   DateTime? _end;
   bool _busy = false;
@@ -281,6 +283,8 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'idNumber': _id.text.trim(),
         'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
         'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
+        'serviceKes': num.tryParse(_service.text.replaceAll(',', '')) ?? 0,
+        'garbageKes': num.tryParse(_garbage.text.replaceAll(',', '')) ?? 0,
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
       });
@@ -324,6 +328,19 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                       controller: _deposit,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'Deposit', prefixText: 'KES '))),
+            ]),
+            Row(children: [
+              Expanded(
+                  child: TextField(
+                      controller: _service,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Service charge a month', prefixText: 'KES '))),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: TextField(
+                      controller: _garbage,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Garbage a month', prefixText: 'KES '))),
             ]),
             const SizedBox(height: 8),
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -388,4 +405,177 @@ class LeasesEnding extends StatelessWidget {
       },
     );
   }
+}
+
+
+/// Monthly service charge and garbage for a lease, from the next bill.
+class ChargesDialog extends StatefulWidget {
+  final DocumentReference agency;
+  final String leaseId, unitId;
+  const ChargesDialog({super.key, required this.agency, required this.leaseId, required this.unitId});
+  @override
+  State<ChargesDialog> createState() => _ChargesDialogState();
+}
+
+class _ChargesDialogState extends State<ChargesDialog> {
+  final _service = TextEditingController();
+  final _garbage = TextEditingController();
+  bool _loaded = false, _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.agency.collection('leases').doc(widget.leaseId).get().then((l) {
+      final charges = ((l.data()?['charges'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e));
+      int of(String k) => charges.where((c) => c['kind'] == k).fold(0, (s, c) => s + (c['amountCents'] as num).toInt());
+      setState(() {
+        _service.text = '${of('service') ~/ 100}';
+        _garbage.text = '${of('garbage') ~/ 100}';
+        _loaded = true;
+      });
+    });
+  }
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await functions.httpsCallable('updateLeaseCharges').call({
+        'agencyId': widget.agency.id,
+        'leaseId': widget.leaseId,
+        'serviceKes': num.tryParse(_service.text) ?? 0,
+        'garbageKes': num.tryParse(_garbage.text) ?? 0,
+      });
+      if (mounted) Navigator.pop(context);
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('Monthly charges · ${widget.unitId}'),
+        content: !_loaded
+            ? const LinearProgressIndicator()
+            : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                TextField(
+                    controller: _service,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Service charge', prefixText: 'KES ')),
+                TextField(
+                    controller: _garbage,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Garbage collection', prefixText: 'KES ')),
+                const SizedBox(height: 8),
+                const Text('Added to the monthly bill with rent, starting with the next one.'),
+                if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ]),
+        actions: [
+          TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _busy || !_loaded ? null : _save, child: const Text('Save')),
+        ],
+      );
+}
+
+/// Agency-wide late penalty rule. Off until set; must match the tenancy agreements.
+class PenaltyRuleCard extends StatelessWidget {
+  final DocumentReference agency;
+  const PenaltyRuleCard({super.key, required this.agency});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return StreamBuilder<DocumentSnapshot>(
+      stream: agency.snapshots(),
+      builder: (context, snap) {
+        final data = (snap.data?.data() as Map<String, dynamic>?) ?? {};
+        final rule = Map<String, dynamic>.from((data['settings'] as Map?)?['penalty'] ?? {});
+        final on = rule['enabled'] == true;
+        final desc = !on
+            ? 'Off. No penalties are charged.'
+            : '${rule['type'] == 'flat' ? kes((rule['value'] as num).toInt()) : '${(rule['value'] as num) / 100}% of the month\'s unpaid rent'}'
+                ', charged ${rule['graceDays']} days after the due day.';
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            leading: Icon(Icons.gavel_outlined, color: on ? const Color(0xFFB45309) : null),
+            title: const Text('Late payment penalty'),
+            subtitle: Text('$desc Only use a penalty that is written in the tenancy agreements.', style: t.bodySmall),
+            trailing: TextButton(
+              child: const Text('Change'),
+              onPressed: () => showDialog(context: context, builder: (_) => _PenaltyDialog(agency: agency, rule: rule)),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PenaltyDialog extends StatefulWidget {
+  final DocumentReference agency;
+  final Map<String, dynamic> rule;
+  const _PenaltyDialog({required this.agency, required this.rule});
+  @override
+  State<_PenaltyDialog> createState() => _PenaltyDialogState();
+}
+
+class _PenaltyDialogState extends State<_PenaltyDialog> {
+  late bool _on = widget.rule['enabled'] == true;
+  late String _type = widget.rule['type'] ?? 'percent';
+  late final _value = TextEditingController(
+      text: widget.rule['value'] == null
+          ? '10'
+          : _type == 'flat'
+              ? '${(widget.rule['value'] as num) ~/ 100}'
+              : '${(widget.rule['value'] as num) / 100}');
+  late final _grace = TextEditingController(text: '${widget.rule['graceDays'] ?? 2}');
+  String? _error;
+
+  Future<void> _save() async {
+    final v = num.tryParse(_value.text) ?? 0;
+    try {
+      await functions.httpsCallable('setPenaltyRule').call({
+        'agencyId': widget.agency.id,
+        'enabled': _on,
+        'type': _type,
+        'value': (v * 100).round(),
+        'graceDays': int.tryParse(_grace.text) ?? 0,
+      });
+      if (mounted) Navigator.pop(context);
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Late payment penalty'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Charge penalties'), value: _on, onChanged: (v) => setState(() => _on = v)),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'percent', label: Text('% of unpaid rent')),
+              ButtonSegment(value: 'flat', label: Text('Fixed amount')),
+            ],
+            selected: {_type},
+            onSelectionChanged: (s) => setState(() => _type = s.first),
+          ),
+          TextField(
+              controller: _value,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: _type == 'flat' ? 'Amount' : 'Percent', prefixText: _type == 'flat' ? 'KES ' : null, suffixText: _type == 'flat' ? null : '%')),
+          TextField(
+              controller: _grace,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Days after the due day')),
+          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _save, child: const Text('Save')),
+        ],
+      );
 }

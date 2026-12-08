@@ -3,6 +3,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
+import { LeaseCharge, monthlyLines } from "./domain/charges";
 
 export async function generateInvoices(
   db: Firestore, period: string, opts: { agencyId?: string; now?: Date } = {},
@@ -21,10 +22,10 @@ export async function generateInvoices(
       if (!rent) continue;
       // A new lease's first month is on its move-in bill.
       if (l.get("billFrom") && period < l.get("billFrom")) continue;
+      const lines = monthlyLines(rent, l.get("charges") as LeaseCharge[] | undefined, period);
       const inv: Invoice = {
         id: `${l.id}-${period}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
-        period, lines: [{ account: "rent", amountCents: rent, description: `Rent ${period}` }],
-        totalCents: rent, issuedAt: now.toISOString(), dueDate: `${period}-${dueDay}`, source: "scheduler",
+        period, lines, totalCents: lines.reduce((s, x) => s + x.amountCents, 0), issuedAt: now.toISOString(), dueDate: `${period}-${dueDay}`, source: "scheduler",
       };
       try { await postInvoice(db, a.id, inv); made++; } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
     }

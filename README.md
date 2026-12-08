@@ -220,6 +220,20 @@ count only the rent part as rent collected and show deposits received on their
 own line, outside the payout (GUESS: the agency holds deposits). Imported
 history keeps the sheet's accounts. Reversing a split payment reverses all of it.
 
+## Service charge, garbage and late penalties
+
+A lease can carry monthly `charges` (service charge, garbage). They go on the
+same monthly bill as rent, on the `service` account, set at move-in or later with
+"Monthly charges" on the unit (`updateLeaseCharges`). Statements show service
+collected as its own line and pass it to the landlord (GUESS: no commission on it).
+
+Late penalties are one rule per agency (`settings.penalty`), **off by default**:
+a percent of the unpaid rent (at most 20%) or a fixed amount, charged once per
+month when that month's rent is still unpaid a set number of days after the due
+day. The daily job posts `{lease}-{period}-penalty` on the `penalty` account, so
+it never charges twice. Set it on the Landlords screen (`setPenaltyRule`, admin
+only). Only switch it on when the tenancy agreements provide for a penalty.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:
@@ -257,6 +271,7 @@ One landlord per workbook; balance b/f dated October; November payments dated
 * Rent is due on the 1st for ageing; invoices show the 5th as the due date.
 * Water is its own account, so the rent balance matches the sheet and water is shown beside it.
 * Region `africa-south1`; neutral theme until the Realtor Platform's `packages/ui` is wired in.
+* Service charge and garbage pass to the landlord with no commission; penalties go to the landlord too. Commission is on rent only.
 * Daraja handlers are tested on the emulator with Daraja-shaped payloads, not yet against the real sandbox.
 
 ```text
