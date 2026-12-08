@@ -10,6 +10,7 @@ import { MPESA_RECEIPT, toCents } from "./domain/ledger";
 import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
 import { generateStatement } from "./statements";
+import { InvalidTerms, setCommission } from "./commission";
 import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
 import { defineSecret, defineString } from "firebase-functions/params";
@@ -126,6 +127,23 @@ export const generateLandlordStatement = onCall({ region: REGION }, async (req) 
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
   const r = await generateStatement(db, getStorage().bucket(), agencyId, landlordId, p, uid);
   return { id: r.id, pdfPath: r.pdfPath, netPayoutCents: r.statement.totals.netPayoutCents, warnings: r.statement.warnings };
+});
+
+/**
+ * Admin sets a landlord's commission terms from a given month. Earlier months keep
+ * the terms they had; regenerating an old statement uses the terms of that month.
+ */
+export const setLandlordCommission = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, rateBps, basis, flatMonthlyCents, vatBps, effectiveFrom } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  try {
+    const terms = await setCommission(db, agencyId, String(landlordId),
+      { rateBps, basis, flatMonthlyCents, vatBps, effectiveFrom, placeholder: false }, uid);
+    return { terms };
+  } catch (e) {
+    if (e instanceof InvalidTerms) throw new HttpsError("invalid-argument", e.message);
+    throw e;
+  }
 });
 
 /** 3rd of each month, 07:00 Nairobi: last month's statement for every landlord. */

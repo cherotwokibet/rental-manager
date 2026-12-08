@@ -26,7 +26,8 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | Path | Written by | Mutable | Key fields |
 |---|---|---|---|
 | `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
-| `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commissionBps, mriWithholding (switch, off) |
+| `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commission (latest terms; mirrored commissionBps, commissionPlaceholder), mriWithholding (switch, off) |
+| `…/landlords/{id}/commissionTerms/{YYYY-MM}` | functions only | no | rateBps, basis (`rent_collected`/`rent_billed`), flatMonthlyCents, vatBps (0 or 1600), effectiveFrom, placeholder, setBy, setAt |
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
 | `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
 | `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'models.dart';
 import 'demo.dart';
 import 'main.dart' show demoControls;
+import 'landlords.dart';
 import 'statements.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
@@ -53,6 +54,7 @@ class _BoardScreenState extends State<BoardScreen> {
             NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
             NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
             NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Reminders')),
+            NavigationRailDestination(icon: Icon(Icons.person_outline), label: Text('Landlords')),
             if (demoControls) NavigationRailDestination(icon: Icon(Icons.play_circle_outline), label: Text('Demo')),
           ],
         ),
@@ -64,6 +66,7 @@ class _BoardScreenState extends State<BoardScreen> {
             2 => IssuesList(agency: agency),
             3 => StatementsScreen(agency: agency),
             4 => MessagesScreen(agency: agency),
+            5 => LandlordsScreen(agency: agency),
             _ => DemoScreen(agency: agency),
           },
         ),
