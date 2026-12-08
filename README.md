@@ -16,6 +16,31 @@ the pilot import. See [docs/data-model.md](docs/data-model.md).
 | `tools/daraja-sandbox/` | Registers a paybill's C2B URLs on Daraja, sends sandbox test payments, and runs a mock Daraja for demos |
 | `firestore.rules` | Ledger collections are read-only to every client |
 
+## Demo on mock data (start here)
+
+```bash
+./scripts/demo.sh
+cd app && flutter run -d chrome      # sign in as admin@demo.test / pilot-dev-only
+```
+
+`scripts/demo.sh` starts the emulators, generates an invented dataset (two
+landlords, three buildings, 72 units, test paybills 600100 and 600200) and
+loads it into agency `demo`. Nothing real is used: no pilot data, no M-Pesa,
+no SMS. The **Demo** screen in the app lets a presenter:
+
+1. issue a month's rent invoices,
+2. pay by M-Pesa as a tenant (through the real paybill validation and
+   confirmation code: loose typing is matched, wrong units are refused,
+   repeated receipts are not double counted, unknown accounts go to the inbox),
+3. run the reminder job for any date (sent through a mock SMS sender),
+4. generate landlord statements (placeholder 10% commission, flagged on the statement).
+
+`cd functions && npm run e2e:demo` checks this whole flow.
+
+Mock switches, all off in a real project: `DEMO_MODE=true` (demo callables),
+`AT_ENV=mock` (SMS), `commissionPlaceholder` on landlords created by the
+importer (`PLACEHOLDER_COMMISSION_BPS`, default 1000 = 10%).
+
 ## Run locally (emulators, no real Firebase project needed)
 
 ```bash

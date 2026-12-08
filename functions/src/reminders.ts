@@ -49,11 +49,11 @@ export async function queueReminders(db: Firestore, now = new Date()): Promise<R
   return out;
 }
 
-export async function sendQueued(db: Firestore, provider: SmsProvider | null, limit = 200): Promise<number> {
+export async function sendQueued(db: Firestore, provider: SmsProvider | null, limit = 200, asOf = new Date()): Promise<number> {
   if (!provider) return 0;
   const q = await db.collectionGroup("messages").where("status", "==", "queued").limit(limit).get();
   let sent = 0;
-  const now = Date.now();
+  const now = asOf.getTime();
   for (const m of q.docs) {
     // A reminder that waited more than 2 days (no provider, outage) is stale: never send it late.
     if (now - new Date(m.get("createdAt")).getTime() > 2 * 86_400_000) {

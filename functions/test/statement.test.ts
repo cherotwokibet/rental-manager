@@ -53,6 +53,12 @@ test("missing commission rate is a warning, not a guess", () => {
   assert.match(s.warnings[0], /Commission rate not set/);
 });
 
+test("placeholder commission is charged but flagged", () => {
+  const s = buildStatement(base({ commissionPlaceholder: true }));
+  assert.equal(s.totals.commissionCents, 1_100_000);
+  assert.match(s.warnings[0], /placeholder rate of 10%/);
+});
+
 test("MRI scope thresholds", () => {
   assert.equal(mriScope(287_999_99), "exempt");
   assert.equal(mriScope(288_000_00), "in_scope");

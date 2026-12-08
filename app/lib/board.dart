@@ -3,11 +3,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'demo.dart';
+import 'main.dart' show demoControls;
 import 'statements.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
 
-const _landlordNames = {'kcb-group': 'KCB Group', 'graneko': 'Graneko'}; // TODO read landlords collection
 
 Color ageingColor(Ageing a) => switch (a) {
       Ageing.credit => const Color(0xFF2B6CB0),
@@ -52,6 +53,7 @@ class _BoardScreenState extends State<BoardScreen> {
             NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
             NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
             NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Reminders')),
+            if (demoControls) NavigationRailDestination(icon: Icon(Icons.play_circle_outline), label: Text('Demo')),
           ],
         ),
         const VerticalDivider(width: 1),
@@ -61,7 +63,8 @@ class _BoardScreenState extends State<BoardScreen> {
             1 => InboxList(agency: agency),
             2 => IssuesList(agency: agency),
             3 => StatementsScreen(agency: agency),
-            _ => MessagesScreen(agency: agency),
+            4 => MessagesScreen(agency: agency),
+            _ => DemoScreen(agency: agency),
           },
         ),
       ]),
@@ -106,7 +109,7 @@ class _UnitsBoardState extends State<UnitsBoard> {
         final all = snap.data!.docs.map(Unit.fromDoc).toList()..sort(_byCode);
         final shown = all.where(_matches).toList();
         final properties = <String, String>{
-          for (final u in all) u.propertyId: '${u.propertyName} · ${_landlordNames[u.landlordId] ?? u.landlordId}'
+          for (final u in all) u.propertyId: '${u.propertyName} · ${u.landlordName ?? u.landlordId}'
         };
         final groups = <String, List<Unit>>{};
         for (final u in shown) {
@@ -119,7 +122,7 @@ class _UnitsBoardState extends State<UnitsBoard> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Units and balances', style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 2),
-                Text('Pilot import · November 2026 · balances computed from the ledger',
+                Text('Balances computed from the ledger',
                     style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 16),
                 _Summary(units: all, now: now),

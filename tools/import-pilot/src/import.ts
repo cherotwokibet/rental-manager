@@ -69,17 +69,22 @@ async function main() {
   const now = new Date().toISOString();
 
   // --- reference data -------------------------------------------------------
-  await a.set({ name: "Pilot agency", settings: { invoiceDay: 1, dueDay: 5, mriWithholding: false, currency: "KES" } }, { merge: true });
+  await a.set({ name: process.env.AGENCY_NAME ?? "Pilot agency", settings: { invoiceDay: 1, dueDay: 5, mriWithholding: false, currency: "KES" } }, { merge: true });
   const landlordIds = new Map<string, string>();
   for (const p of s["Properties"]) {
     const portfolio = str(p.portfolio);
     const landlordId = slug(portfolio);
     landlordIds.set(portfolio, landlordId);
     // GUESS: one landlord per workbook/portfolio (open question for the agency).
-    await a.collection("landlords").doc(landlordId).set({
-      name: portfolio, residency: "resident", paybill: { shortcode: null, secretRef: null },
-      commissionBps: null, mriWithholding: false,
-    }, { merge: true });
+    const lref = a.collection("landlords").doc(landlordId);
+    if (!(await lref.get()).exists) {
+      // Placeholder until the agency confirms each landlord's rate; statements flag it.
+      await lref.set({
+        name: portfolio, residency: "resident", paybill: { shortcode: str(p.paybill) || null, secretRef: null },
+        commissionBps: Number(process.env.PLACEHOLDER_COMMISSION_BPS ?? 1000), commissionPlaceholder: true,
+        mriWithholding: false,
+      });
+    }
     await a.collection("properties").doc(`${landlordId}-${PREFIX[str(p.property)] ?? slug(str(p.property))}`).set({
       landlordId, name: str(p.property), prefix: PREFIX[str(p.property)] ?? null,
       unitsInSheet: p.units, occupiedInSheet: p.occupied,
@@ -119,7 +124,7 @@ async function main() {
     const rentCents = toCents(numOrNull(u.base_rent) ?? numOrNull(o?.rent) ?? 0);
 
     await a.collection("units").doc(code).set({
-      code, accountKey: accountKey(code), label: str(u.room_as_written) || code, landlordId,
+      code, accountKey: accountKey(code), label: str(u.room_as_written) || code, landlordId, landlordName: str(u.portfolio),
       propertyId: `${landlordId}-${PREFIX[str(u.property)] ?? slug(str(u.property))}`, propertyName: str(u.property),
       floor: str(u.floor) || null, use: useMap[str(u.use)] ?? "unknown", baseRentCents: rentCents,
       status, currentLeaseId: leaseId, tenantName: t ? str(t.tenant_names) : null,
