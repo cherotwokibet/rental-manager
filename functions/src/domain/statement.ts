@@ -61,6 +61,8 @@ export interface Statement {
   commissionBps: number | null;
   /** The terms used, and a one-line description for the statement. */
   commission: (CommissionTerms & { label: string }) | null;
+  /** Each expense deducted (repairs and others), so the landlord sees what was spent. */
+  expenseItems: { description: string; unitId: string | null; amountCents: Cents }[];
   warnings: string[];
 }
 
@@ -147,7 +149,9 @@ export function buildStatement(i: StatementInputs): Statement {
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },
     tax, commissionBps: terms?.rateBps ?? null,
-    commission: terms ? { ...terms, label: describeTerms(terms) } : null, warnings,
+    commission: terms ? { ...terms, label: describeTerms(terms) } : null,
+    expenseItems: i.expenses.map((e) => ({ description: e.description, unitId: e.unitId ?? null, amountCents: e.amountCents })),
+    warnings,
   };
 }
 

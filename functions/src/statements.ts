@@ -99,6 +99,16 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
     for (const w of s.warnings) doc.fillColor("#b45309").text(`Note: ${w}`, 40);
     doc.moveDown().fillColor("#000").fontSize(9);
 
+    if (s.expenseItems?.length) {
+      doc.font("Helvetica-Bold").text("Expenses deducted", 40).font("Helvetica");
+      for (const e of s.expenseItems) {
+        const yy = doc.y;
+        doc.text(`${e.unitId ? `${e.unitId} · ` : ""}${e.description}`, 40, yy, { width: 400 });
+        doc.text(k(e.amountCents), 450, yy, { width: 100, align: "right" });
+      }
+      doc.moveDown();
+    }
+
     // Unit table. Tenant names are omitted: the landlord sees units and amounts only (data minimisation).
     const cols = [40, 130, 230, 330, 420, 490];
     const head = ["Unit", "Use", "Rent billed", "Rent paid", "Water paid", "Balance"];

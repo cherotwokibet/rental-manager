@@ -151,6 +151,9 @@ class _StatementCard extends StatelessWidget {
             kv('Expenses', kes(c('expensesCents'))),
             kv('Net due to landlord', kes(c('netPayoutCents')), strong: true),
           ]),
+          for (final e in ((d['expenseItems'] as List?) ?? []).cast<Map>())
+            Text('Expense: ${e['unitId'] != null ? '${e['unitId']} · ' : ''}${e['description']} · ${kes((e['amountCents'] as num).toInt())}',
+                style: t.bodySmall),
           for (final w in warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
