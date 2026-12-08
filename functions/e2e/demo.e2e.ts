@@ -8,10 +8,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
 const db = getFirestore();
+const getAuthUser = (email: string) => getAuth().getUserByEmail(email);
 const A = db.collection("agencies").doc("demo");
 const FN = "http://127.0.0.1:5001/demo-rental-manager/africa-south1";
 const LANDLORD = "baraka-estates-demo";
@@ -162,4 +164,113 @@ test("the app cannot change a unit's status directly", async () => {
     body: JSON.stringify({ fields: { status: { stringValue: "vacant" } } }),
   });
   assert.equal(r.status, 403);
+});
+
+// --- caretaker and tenant -------------------------------------------------------
+async function tokenFor(email: string): Promise<string> {
+  const r = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password: "pilot-dev-only", returnSecureToken: true }),
+  });
+  return (await r.json()).idToken;
+}
+const callAs = async (email: string, fn: string, data: object) => {
+  const r = await fetch(`${FN}/${fn}`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${await tokenFor(email)}` },
+    body: JSON.stringify({ data: { agencyId: "demo", ...data } }),
+  });
+  const j = await r.json();
+  if (j.error) throw new Error(JSON.stringify(j.error));
+  return j.result;
+};
+const DOCS = "http://127.0.0.1:8080/v1/projects/demo-rental-manager/databases/(default)/documents/agencies/demo";
+const rest = async (email: string, method: string, path: string, body?: object) =>
+  fetch(`${DOCS}/${path}`, {
+    method, headers: { "content-type": "application/json", authorization: `Bearer ${await tokenFor(email)}` },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+const CARETAKER = "caretaker@demo.test";
+const TENANT = "tenant@demo.test";
+const waitFor = async <T>(f: () => Promise<T | undefined>, ms = 8000): Promise<T> => {
+  for (let i = 0; i < ms / 250; i++) { const v = await f(); if (v !== undefined) return v; await new Promise((r) => setTimeout(r, 250)); }
+  throw new Error("timed out");
+};
+
+test("caretaker meter readings: written straight to Firestore, checked, then billed", async () => {
+  const caretaker = (await getAuthUser(CARETAKER)).customClaims as { propertyIds: string[] };
+  const prop = (await A.collection("properties").where("waterRateCents", ">", 0).get()).docs
+    .find((p) => caretaker.propertyIds.includes(p.id))!;
+  const u = (await A.collection("units").where("propertyId", "==", prop.id).where("status", "==", "occupied").limit(1).get()).docs[0];
+  const caretakerUid = (await getAuthUser(CARETAKER)).uid;
+  const write = (period: string, m3: number) => rest(CARETAKER, "PATCH",
+    `meterReadings/${u.id}_${period}?currentDocument.exists=false`, { fields: {
+      unitId: { stringValue: u.id }, propertyId: { stringValue: prop.id }, period: { stringValue: period },
+      readingM3: { doubleValue: m3 }, readAt: { stringValue: new Date().toISOString() },
+      by: { stringValue: caretakerUid },
+    } });
+  assert.equal((await write("2026-10", 100)).status, 200);
+  await waitFor(async () => (await A.collection("meterReadings").doc(`${u.id}_2026-10`).get()).get("status"));
+  assert.equal((await write("2026-11", 108.5)).status, 200);
+  const nov = await waitFor(async () => {
+    const d = await A.collection("meterReadings").doc(`${u.id}_2026-11`).get();
+    return d.get("status") ? d.data() : undefined;
+  });
+  assert.equal(nov.status, "ok");
+  assert.equal(nov.consumptionM3, 8.5);
+  assert.equal((await write("2026-11", 200)).status, 409, "a reading cannot be overwritten");
+
+  // Another building's unit is refused by the rules.
+  const other = (await A.collection("units").where("landlordId", "!=", LANDLORD).limit(1).get()).docs[0];
+  const bad = await rest(CARETAKER, "PATCH", `meterReadings/${other.id}_2026-11`, { fields: {
+    unitId: { stringValue: other.id }, propertyId: { stringValue: other.get("propertyId") }, period: { stringValue: "2026-11" },
+    readingM3: { doubleValue: 1 }, readAt: { stringValue: "x" }, by: { stringValue: (await getAuthUser(CARETAKER)).uid },
+  } });
+  assert.equal(bad.status, 403);
+
+  const before = (await unit(u.id)).balance.totalCents;
+  const r = await call("demoBillWater", { period: "2026-11" });
+  assert.ok(r.billed >= 1);
+  const again = await call("demoBillWater", { period: "2026-11" });
+  assert.equal(again.billed, 0, "never billed twice");
+  const inv = (await A.collection("invoices").doc(`${u.get("currentLeaseId")}-2026-11-water`).get()).data()!;
+  assert.equal(inv.totalCents, Math.round(8.5 * prop.get("waterRateCents") / 100) * 100);
+  assert.equal((await unit(u.id)).balance.totalCents, before + inv.totalCents);
+});
+
+test("caretaker sees only their buildings and can record a notice there", async () => {
+  const mine = (await A.collection("units").where("landlordId", "==", LANDLORD).where("status", "==", "occupied").limit(3).get()).docs[2];
+  assert.equal((await rest(CARETAKER, "GET", `units/${mine.id}`)).status, 200);
+  const other = (await A.collection("units").where("landlordId", "!=", LANDLORD).limit(1).get()).docs[0];
+  assert.equal((await rest(CARETAKER, "GET", `units/${other.id}`)).status, 403);
+  assert.equal((await rest(CARETAKER, "GET", `payments?pageSize=1`)).status, 403);
+  await callAs(CARETAKER, "updateUnitStatus", { unitId: mine.id, to: "notice", moveOutDate: "2027-01-31" });
+  await assert.rejects(callAs(CARETAKER, "updateUnitStatus", { unitId: other.id, to: "repair" }), /not in your buildings/);
+  await callAs(CARETAKER, "updateUnitStatus", { unitId: mine.id, to: "occupied" });
+});
+
+test("tenant sees only their own unit, lease and payments; reports a repair", async () => {
+  const t = (await getAuthUser(TENANT)).customClaims as { unitId: string; leaseId: string };
+  assert.equal((await rest(TENANT, "GET", `units/${t.unitId}`)).status, 200);
+  assert.equal((await rest(TENANT, "GET", `leases/${t.leaseId}`)).status, 200);
+  assert.equal((await rest(TENANT, "GET", `leases/${t.leaseId}/ledgerEntries?pageSize=5`)).status, 200);
+  const other = (await A.collection("units").where("status", "==", "occupied").limit(5).get()).docs.find((d) => d.id !== t.unitId)!;
+  assert.equal((await rest(TENANT, "GET", `units/${other.id}`)).status, 403);
+  assert.equal((await rest(TENANT, "GET", `leases/${other.get("currentLeaseId")}`)).status, 403);
+  assert.equal((await rest(TENANT, "GET", `landlords/${LANDLORD}`)).status, 403);
+
+  const pay = await callAs(TENANT, "tenantPaymentInfo", {});
+  assert.equal(pay.account, t.unitId);
+  assert.match(pay.paybill, /^\d+$/);
+
+  const { id } = await callAs(TENANT, "reportRepairTicket", { unitId: other.id, title: "Kitchen tap leaking", description: "Since Monday" });
+  const ticket = (await A.collection("repairs").doc(id).get()).data()!;
+  assert.equal(ticket.unitId, t.unitId, "a tenant can only report for their own unit");
+  assert.equal(ticket.leaseId, t.leaseId);
+  assert.equal((await rest(TENANT, "GET", `repairs/${id}`)).status, 200);
+  await assert.rejects(callAs(TENANT, "updateRepairTicket", { repairId: id, status: "done" }), /permission|Not allowed/i);
+  await callAs(CARETAKER, "updateRepairTicket", { repairId: id, status: "in_progress", note: "Plumber booked" });
+  await call("updateRepairTicket", { repairId: id, status: "done" });
+  const done = (await A.collection("repairs").doc(id).get()).data()!;
+  assert.equal(done.status, "done");
+  assert.equal(done.history.length, 3);
 });

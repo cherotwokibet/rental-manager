@@ -27,6 +27,8 @@ Items marked **GUESS** are first-version assumptions to confirm.
 |---|---|---|---|
 | `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
 | `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commission (latest terms; mirrored commissionBps, commissionPlaceholder), mriWithholding (switch, off) |
+| `…/meterReadings/{unit}_{YYYY-MM}` | caretaker (create-only) + functions | no | unitId, propertyId, period, readingM3, readAt, by; **set by function:** previousM3, consumptionM3, status (`baseline`/`ok`/`check`), reason, billedInvoiceId |
+| `…/repairs/{id}` | functions | no | unitId, propertyId, leaseId (tenant's tickets), title, description, photoPaths, reportedBy, reportedByRole, status (`open`/`in_progress`/`done`/`cancelled`), history[] |
 | `…/units/{u}/statusHistory/{id}` | functions only | no | from, to, at, by, note, moveOutDate, leaseEnded |
 | `…/landlords/{id}/commissionTerms/{YYYY-MM}` | functions only | no | rateBps, basis (`rent_collected`/`rent_billed`), flatMonthlyCents, vatBps (0 or 1600), effectiveFrom, placeholder, setBy, setAt |
 | `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |

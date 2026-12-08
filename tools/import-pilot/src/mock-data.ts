@@ -29,7 +29,7 @@ async function main() {
   const wb = new ExcelJS.Workbook();
   const sheet = (name: string, header: string[]) => { const ws = wb.addWorksheet(name); ws.addRow(header); return ws; };
   const issues = sheet("Issues to confirm", ["file", "sheet", "row", "unit", "issue"]);
-  const props = sheet("Properties", ["portfolio", "property", "units", "occupied", "vacant", "not rented", "paybill"]);
+  const props = sheet("Properties", ["portfolio", "property", "units", "occupied", "vacant", "not rented", "paybill", "water_rate"]);
   const units = sheet("Units", ["portfolio", "property", "unit", "room_as_written", "floor", "use", "base_rent", "status", "vacant_since"]);
   const tenants = sheet("Tenants", ["unit", "tenant_names", "multiple_names", "phone_1", "phone_2", "agreement", "agreement_date", "deposit_held", "notes"]);
   const opening = sheet("Opening balances", ["unit", "month", "balance_bf", "rent", "paid", "closing_balance", "water_billed", "water_paid"]);
@@ -74,7 +74,9 @@ async function main() {
       }
     }
     // Test paybills: one per landlord, as decided (each landlord's own paybill).
-    props.addRow([b.landlord, b.name, b.floors * b.perFloor, occ, vac, 0, b.landlord.startsWith("Baraka") ? "600100" : "600200"]);
+    props.addRow([b.landlord, b.name, b.floors * b.perFloor, occ, vac, 0, b.landlord.startsWith("Baraka") ? "600100" : "600200",
+      // Placeholder KES per m³ for metered residential buildings; shops pay water some other way.
+      b.use === "residential" ? 150 : null]);
   }
   unmatched.addRow(["Demo workbook", "november 2026", 88, "PETER DEMO", 6500, receipt()]);
   unmatched.addRow(["Demo workbook", "november 2026", 89, "GRACE SAMPLE", 3000, receipt()]);

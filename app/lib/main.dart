@@ -6,6 +6,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 
 import 'board.dart';
+import 'caretaker.dart';
+import 'tenant.dart';
 
 /// Local development runs against the Firebase emulators with a demo project.
 /// Real projects pass their own options via --dart-define (see README).
@@ -25,6 +27,8 @@ Future<void> main() async {
       storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET', defaultValue: 'demo-rental-manager.appspot.com'),
     ),
   );
+  // Cache data on the device so caretakers can work with weak signal (readings queue offline).
+  FirebaseFirestore.instance.settings = const Settings(persistenceEnabled: true);
   if (useEmulators) {
     const host = String.fromEnvironment('EMULATOR_HOST', defaultValue: 'localhost');
     FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
@@ -48,9 +52,41 @@ class RentalAdminApp extends StatelessWidget {
       theme: ThemeData(colorScheme: scheme, useMaterial3: true, visualDensity: VisualDensity.compact),
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.idTokenChanges(),
-        builder: (context, snap) =>
-            snap.data == null ? const SignInScreen() : const BoardScreen(agencyId: agencyId),
+        builder: (context, snap) => snap.data == null ? const SignInScreen() : RoleHome(user: snap.data!),
       ),
+    );
+  }
+}
+
+/// One app, three homes: office staff get the board, caretakers and tenants their phone screens.
+class RoleHome extends StatelessWidget {
+  final User user;
+  const RoleHome({super.key, required this.user});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<IdTokenResult>(
+      future: user.getIdTokenResult(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        final c = snap.data!.claims ?? {};
+        final agency = (c['agencyId'] as String?) ?? agencyId;
+        return switch (c['role']) {
+          'admin' || 'accounts' => BoardScreen(agencyId: agency),
+          'caretaker' when (c['propertyIds'] as List?)?.isNotEmpty == true =>
+            CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
+          'tenant' when c['leaseId'] != null =>
+            TenantHome(agencyId: agency, unitId: c['unitId'] as String, leaseId: c['leaseId'] as String),
+          _ => Scaffold(
+              body: Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('This account has no access yet. Ask the agency office to set it up.'),
+                  TextButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
+                ]),
+              ),
+            ),
+        };
+      },
     );
   }
 }
@@ -94,7 +130,7 @@ class _SignInScreenState extends State<SignInScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('Rental manager', style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 4),
-                Text('Agency staff sign in', style: Theme.of(context).textTheme.bodyMedium),
+                Text('Sign in: agency staff, caretakers and tenants', style: Theme.of(context).textTheme.bodyMedium),
                 const SizedBox(height: 20),
                 TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email')),
                 TextField(

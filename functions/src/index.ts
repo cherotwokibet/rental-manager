@@ -19,6 +19,9 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
+import { billWater, processReading } from "./water";
+import { RepairError, reportRepair, updateRepair } from "./repairs";
+import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 
 initializeApp();
@@ -35,6 +38,17 @@ function requireStaff(req: CallableRequest, agencyId: string, roles = ["admin", 
 }
 
 const period = (d: Date) => d.toISOString().slice(0, 7);
+
+interface Claims { agencyId?: string; role?: string; propertyIds?: string[]; leaseId?: string; unitId?: string }
+const claims = (req: CallableRequest) => (req.auth?.token ?? {}) as Claims;
+
+/** Caretakers may act only on units in their own buildings. */
+async function requireUnitAccess(req: CallableRequest, agencyId: string, unitId: string) {
+  const t = claims(req);
+  if (t.role !== "caretaker") return;
+  const u = await db.doc(`agencies/${agencyId}/units/${unitId}`).get();
+  if (!(t.propertyIds ?? []).includes(u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
+}
 
 /** Bank or cash payment entered by agency staff, with proof reference. */
 export const recordManualPayment = onCall({ region: REGION }, async (req) => {
@@ -74,6 +88,11 @@ export const generateMonthlyInvoices = onSchedule(
   async () => {
     const made = await generateInvoices(db, period(new Date()));
     logger.info("invoices generated", made);
+    // Water for last month's meter readings.
+    const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
+    for (const a of (await db.collection("agencies").get()).docs) {
+      logger.info("water billed", a.id, await billWater(db, a.id, period(last)));
+    }
   },
 );
 
@@ -162,6 +181,7 @@ const statusErr = (e: unknown) => {
 export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, to, moveOutDate, note } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  await requireUnitAccess(req, agencyId, String(unitId));
   return changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note }, uid).catch(statusErr);
 });
 
@@ -179,6 +199,45 @@ export const withdrawUnitListing = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
   return withdrawVacancy(db, listingSink(), agencyId, String(unitId), uid);
+});
+
+// ---------------------------------------------------------------------------
+// Caretakers and tenants: meter readings, repairs, how to pay
+// ---------------------------------------------------------------------------
+export const onMeterReading = onDocumentCreated(
+  { region: REGION, document: "agencies/{agencyId}/meterReadings/{readingId}" },
+  async (ev) => processReading(db, ev.params.agencyId, ev.params.readingId),
+);
+
+const repairErr = (e: unknown) => {
+  if (e instanceof RepairError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+export const reportRepairTicket = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, title, description, photoPaths } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker", "tenant"]);
+  return reportRepair(db, agencyId, { uid, ...claims(req), role: claims(req).role! }, { unitId, title, description, photoPaths }).catch(repairErr);
+});
+
+export const updateRepairTicket = onCall({ region: REGION }, async (req) => {
+  const { agencyId, repairId, status, note } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  return updateRepair(db, agencyId, { uid, ...claims(req), role: claims(req).role! }, String(repairId), { status, note }).catch(repairErr);
+});
+
+/** The tenant's paybill and account number, so the app can show how to pay. */
+export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
+  const { agencyId } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const t = claims(req);
+  const unit = await db.doc(`agencies/${agencyId}/units/${t.unitId}`).get();
+  const landlord = await db.doc(`agencies/${agencyId}/landlords/${unit.get("landlordId")}`).get();
+  const agency = await db.doc(`agencies/${agencyId}`).get();
+  return {
+    paybill: landlord.get("paybill.shortcode") ?? null, account: unit.id,
+    dueDay: agency.get("settings.dueDay") ?? 5, agencyName: agency.get("name") ?? null,
+  };
 });
 
 /** 3rd of each month, 07:00 Nairobi: last month's statement for every landlord. */
@@ -251,6 +310,14 @@ export const demoRunInvoicing = onCall({ region: REGION }, async (req) => {
   requireDemo(req, agencyId);
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
   return generateInvoices(db, p, { agencyId });
+});
+
+/** Bills water for a month's checked meter readings (normally done on the 1st). */
+export const demoBillWater = onCall({ region: REGION }, async (req) => {
+  const { agencyId, period: p } = req.data ?? {};
+  requireDemo(req, agencyId);
+  if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  return billWater(db, agencyId, p);
 });
 
 /**
