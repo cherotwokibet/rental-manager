@@ -13,6 +13,7 @@ the pilot import. See [docs/data-model.md](docs/data-model.md).
 | `functions/` | Cloud Functions (TypeScript). `src/domain` is pure ledger logic with tests; `src/ledger/post.ts` is the only code that writes money |
 | `app/` | Flutter web admin (unit board, balances) |
 | `tools/import-pilot/` | Loads the converted pilot workbook through the same ledger code |
+| `tools/daraja-sandbox/` | Registers a paybill's C2B URLs on Daraja, sends sandbox test payments, and runs a mock Daraja for demos |
 | `firestore.rules` | Ledger collections are read-only to every client |
 
 ## Run locally (emulators, no real Firebase project needed)
@@ -44,18 +45,80 @@ cd functions && npm run e2e
 ```
 
 It checks: paybill validation accepts `kp 109` / `KP-109` / `Kp109` and refuses
-unknown units, other landlords' units and bad tokens; a confirmation posts once
-even when Daraja repeats it; an unknown account lands in the inbox and matching
-it posts the payment; a landlord statement and PDF are generated; reminders are
+unknown units, other landlords' units, zero amounts and bad tokens; a confirmation
+posts once even when Daraja repeats it; an unknown account lands in the inbox,
+matching it posts the payment, and a repeat does not reopen it; a payment to an
+unknown paybill is kept in `unroutedPayments`; a landlord statement and PDF are generated; reminders are
 queued once per tenant per stage.
 
-## M-Pesa setup per landlord (not done yet)
+## M-Pesa (Daraja C2B), per landlord paybill
 
-1. Landlord's paybill goes live on Daraja; store `paybill.shortcode` on the landlord
-   and the Daraja keys in Secret Manager (never in Firestore).
-2. Register C2B URLs with `ResponseType: Cancelled` so validation is enforced:
-   `.../darajaValidation?token=…` and `.../darajaConfirmation?token=…`.
-3. Ask Safaricom to enable external validation on the shortcode.
+Each landlord has their own paybill. A payment is matched to a unit by the
+paybill (`paybill.shortcode` on the landlord) plus the account number the tenant
+typed, normalised so `kp 109`, `KP-109` and `Kp109` all mean unit KP-109.
+Daraja's `TransID` is the payment id, so a repeated callback never counts twice.
+A payment whose account matches no let unit goes to the agency's
+`reconciliationInbox`; one to a paybill no landlord has goes to
+`unroutedPayments`. Neither is ever dropped.
+
+`tools/daraja-sandbox` registers the URLs and sends sandbox test payments. It
+asks for the Daraja consumer key and secret (or reads `DARAJA_CONSUMER_KEY` /
+`DARAJA_CONSUMER_SECRET` from the environment) and writes nothing to disk.
+
+### Mock M-Pesa demo (no Safaricom or Blaze needed)
+
+`npm run mock` in `tools/daraja-sandbox` starts a local stand-in for Daraja with
+the same register, simulate and token endpoints. Unlike the real sandbox it
+calls the validation URL first, as a live paybill with validation enabled
+would, and it can repeat a confirmation to show the duplicate guard.
+
+With the emulators running and data loaded (pilot import or the mock dataset):
+
+```bash
+cd tools/daraja-sandbox && npm i
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run demo -- <agencyId>
+```
+
+It gives each landlord without one a mock paybill (600100, 600200, …), registers
+the emulator's callback URLs and pays through them: a full balance typed
+loosely, a part payment, a callback repeated twice (counted once), an unknown
+account (refused at the phone, or in the inbox where validation is off), a
+vacant unit and another landlord's unit (both refused). The CLI also works
+against the mock: `npm run daraja -- simulate --env mock --shortcode 600100 --account "sc 101" --amount 500`.
+
+### Sandbox test (needs a deployed Firebase project on Blaze)
+
+1. On developer.safaricom.co.ke create an app with M-Pesa Sandbox; note its
+   consumer key and secret, and the test paybill shortcode on the Test Credentials page.
+2. `firebase functions:secrets:set DARAJA_CALLBACK_TOKEN` (any long random string), then
+   `firebase deploy --only functions,firestore`.
+3. Put the sandbox shortcode on a test landlord: `paybill.shortcode = "<shortcode>"`.
+4. Register and pay:
+   ```bash
+   cd tools/daraja-sandbox && npm i
+   npm run daraja -- register --shortcode <shortcode> --functions https://africa-south1-<project>.cloudfunctions.net
+   npm run daraja -- simulate --shortcode <shortcode> --account "kp 109" --amount 10
+   npm run daraja -- simulate --shortcode <shortcode> --account "room 7" --amount 10   # lands in the inbox
+   ```
+5. Check `agencies/<agency>/payments` and `reconciliationInbox` in the console.
+
+The sandbox only calls the confirmation URL: external validation is off by
+default on every shortcode, and the emulator test above is where validation is
+checked. Callback URLs must not contain the words M-Pesa, Safaricom, exe, exec,
+cmd, SQL or query; the tool checks this before registering.
+
+### Going live per landlord
+
+1. The landlord's paybill gets a production Daraja app (C2B product); keep its
+   keys in Secret Manager, named by `paybill.secretRef`, never in Firestore or files.
+2. Register with `--env production`. Production registration is one-time; to
+   change URLs, delete them in the Daraja portal's URL management first.
+3. Ask Safaricom (apisupport@safaricom.co.ke) to enable external validation on
+   the shortcode, so payments to unknown units are refused at the phone.
+4. `--response-type` decides what happens if validation does not answer within
+   about 8 seconds: `Completed` (default) takes the money and it lands in the
+   inbox if unmatched; `Cancelled` refuses it. With `Cancelled`, set
+   `minInstances: 1` on `darajaValidation` so a cold start cannot refuse a tenant's rent.
 
 ## SMS reminders (Africa's Talking)
 
