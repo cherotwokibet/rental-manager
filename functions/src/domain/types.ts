@@ -3,8 +3,8 @@
 
 export type Cents = number;
 
-export type Account = "rent" | "water" | "service" | "deposit" | "penalty";
-export const ACCOUNTS: Account[] = ["rent", "water", "service", "deposit", "penalty"];
+export type Account = "rent" | "water" | "service" | "deposit" | "penalty" | "damage";
+export const ACCOUNTS: Account[] = ["rent", "water", "service", "deposit", "penalty", "damage"];
 
 export type UnitStatus = "occupied" | "vacant" | "notice" | "repair" | "not_rented";
 export type UnitUse = "residential" | "commercial" | "staff" | "unknown";
@@ -46,10 +46,10 @@ export interface Invoice {
   totalCents: Cents;
   issuedAt: string;
   dueDate: string;
-  source: "scheduler" | "import" | "manual";
+  source: "scheduler" | "import" | "manual" | "moveout";
 }
 
-export type PaymentMethod = "mpesa" | "bank" | "cash" | "import";
+export type PaymentMethod = "mpesa" | "bank" | "cash" | "import" | "deposit";
 
 export interface Payment {
   id: string;
@@ -62,7 +62,7 @@ export interface Payment {
   mpesaReceipts: string[];
   period: string;
   paidAt: string;
-  source: "daraja" | "stk" | "import" | "manual";
+  source: "daraja" | "stk" | "import" | "manual" | "deposit";
   flags: string[];
   /** How the money was applied, set when posted (deposit owed first, then oldest bills). */
   allocation?: { account: Account; amountCents: Cents }[];

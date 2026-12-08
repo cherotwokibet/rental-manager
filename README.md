@@ -256,7 +256,7 @@ month by default). Each cost becomes an expense (`expenses/repair-{id}-{n}`,
 source `repair`) for the unit's landlord and is deducted on that month's
 statement, where it is listed item by item (screen and PDF). A repair can have
 several costs, such as parts and labour. Costs are shown to office staff only.
-GUESS: the landlord pays every repair; charging damage to a tenant is not built.
+GUESS: the landlord pays every repair unless the office charges the tenant for damage (below).
 
 ## Paying from the tenant app (M-Pesa Express)
 
@@ -293,6 +293,29 @@ On the emulators no SMS is sent: the code is in the Auth emulator
 UI). In the demo, try 0700 000 001 (unit SC-101). Going live needs phone sign-in
 switched on in the Firebase console (Blaze plan; Google charges for each SMS
 code it sends) and the app's domain in the authorised domains for reCAPTCHA.
+
+## Damage and the deposit at move-out
+
+Decided with the agency (8 Dec 2026): while the tenant still lives in the unit,
+damage is billed as an extra charge with the rent; when they move out, the
+agency assesses the damage, takes it from the deposit and refunds the rest.
+
+* **Current tenant**: "Charge for damage" on the unit (`chargeTenantDamage`)
+  bills one or more items on the `damage` account, due on the next rent due
+  date. The tenant gets the usual bill SMS.
+* **Moving out**: once the tenant has given notice or moved out, "Deposit at
+  move-out" (`previewDepositSettlement`, then `settleTenantDeposit`) lists the
+  damage found, works out deposit held, damage, refund and anything still owed,
+  then posts it: the damage bill, a payment "from deposit" that clears it
+  (unpaid damage billed earlier counts too), and optionally unpaid rent and
+  bills. The rest is a refund due to the tenant, who gets an SMS with the
+  figures. Once per lease (`depositSettlements/{leaseId}`). "Refund paid"
+  (`recordDepositRefund`) records the M-Pesa code, bank reference or cash.
+* Deposit held = deposit billed at move-in minus any still unpaid; for leases
+  loaded from the pilot sheet, the sheet's deposit held.
+* Damage paid (with rent or from the deposit) goes to the landlord: it is a
+  line on the statement and in the payout, like rent but with no commission
+  (GUESS, like service charge).
 
 ## Caretakers and tenants (one app, three homes)
 

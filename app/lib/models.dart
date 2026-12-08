@@ -56,7 +56,7 @@ class Balance {
 
 class Unit {
   final String code, label, landlordId, propertyId, propertyName, status, use;
-  final String? floor, tenantName, leaseId, landlordName, moveOutDate;
+  final String? floor, tenantName, leaseId, landlordName, moveOutDate, lastLeaseId;
   final int baseRentCents;
   final Balance balance;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
@@ -72,6 +72,7 @@ class Unit {
         landlordName = d.data()?['landlordName'],
         moveOutDate = d.data()?['moveOutDate'],
         leaseId = d.data()?['currentLeaseId'],
+        lastLeaseId = d.data()?['lastLeaseId'],
         baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
 

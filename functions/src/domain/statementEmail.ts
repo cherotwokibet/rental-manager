@@ -23,6 +23,7 @@ export function statementEmail(s: Statement, version: number, agencyName: string
     t.waterCollectedCents ? line("Water collected", t.waterCollectedCents) : null,
     t.serviceCollectedCents ? line("Service charge collected", t.serviceCollectedCents) : null,
     t.penaltiesCollectedCents ? line("Late penalties collected", t.penaltiesCollectedCents) : null,
+    t.damageCollectedCents ? line("Damage recovered", t.damageCollectedCents) : null,
     line("Commission", -t.commissionCents),
     t.commissionVatCents ? line("VAT on commission", -t.commissionVatCents) : null,
     t.taxWithheldCents ? line("Tax withheld", -t.taxWithheldCents) : null,

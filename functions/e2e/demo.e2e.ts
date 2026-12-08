@@ -499,3 +499,49 @@ test("a tenant signs in with their phone number and lands on their own unit", as
   await assert.rejects(callWith(stranger.idToken, "linkMyTenancy", {}), /could not find a current tenancy/);
   await assert.rejects(call("linkMyTenancy", {}), /phone number first/); // email/password staff account
 });
+
+test("damage: billed with the rent while the tenant lives there; at move-out taken from the deposit, rest refunded", async () => {
+  const occ = (await A.collection("units").where("landlordId", "==", LANDLORD).where("status", "==", "occupied")
+    .orderBy("code", "desc").limit(2).get()).docs;
+  const [stay, leave] = occ;
+
+  // Still living there: an extra charge on their bill, with a bill SMS.
+  const before = (await unit(stay.id)).balance.totalCents;
+  await assert.rejects(call("chargeTenantDamage", { leaseId: stay.get("currentLeaseId"), items: [] }), /at least one/);
+  const c = await call("chargeTenantDamage", { leaseId: stay.get("currentLeaseId"), items: [{ description: "Broken window pane", amountKes: 2500 }] });
+  assert.equal(c.totalCents, 250_000);
+  assert.equal((await unit(stay.id)).balance.totalCents, before + 250_000);
+  const inv = (await A.collection("invoices").doc(c.invoiceId).get()).data()!;
+  assert.equal(inv.lines[0].account, "damage");
+  assert.match(inv.dueDate, /-05$/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.match((await A.collection("messages").doc(`bill-${c.invoiceId}`).get()).get("text") ?? "", /Damage: Broken window pane/);
+
+  // Moving out: assess, take from the deposit, refund the rest.
+  const leaseId = leave.get("currentLeaseId");
+  await assert.rejects(call("settleTenantDeposit", { leaseId, items: [] }), /given notice or moved out/);
+  await call("updateUnitStatus", { unitId: leave.id, to: "notice", moveOutDate: "2026-12-31" });
+  const items = [{ description: "Broken door lock", amountKes: 1500 }, { description: "Repainting", amountKes: 2000 }];
+  const preview = await call("previewDepositSettlement", { leaseId, items });
+  const held = preview.settlement.heldCents;
+  assert.ok(held > 350_000, `deposit held ${held}`);
+  assert.equal(preview.settlement.refundCents, held - 350_000);
+  const r = await call("settleTenantDeposit", { leaseId, items });
+  assert.deepEqual(r.settlement, preview.settlement);
+  await assert.rejects(call("settleTenantDeposit", { leaseId, items }), /already settled/);
+  const pay = (await A.collection("payments").doc(`${leaseId}-deposit`).get()).data()!;
+  assert.deepEqual(pay.allocation, [{ account: "damage", amountCents: 350_000 }]);
+  const lease = (await A.collection("leases").doc(leaseId).get()).data()!;
+  assert.equal(lease.balance.byAccount.damage ?? 0, 0, "damage paid from the deposit");
+  assert.ok(!(await A.collection("messages").doc(`receipt-${leaseId}-deposit`).get()).exists, "no payment receipt SMS for a deposit transfer");
+  assert.match((await A.collection("messages").doc(`deposit-${leaseId}`).get()).get("text"), /Refund to you: KES/);
+
+  await assert.rejects(call("recordDepositRefund", { leaseId, method: "mpesa" }), /M-Pesa code/);
+  await call("recordDepositRefund", { leaseId, method: "mpesa", reference: "SIMREFUND1" });
+  assert.equal((await A.collection("depositSettlements").doc(leaseId).get()).get("refundStatus"), "paid");
+  await assert.rejects(call("recordDepositRefund", { leaseId, method: "cash" }), /Already recorded/);
+
+  const st = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-12" });
+  const totals = (await A.collection("landlordStatements").doc(st.id).get()).get("totals");
+  assert.ok(totals.damageCollectedCents >= 350_000);
+});
