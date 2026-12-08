@@ -1,7 +1,7 @@
 {
   "indexes": [
-    { "collectionGroup": "ledgerEntries", "queryScope": "COLLECTION", "fields": [
-      { "fieldPath": "leaseId", "order": "ASCENDING" }, { "fieldPath": "effectiveAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "ledgerEntries", "queryScope": "COLLECTION_GROUP", "fields": [
+      { "fieldPath": "landlordId", "order": "ASCENDING" }, { "fieldPath": "period", "order": "ASCENDING" } ] },
     { "collectionGroup": "leases", "queryScope": "COLLECTION", "fields": [
       { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "unitId", "order": "ASCENDING" } ] }
   ],

@@ -1,0 +1,107 @@
+// Read-only views of Firestore documents. The app never writes money:
+// balances are projections maintained by Cloud Functions.
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:intl/intl.dart';
+
+final _kes = NumberFormat.decimalPattern('en_KE');
+
+/// Cents -> "KES 12,500" (or "KES 12,500.50").
+String kes(int cents) {
+  final neg = cents < 0;
+  final abs = cents.abs();
+  final whole = _kes.format(abs ~/ 100);
+  final frac = abs % 100;
+  return '${neg ? '-' : ''}KES $whole${frac == 0 ? '' : '.${frac.toString().padLeft(2, '0')}'}';
+}
+
+enum Ageing { credit, clear, current, d1to30, d31to60, d60plus }
+
+extension AgeingLabel on Ageing {
+  String get label => switch (this) {
+        Ageing.credit => 'In credit',
+        Ageing.clear => 'Paid up',
+        Ageing.current => 'Due',
+        Ageing.d1to30 => '1–30 days',
+        Ageing.d31to60 => '31–60 days',
+        Ageing.d60plus => '60+ days',
+      };
+}
+
+class Balance {
+  final int totalCents;
+  final int rentCents;
+  final int waterCents;
+  final String? oldestUnpaidPeriod;
+  const Balance(this.totalCents, this.rentCents, this.waterCents, this.oldestUnpaidPeriod);
+
+  static Balance fromMap(Map<String, dynamic>? m) {
+    if (m == null) return const Balance(0, 0, 0, null);
+    final by = (m['byAccount'] as Map?)?.cast<String, dynamic>() ?? {};
+    int n(Object? v) => (v as num?)?.toInt() ?? 0;
+    return Balance(n(m['totalCents']), n(by['rent']), n(by['water']), m['oldestUnpaidPeriod'] as String?);
+  }
+
+  /// Same rule as functions/src/domain/ledger.ts `ageing` (due on the 1st, GUESS).
+  Ageing ageing(DateTime asOf) {
+    if (totalCents < 0) return Ageing.credit;
+    if (totalCents == 0 || oldestUnpaidPeriod == null) return Ageing.clear;
+    final due = DateTime.parse('$oldestUnpaidPeriod-01');
+    final days = asOf.difference(due).inDays;
+    if (days <= 0) return Ageing.current;
+    if (days <= 30) return Ageing.d1to30;
+    if (days <= 60) return Ageing.d31to60;
+    return Ageing.d60plus;
+  }
+}
+
+class Unit {
+  final String code, label, landlordId, propertyId, propertyName, status, use;
+  final String? floor, tenantName, leaseId;
+  final int baseRentCents;
+  final Balance balance;
+  Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
+      : code = d.id,
+        label = d.data()?['label'] ?? d.id,
+        landlordId = d.data()?['landlordId'] ?? '',
+        propertyId = d.data()?['propertyId'] ?? '',
+        propertyName = d.data()?['propertyName'] ?? '',
+        status = d.data()?['status'] ?? 'vacant',
+        use = d.data()?['use'] ?? 'unknown',
+        floor = d.data()?['floor'],
+        tenantName = d.data()?['tenantName'],
+        leaseId = d.data()?['currentLeaseId'],
+        baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
+        balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
+
+  bool get occupied => status == 'occupied';
+  String get statusLabel => switch (status) {
+        'occupied' => 'Occupied',
+        'vacant' => 'Vacant',
+        'notice' => 'Notice given',
+        'repair' => 'Under repair',
+        'not_rented' => 'Not rented',
+        _ => status,
+      };
+}
+
+class LedgerLine {
+  final String type, account, period, effectiveAt;
+  final String? description;
+  final int amountCents;
+  LedgerLine.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
+      : type = d['type'],
+        account = d['account'],
+        period = d['period'],
+        effectiveAt = d['effectiveAt'],
+        description = d.data()?['description'],
+        amountCents = (d['amountCents'] as num).toInt();
+
+  String get typeLabel => switch (type) {
+        'opening_balance' => 'Balance b/f',
+        'invoice' => 'Invoice',
+        'payment' => 'Payment',
+        'adjustment' => 'Adjustment',
+        'reversal' => 'Reversal',
+        _ => type,
+      };
+}

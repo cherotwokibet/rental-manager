@@ -33,7 +33,7 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
 | `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |
 | `…/payments/{paymentId}` | functions | **no** | leaseId, unitId, landlordId, amountCents, account, method (`mpesa`/`bank`/`cash`/`import`), mpesaReceipts[], period, paidAt, source, flags[] |
-| `…/ledgerEntries/{entryId}` | functions | **no** | leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/…), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
+| `…/leases/{leaseId}/ledgerEntries/{entryId}` | functions | **no** | agencyId, leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/…), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
 | `…/reconciliationInbox/{id}` | functions | status only | payments that could not be matched to a unit: nameAsWritten, amountCents (or null), receipts[], status (`open`/`matched`/`ignored`), matchedPaymentId |
 | `…/importIssues/{id}` | import tool | status only | source file/sheet/row, unitCode, text, status (`open`/`resolved`) |
 | `…/importBatches/{id}` | import tool | no | file, loadedAt, counts, checks |

@@ -108,7 +108,7 @@ async function main() {
   const statusMap: Record<string, UnitStatus> = { occupied: "occupied", vacant: "vacant", "not rented": "not_rented" };
   const useMap: Record<string, UnitUse> = { residential: "residential", commercial: "commercial", staff: "staff" };
 
-  await pool(units, 8, async (u) => {
+  await pool(units, Number(process.env.IMPORT_CONCURRENCY ?? 1), async (u) => {
     const code = str(u.unit);
     const landlordId = landlordIds.get(str(u.portfolio))!;
     const t = tenants.get(code);

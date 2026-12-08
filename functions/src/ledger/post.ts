@@ -23,12 +23,14 @@ async function commit(
       const snap = await tx.get(d.ref);
       if (snap.exists) throw new AlreadyPosted(d.ref.path);
     }
-    const existing = await tx.get(a.collection("ledgerEntries").where("leaseId", "==", leaseId));
+    // Entries live under their lease, so a transaction only locks that lease's ledger.
+    const ledger = a.collection("leases").doc(leaseId).collection("ledgerEntries");
+    const existing = await tx.get(ledger);
     const all: LedgerEntry[] = existing.docs.map((s) => ({ id: s.id, ...(s.data() as NewEntry) }));
     for (const d of docs) tx.create(d.ref, { ...d.data, createdAt: new Date().toISOString() });
     for (const e of entries) {
-      const ref = a.collection("ledgerEntries").doc();
-      tx.create(ref, { ...e, createdAt: new Date().toISOString() });
+      const ref = ledger.doc();
+      tx.create(ref, { ...e, agencyId, createdAt: new Date().toISOString() });
       all.push({ id: ref.id, ...e });
     }
     const balance = project(all);
@@ -67,13 +69,13 @@ export async function postOpeningBalance(
 }
 
 export async function reverseEntry(
-  db: Firestore, agencyId: string, entryId: string, reason: string, by: string,
+  db: Firestore, agencyId: string, leaseId: string, entryId: string, reason: string, by: string,
 ): Promise<void> {
   const a = agency(db, agencyId);
-  const snap = await a.collection("ledgerEntries").doc(entryId).get();
+  const snap = await a.collection("leases").doc(leaseId).collection("ledgerEntries").doc(entryId).get();
   if (!snap.exists) throw new Error(`no ledger entry ${entryId}`);
   const e = { id: snap.id, ...(snap.data() as NewEntry) };
-  const marker = a.collection("reversals").doc(entryId); // one reversal per entry
+  const marker = a.collection("reversals").doc(`${leaseId}-${entryId}`); // one reversal per entry
   const rev = reversalOf(e, reason, new Date().toISOString());
   await commit(db, agencyId, e.leaseId, e.unitId, [{ ref: marker, data: { entryId, reason, by } }], [rev]);
 }

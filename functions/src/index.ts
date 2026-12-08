@@ -49,10 +49,10 @@ export const recordManualPayment = onCall({ region: REGION }, async (req) => {
 });
 
 export const reverseLedgerEntry = onCall({ region: REGION }, async (req) => {
-  const { agencyId, entryId, reason } = req.data ?? {};
+  const { agencyId, leaseId, entryId, reason } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
   if (!reason) throw new HttpsError("invalid-argument", "A reason is required");
-  await reverseEntry(db, agencyId, entryId, reason, uid);
+  await reverseEntry(db, agencyId, leaseId, entryId, reason, uid);
   return { ok: true };
 });
 

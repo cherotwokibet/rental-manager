@@ -4,6 +4,10 @@ rules_version = '2';
 // (the Admin SDK bypasses these rules). No client can create, edit or delete them.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Agency-wide ledger queries (statements, reports) use a collection group.
+    match /{path=**}/ledgerEntries/{id} {
+      allow read: if request.auth != null && resource.data.agencyId == request.auth.token.agencyId;
+    }
     function staffOf(agencyId) {
       return request.auth != null && request.auth.token.agencyId == agencyId;
     }
@@ -18,7 +22,6 @@ service cloud.firestore {
       // Ledger: read-only to staff, never writable by clients.
       match /invoices/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
       match /payments/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
-      match /ledgerEntries/{id}    { allow read: if staffOf(agencyId); allow write: if false; }
       match /openingBalances/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /reversals/{id}        { allow read: if staffOf(agencyId); allow write: if false; }
       match /importBatches/{id}    { allow read: if staffOf(agencyId); allow write: if false; }
@@ -32,6 +35,7 @@ service cloud.firestore {
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId']);
         allow delete: if false;
       }
+      match /leases/{leaseId}/ledgerEntries/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /leases/{id} {
         allow read: if staffOf(agencyId);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
