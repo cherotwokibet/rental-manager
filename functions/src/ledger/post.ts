@@ -65,6 +65,15 @@ export async function postPayment(db: Firestore, agencyId: string, p: Payment): 
     return;
   }
   const base = paymentEntry(p);
+  // Deposit used at move-out: the settlement decides the accounts (damage first).
+  if (p.source === "deposit") {
+    if (!p.allocation?.length) throw new Error(`deposit payment ${p.id} needs an allocation`);
+    const total = p.allocation.reduce((t, a) => t + a.amountCents, 0);
+    if (total !== p.amountCents) throw new Error(`deposit payment ${p.id}: allocation ${total} != amount ${p.amountCents}`);
+    await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }],
+      p.allocation.map((a) => ({ ...base, account: a.account, amountCents: -a.amountCents, description: "Paid from deposit" })));
+    return;
+  }
   await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }],
     (existing) => splitPayment(existing, p.amountCents).map((a) => ({ ...base, account: a.account, amountCents: -a.amountCents })),
     (made) => ({ allocation: made.map((e) => ({ account: e.account, amountCents: -e.amountCents })) }));

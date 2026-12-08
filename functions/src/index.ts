@@ -33,6 +33,9 @@ import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
 import { claimTenancy, TenancyError } from "./tenantLogin";
+import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
+import { settlementText } from "./domain/deposit";
+import { firstName } from "./domain/reminders";
 import { getAuth } from "firebase-admin/auth";
 
 initializeApp();
@@ -528,4 +531,42 @@ export const demoRunReminders = onCall({ region: REGION, secrets: [atApiKey] }, 
   const queued = await queueReminders(db, at);
   const sent = await sendQueued(db, smsProvider(), 500, at);
   return { queued, sent, provider: smsProvider()?.name ?? "none" };
+});
+
+// Damage: billed with the rent while the tenant lives there; at move-out taken from the deposit.
+const damageErr = (e: unknown): never => {
+  if (e instanceof DamageError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+export const chargeTenantDamage = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, leaseId, items } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return chargeDamage(db, agencyId, String(leaseId), items, uid).catch(damageErr);
+});
+export const previewDepositSettlement = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, items, deductUnpaid } = req.data ?? {};
+  requireStaff(req, agencyId);
+  const r = await previewSettlement(db, agencyId, String(leaseId), items, deductUnpaid === true).catch(damageErr);
+  return { settlement: r.settlement };
+});
+export const settleTenantDeposit = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, leaseId, items, deductUnpaid } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  const r = await settleDeposit(db, agencyId, String(leaseId), items, deductUnpaid === true, uid).catch(damageErr);
+  // Tell the tenant what was deducted and what comes back to them.
+  const rec = await db.doc(`agencies/${agencyId}/depositSettlements/${leaseId}`).get();
+  if (rec.get("phone")) {
+    const ref = db.doc(`agencies/${agencyId}/messages/deposit-${leaseId}`);
+    await ref.create({
+      leaseId, unitId: rec.get("unitId"), tenantId: rec.get("tenantId"), to: rec.get("phone"), kind: "deposit", channel: "sms",
+      status: "queued", createdAt: new Date().toISOString(),
+      text: settlementText({ firstName: firstName(rec.get("tenantName") ?? ""), unitCode: rec.get("unitId"), s: r.settlement }),
+    }).then(() => sendNow(ref, smsProvider())).catch((e) => logger.warn("settlement sms", e));
+  }
+  return { settlement: r.settlement };
+});
+export const recordDepositRefund = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, method, reference } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return recordRefundPaid(db, agencyId, String(leaseId), method, reference, uid).catch(damageErr);
 });

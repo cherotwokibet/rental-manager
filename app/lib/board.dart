@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'damage.dart';
 import 'models.dart';
 import 'demo.dart';
 import 'main.dart' show demoControls;
@@ -355,6 +356,18 @@ class UnitDetail extends StatelessWidget {
                       context: context, builder: (_) => ChargesDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
                   child: const Text('Monthly charges'),
                 ),
+              if (unit.leaseId != null && unit.status == 'occupied')
+                OutlinedButton(
+                  onPressed: () => showDialog(
+                      context: context, builder: (_) => DamageDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
+                  child: const Text('Charge for damage'),
+                ),
+              if ((unit.status == 'notice' ? unit.leaseId : (unit.leaseId == null ? unit.lastLeaseId : null)) case final l?)
+                OutlinedButton(
+                  onPressed: () => showDialog(
+                      context: context, builder: (_) => DepositDialog(agency: agency, leaseId: l, unitId: unit.code)),
+                  child: const Text('Deposit at move-out'),
+                ),
               StatusActions(agency: agency, unitId: unit.code, status: unit.status),
             ]),
             const SizedBox(height: 12),
@@ -378,6 +391,7 @@ class UnitDetail extends StatelessWidget {
                           .orderBy('effectiveAt')
                           .snapshots(),
                       builder: (context, snap) {
+                        if (snap.hasError) return Text('${snap.error}');
                         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                         final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
                           ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
