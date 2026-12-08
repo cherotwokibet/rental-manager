@@ -22,6 +22,7 @@ import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, startLease } from "./leases";
+import { agencyDashboard } from "./dashboard";
 import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
@@ -300,6 +301,15 @@ export const onInvoicePosted = onDocumentCreated(
     if (ref) await sendNow(ref, smsProvider());
   },
 );
+
+/** Month figures for the office dashboard (default: this month). */
+export const getDashboard = onCall({ region: REGION }, async (req) => {
+  const { agencyId, period: p } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin", "accounts"]);
+  const month = p ? String(p) : nairobiPeriod(new Date().toISOString());
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  return agencyDashboard(db, agencyId, month);
+});
 
 /** Office sends a notice by SMS to every current tenant of one building. */
 export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {

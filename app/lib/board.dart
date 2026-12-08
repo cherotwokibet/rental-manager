@@ -9,6 +9,7 @@ import 'landlords.dart';
 import 'statements.dart';
 import 'vacancies.dart';
 import 'repairs.dart';
+import 'dashboard.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
 
@@ -51,6 +52,7 @@ class _BoardScreenState extends State<BoardScreen> {
                 tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut()),
           ),
           destinations: const [
+            NavigationRailDestination(icon: Icon(Icons.insights_outlined), label: Text('Overview')),
             NavigationRailDestination(icon: Icon(Icons.grid_view), label: Text('Units')),
             NavigationRailDestination(icon: Icon(Icons.move_to_inbox), label: Text('Unmatched')),
             NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
@@ -65,11 +67,12 @@ class _BoardScreenState extends State<BoardScreen> {
         const VerticalDivider(width: 1),
         Expanded(
           child: switch (_tab) {
-            0 => UnitsBoard(agency: agency),
-            1 => InboxList(agency: agency),
-            2 => IssuesList(agency: agency),
-            3 => VacanciesScreen(agency: agency),
-            4 => ListView(padding: const EdgeInsets.all(24), children: [
+            0 => DashboardScreen(agency: agency),
+            1 => UnitsBoard(agency: agency),
+            2 => InboxList(agency: agency),
+            3 => IssuesList(agency: agency),
+            4 => VacanciesScreen(agency: agency),
+            5 => ListView(padding: const EdgeInsets.all(24), children: [
                 Text('Repairs', style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 12),
                 RepairList(
@@ -78,9 +81,9 @@ class _BoardScreenState extends State<BoardScreen> {
                   query: agency.collection('repairs').orderBy('createdAt', descending: true).limit(200),
                 ),
               ]),
-            5 => StatementsScreen(agency: agency),
-            6 => MessagesScreen(agency: agency),
-            7 => LandlordsScreen(agency: agency),
+            6 => StatementsScreen(agency: agency),
+            7 => MessagesScreen(agency: agency),
+            8 => LandlordsScreen(agency: agency),
             _ => DemoScreen(agency: agency),
           },
         ),
