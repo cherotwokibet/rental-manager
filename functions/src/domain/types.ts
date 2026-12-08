@@ -62,7 +62,7 @@ export interface Payment {
   mpesaReceipts: string[];
   period: string;
   paidAt: string;
-  source: "daraja" | "import" | "manual";
+  source: "daraja" | "stk" | "import" | "manual";
   flags: string[];
   /** How the money was applied, set when posted (deposit owed first, then oldest bills). */
   allocation?: { account: Account; amountCents: Cents }[];

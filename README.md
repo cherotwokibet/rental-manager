@@ -258,6 +258,26 @@ statement, where it is listed item by item (screen and PDF). A repair can have
 several costs, such as parts and labour. Costs are shown to office staff only.
 GUESS: the landlord pays every repair; charging damage to a tenant is not built.
 
+## Paying from the tenant app (M-Pesa Express)
+
+"Pay with M-Pesa" in the tenant app (`payWithMpesa`) asks M-Pesa to send a PIN
+prompt to the tenant's phone for their landlord's paybill, with the unit code as
+the account. The amount defaults to what they owe; the phone defaults to the
+number on file. One prompt at a time per lease (two minutes). The request is
+kept in `stkRequests/{CheckoutRequestID}` and the app follows it live.
+
+Daraja reports the result to `darajaStkResult?token=…`. Paid: the payment is
+posted keyed by the M-Pesa receipt, the same key as the paybill's C2B
+confirmation, so a payment reported both ways counts once. Cancelled, wrong PIN,
+no money or no answer: nothing is posted and the tenant sees why.
+
+Only a mock exists (`STK_ENV=mock`, set by `scripts/demo.sh`; in the demo the
+"PIN" is entered for you after four seconds). Going live needs each landlord's
+paybill enabled for M-Pesa Express, its passkey and Daraja app keys in Secret
+Manager, and the callback URL. `darajaClient().stkPush` is built and unit
+tested but not yet wired per landlord. Without `STK_ENV` the button is hidden
+and tenants see the paybill instructions only.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

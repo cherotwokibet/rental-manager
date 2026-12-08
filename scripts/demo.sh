@@ -11,18 +11,20 @@ echo "1/5 Building functions and tools"
 (cd functions && npm install --silent && npm run build --silent)
 (cd tools/import-pilot && npm install --silent && npx tsc)
 
-echo "2/5 Demo settings (mock SMS, mock email, mock listing app, demo controls on)"
+echo "2/5 Demo settings (mock SMS, mock email, mock M-Pesa prompts, mock listing app, demo controls on)"
 [ -f functions/.env.local ] || cat > functions/.env.local <<ENV
 DEMO_MODE=true
 AT_ENV=mock
 LISTINGS_ENV=mock
 EMAIL_ENV=mock
+STK_ENV=mock
 AT_USERNAME=
 AT_SENDER_ID=
 ENV
 # Older demo setups: add the newer mock switches.
 grep -q LISTINGS_ENV functions/.env.local || echo LISTINGS_ENV=mock >> functions/.env.local
 grep -q EMAIL_ENV functions/.env.local || echo EMAIL_ENV=mock >> functions/.env.local
+grep -q STK_ENV functions/.env.local || echo STK_ENV=mock >> functions/.env.local
 [ -f functions/.secret.local ] || printf 'DARAJA_CALLBACK_TOKEN=local-dev-token\nAT_API_KEY=not-used-in-mock\n' > functions/.secret.local
 
 echo "3/5 Starting emulators (log: /tmp/rental-emulators.log)"
