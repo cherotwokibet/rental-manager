@@ -336,3 +336,12 @@ test("receipts and bills go out by SMS at once; a notice reaches a whole buildin
   assert.equal(n.queued + n.noPhone, occupied);
   assert.equal(n.sent, n.queued);
 });
+
+test("dashboard adds up", async () => {
+  const d = await call("getDashboard", { period: "2026-12" });
+  assert.ok(d.rent.billedCents > 0);
+  assert.ok(d.occupancy.rentable > 0 && d.occupancy.occupied <= d.occupancy.rentable);
+  assert.ok(d.arrears.top10.length <= 10);
+  assert.equal(d.payouts.byLandlord.length, 2);
+  for (let i = 1; i < d.arrears.top10.length; i++) assert.ok(d.arrears.top10[i - 1].balanceCents >= d.arrears.top10[i].balanceCents);
+});

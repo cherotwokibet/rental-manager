@@ -186,6 +186,13 @@ unit fields so no tenant data can leave. Going under repair or off the market
 takes the listing down. The Realtor Platform connection is not built yet:
 `LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
 
+## Overview (agency dashboard)
+
+The office app opens on **Overview** (`getDashboard`, any month): rent collected
+against rent billed, total owed and the top 10 debtors, occupancy, units empty
+over 30 days, and net due to each landlord so far (the same calculation as the
+landlord statement, run live and flagged when commission is a placeholder).
+
 ## Tenant SMS: receipts, bills, reminders, notices
 
 All tenant SMS go through the outbox `agencies/{a}/messages` and the same
