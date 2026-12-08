@@ -333,7 +333,20 @@ class UnitDetail extends StatelessWidget {
             if (unit.tenantName != null) Text('Tenant: ${unit.tenantName}', style: t.bodyMedium),
             if (unit.moveOutDate != null) Text('Notice given: moves out ${unit.moveOutDate}', style: t.bodyMedium),
             const SizedBox(height: 8),
-            StatusActions(agency: agency, unitId: unit.code, status: unit.status),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (unit.status == 'vacant')
+                FilledButton.icon(
+                  icon: const Icon(Icons.key_outlined, size: 18),
+                  label: const Text('Let this unit'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    showDialog(
+                        context: context,
+                        builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents));
+                  },
+                ),
+              StatusActions(agency: agency, unitId: unit.code, status: unit.status),
+            ]),
             const SizedBox(height: 12),
             Wrap(spacing: 24, children: [
               _kv(context, 'Balance', kes(unit.balance.totalCents)),

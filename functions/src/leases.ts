@@ -1,0 +1,67 @@
+// Move-in: a vacant unit is let to a new tenant. Creates the tenant and the lease,
+// marks the unit occupied (which takes down any listing), and posts the move-in
+// bill (deposit + first part-month's rent) through the ledger.
+import type { Firestore } from "firebase-admin/firestore";
+import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease } from "./domain/lease";
+import { postInvoice } from "./ledger/post";
+import type { Invoice } from "./domain/types";
+import type { ListingSink } from "./listings";
+
+export class LeaseError extends Error {}
+
+export async function startLease(
+  db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput, by: string, now = new Date(),
+): Promise<{ leaseId: string; tenantId: string; moveInInvoiceId: string; moveInCents: number }> {
+  const errs = validateLease(input);
+  if (errs.length) throw new LeaseError(errs.join("; "));
+  const a = db.collection("agencies").doc(agencyId);
+  const uref = a.collection("units").doc(unitId);
+  const phone = normalisePhone(input.phone)!;
+
+  const r = await db.runTransaction(async (tx) => {
+    const u = await tx.get(uref);
+    if (!u.exists) throw new LeaseError(`no unit ${unitId}`);
+    if (u.get("status") !== "vacant") throw new LeaseError(`Only a vacant unit can be let (this one is ${u.get("status")})`);
+    const prior = await tx.get(a.collection("leases").where("unitId", "==", unitId));
+    const leaseId = `${unitId}-L${prior.size + 1}`;
+    const tenantRef = a.collection("tenants").doc();
+    tx.create(tenantRef, {
+      name: input.tenantName.trim(), phones: [phone], idNumber: input.idNumber?.trim() || null,
+      createdAt: now.toISOString(), createdBy: by,
+    });
+    tx.create(a.collection("leases").doc(leaseId), {
+      unitId, tenantId: tenantRef.id, landlordId: u.get("landlordId"), status: "active",
+      rentCents: input.rentCents, depositHeldCents: input.depositCents,
+      startDate: input.startDate, endDate: input.endDate || null,
+      // The move-in bill covers the start month; monthly invoices begin the month after.
+      billFrom: nextPeriod(input.startDate),
+      agreement: "unsigned", createdAt: now.toISOString(), createdBy: by,
+    });
+    tx.update(uref, {
+      status: "occupied", currentLeaseId: leaseId, tenantName: input.tenantName.trim(), vacantSince: null,
+      moveOutDate: null, baseRentCents: input.rentCents, statusChangedAt: now.toISOString(),
+      balance: { totalCents: 0, byAccount: {}, oldestUnpaidPeriod: null, lastPaymentAt: null, entryCount: 0 },
+      balanceLeaseId: leaseId,
+    });
+    tx.create(uref.collection("statusHistory").doc(), {
+      from: "vacant", to: "occupied", at: now.toISOString(), by, note: `Let to new tenant (${leaseId})`,
+      moveOutDate: null, leaseEnded: null,
+    });
+    return { leaseId, tenantId: tenantRef.id, landlordId: u.get("landlordId") as string,
+      listing: u.get("listing") as { live?: boolean; externalId?: string } | undefined };
+  });
+
+  const lines = moveInLines(input);
+  const total = lines.reduce((s, l) => s + l.amountCents, 0);
+  const inv: Invoice = {
+    id: `${r.leaseId}-movein`, leaseId: r.leaseId, unitId, landlordId: r.landlordId, period: input.startDate.slice(0, 7),
+    lines, totalCents: total, issuedAt: now.toISOString(), dueDate: input.startDate, source: "manual",
+  };
+  await postInvoice(db, agencyId, inv);
+
+  if (r.listing?.live && r.listing.externalId) {
+    await sink.withdraw(agencyId, r.listing.externalId);
+    await uref.update({ "listing.live": false, "listing.withdrawnAt": now.toISOString(), "listing.withdrawnReason": "let" });
+  }
+  return { leaseId: r.leaseId, tenantId: r.tenantId, moveInInvoiceId: inv.id, moveInCents: total };
+}

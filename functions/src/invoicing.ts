@@ -19,6 +19,8 @@ export async function generateInvoices(
     for (const l of leases.docs) {
       const rent = l.get("rentCents") as number;
       if (!rent) continue;
+      // A new lease's first month is on its move-in bill.
+      if (l.get("billFrom") && period < l.get("billFrom")) continue;
       const inv: Invoice = {
         id: `${l.id}-${period}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
         period, lines: [{ account: "rent", amountCents: rent, description: `Rent ${period}` }],
