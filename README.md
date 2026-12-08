@@ -186,6 +186,19 @@ unit fields so no tenant data can leave. Going under repair or off the market
 takes the listing down. The Realtor Platform connection is not built yet:
 `LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
 
+## Letting a unit (move-in)
+
+`letUnit` (office staff) lets a vacant unit: it creates the tenant (phone
+normalised to 2547…) and lease `{unit}-L{n}` with rent, deposit, start and
+optional end date, marks the unit occupied, takes down its listing, and posts a
+move-in bill: deposit plus rent for the rest of the first month (prorated by
+day, to the shilling). Monthly invoices start the month after (`lease.billFrom`).
+The Vacancies screen lists leases ending in the next 60 days.
+
+Known gap: M-Pesa payments are all recorded against rent, so a deposit paid in
+the move-in month counts as rent collected on that month's landlord statement
+(and carries commission). Splitting payments between deposit and rent is next.
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

@@ -149,7 +149,9 @@ class VacanciesScreen extends StatelessWidget {
             stat('Rent lost so far', kes(lost), 'while these units sat empty'),
             stat('Advertised', '$live', 'on the listing app'),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          LeasesEnding(agency: agency),
+          const SizedBox(height: 4),
           if (docs.isEmpty) const Text('No vacancies.'),
           for (final d in docs) _VacancyCard(agency: agency, doc: d, days: days(d)),
         ]);
@@ -225,10 +227,165 @@ class _VacancyCardState extends State<_VacancyCard> {
                 label: const Text('Advertise'),
                 onPressed: _busy ? null : () => _run('publishUnitListing', {'description': ''}),
               ),
+            if (status == 'vacant')
+              FilledButton.icon(
+                icon: const Icon(Icons.key_outlined, size: 18),
+                label: const Text('Let this unit'),
+                onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => LetUnitDialog(agency: widget.agency, unitId: widget.doc.id, baseRentCents: rent)),
+              ),
             StatusActions(agency: widget.agency, unitId: widget.doc.id, status: status),
           ]),
         ]),
       ),
+    );
+  }
+}
+
+
+/// Let a vacant unit to a new tenant: creates the lease and the move-in bill.
+class LetUnitDialog extends StatefulWidget {
+  final DocumentReference agency;
+  final String unitId;
+  final int baseRentCents;
+  const LetUnitDialog({super.key, required this.agency, required this.unitId, required this.baseRentCents});
+  @override
+  State<LetUnitDialog> createState() => _LetUnitDialogState();
+}
+
+class _LetUnitDialogState extends State<LetUnitDialog> {
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _id = TextEditingController();
+  late final _rent = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
+  late final _deposit = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
+  DateTime _start = DateTime.now();
+  DateTime? _end;
+  bool _busy = false;
+  String? _error;
+
+  String _d(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = await functions.httpsCallable('letUnit').call({
+        'agencyId': widget.agency.id,
+        'unitId': widget.unitId,
+        'tenantName': _name.text.trim(),
+        'phone': _phone.text.trim(),
+        'idNumber': _id.text.trim(),
+        'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
+        'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
+        'startDate': _d(_start),
+        'endDate': _end == null ? null : _d(_end!),
+      });
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${widget.unitId} let. Move-in bill ${kes((r.data['moveInCents'] as num).toInt())} (deposit and first month).')));
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    Future<DateTime?> pick(DateTime init) => showDatePicker(
+        context: context, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 3650)));
+    return AlertDialog(
+      title: Text('Let ${widget.unitId}'),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: _name, decoration: const InputDecoration(labelText: 'Tenant name')),
+            TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
+            TextField(controller: _id, decoration: const InputDecoration(labelText: 'ID number (optional)')),
+            Row(children: [
+              Expanded(
+                  child: TextField(
+                      controller: _rent,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Rent a month', prefixText: 'KES '))),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: TextField(
+                      controller: _deposit,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Deposit', prefixText: 'KES '))),
+            ]),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              OutlinedButton(
+                  onPressed: () async {
+                    final d = await pick(_start);
+                    if (d != null) setState(() => _start = d);
+                  },
+                  child: Text('Moves in ${_d(_start)}')),
+              OutlinedButton(
+                  onPressed: () async {
+                    final d = await pick(_end ?? _start.add(const Duration(days: 365)));
+                    if (d != null) setState(() => _end = d);
+                  },
+                  child: Text(_end == null ? 'No end date' : 'Ends ${_d(_end!)}')),
+            ]),
+            const SizedBox(height: 8),
+            Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',
+                style: t.bodySmall),
+            if (_error != null)
+              Text(_error!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('Let unit')),
+      ],
+    );
+  }
+}
+
+/// Active leases whose end date is within 60 days (or past): renew, or plan the move-out.
+class LeasesEnding extends StatelessWidget {
+  final DocumentReference agency;
+  const LeasesEnding({super.key, required this.agency});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final limit = DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10);
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: agency.collection('leases').where('status', isEqualTo: 'active').where('endDate', isLessThanOrEqualTo: limit).snapshots(),
+      builder: (context, snap) {
+        final docs = [...?snap.data?.docs]..sort((a, b) => (a['endDate'] as String).compareTo(b['endDate']));
+        if (docs.isEmpty) return const SizedBox.shrink();
+        final now = DateTime.now();
+        return Card(
+          color: const Color(0xFFFFF8E6),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Leases ending in the next 60 days (${docs.length})', style: t.titleSmall),
+              for (final d in docs)
+                Text(() {
+                  final left = DateTime.parse(d['endDate']).difference(now).inDays;
+                  return '${d['unitId']} · ends ${d['endDate']} · ${left < 0 ? '${-left} days ago' : 'in $left days'}';
+                }(), style: t.bodySmall),
+            ]),
+          ),
+        );
+      },
     );
   }
 }

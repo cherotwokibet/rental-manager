@@ -21,6 +21,7 @@ import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { RepairError, reportRepair, updateRepair } from "./repairs";
+import { LeaseError, startLease } from "./leases";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 
@@ -183,6 +184,20 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
   return changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note }, uid).catch(statusErr);
+});
+
+/** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
+export const letUnit = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, tenantName, phone, idNumber, rentKes, depositKes, startDate, endDate } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  return startLease(db, listingSink(), agencyId, String(unitId), {
+    tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined,
+    rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
+    startDate: String(startDate ?? ""), endDate: endDate ? String(endDate) : null,
+  }, uid).catch((e) => {
+    if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
+    throw e;
+  });
 });
 
 export const publishUnitListing = onCall({ region: REGION }, async (req) => {
