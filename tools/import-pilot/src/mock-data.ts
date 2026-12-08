@@ -30,7 +30,7 @@ async function main() {
   const sheet = (name: string, header: string[]) => { const ws = wb.addWorksheet(name); ws.addRow(header); return ws; };
   const issues = sheet("Issues to confirm", ["file", "sheet", "row", "unit", "issue"]);
   const props = sheet("Properties", ["portfolio", "property", "units", "occupied", "vacant", "not rented", "paybill"]);
-  const units = sheet("Units", ["portfolio", "property", "unit", "room_as_written", "floor", "use", "base_rent", "status"]);
+  const units = sheet("Units", ["portfolio", "property", "unit", "room_as_written", "floor", "use", "base_rent", "status", "vacant_since"]);
   const tenants = sheet("Tenants", ["unit", "tenant_names", "multiple_names", "phone_1", "phone_2", "agreement", "agreement_date", "deposit_held", "notes"]);
   const opening = sheet("Opening balances", ["unit", "month", "balance_bf", "rent", "paid", "closing_balance", "water_billed", "water_paid"]);
   const payments = sheet("Payments 2026", ["portfolio", "month", "unit", "amount", "mpesa_codes", "codes_valid"]);
@@ -47,7 +47,9 @@ async function main() {
         const unit = `${b.prefix}-${room}`;
         const rent = pick(b.rent);
         const vacant = rnd() < 0.07;
-        units.addRow([b.landlord, b.name, unit, room, b.floors > 1 ? `Floor ${f + 1}` : null, b.use, rent, vacant ? "vacant" : "occupied"]);
+        // Vacant for 5 to 95 days before the demo month, so the vacancy board has ages to show.
+        const since = vacant ? new Date(Date.UTC(2026, 10, 30) - Math.floor(5 + rnd() * 90) * 86_400_000).toISOString().slice(0, 10) : null;
+        units.addRow([b.landlord, b.name, unit, room, b.floors > 1 ? `Floor ${f + 1}` : null, b.use, rent, vacant ? "vacant" : "occupied", since]);
         if (vacant) { vac++; opening.addRow([unit, "2026-11", 0, null, null, 0, null, null]); continue; }
         occ++;
         const name = b.use === "commercial" ? `${pick(FIRST)} ${pick(["Traders", "Enterprises", "Stores"])} (demo)` : `${pick(FIRST)} ${pick(LAST)}`;

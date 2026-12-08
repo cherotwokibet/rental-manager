@@ -56,7 +56,7 @@ class Balance {
 
 class Unit {
   final String code, label, landlordId, propertyId, propertyName, status, use;
-  final String? floor, tenantName, leaseId, landlordName;
+  final String? floor, tenantName, leaseId, landlordName, moveOutDate;
   final int baseRentCents;
   final Balance balance;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
@@ -70,11 +70,13 @@ class Unit {
         floor = d.data()?['floor'],
         tenantName = d.data()?['tenantName'],
         landlordName = d.data()?['landlordName'],
+        moveOutDate = d.data()?['moveOutDate'],
         leaseId = d.data()?['currentLeaseId'],
         baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
 
-  bool get occupied => status == 'occupied';
+  /// A tenant is in the unit (including one who has given notice).
+  bool get occupied => status == 'occupied' || status == 'notice';
   String get statusLabel => switch (status) {
         'occupied' => 'Occupied',
         'vacant' => 'Vacant',

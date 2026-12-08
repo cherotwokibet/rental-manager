@@ -26,6 +26,8 @@ async function commit(
     // Entries live under their lease, so a transaction only locks that lease's ledger.
     const ledger = a.collection("leases").doc(leaseId).collection("ledgerEntries");
     const existing = await tx.get(ledger);
+    const unitRef = a.collection("units").doc(unitId);
+    const unit = await tx.get(unitRef);
     const all: LedgerEntry[] = existing.docs.map((s) => ({ id: s.id, ...(s.data() as NewEntry) }));
     for (const d of docs) tx.create(d.ref, { ...d.data, createdAt: new Date().toISOString() });
     for (const e of entries) {
@@ -35,7 +37,12 @@ async function commit(
     }
     const balance = project(all);
     tx.set(a.collection("leases").doc(leaseId), { balance }, { merge: true });
-    tx.set(a.collection("units").doc(unitId), { balance, balanceLeaseId: leaseId }, { merge: true });
+    // The unit shows its current tenant's balance. A late payment from a tenant who
+    // has moved out updates their lease only, not the next tenant's unit card.
+    const current = unit.get("currentLeaseId");
+    if (!unit.exists || current === leaseId || current === undefined) {
+      tx.set(unitRef, { balance, balanceLeaseId: leaseId }, { merge: true });
+    }
   });
 }
 

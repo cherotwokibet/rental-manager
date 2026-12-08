@@ -113,3 +113,53 @@ test("the app cannot change commission directly", async () => {
   });
   assert.equal(r.status, 403);
 });
+
+// --- vacancies -----------------------------------------------------------------
+test("notice, move-out, listing: the old tenant's balance stays on their lease", async () => {
+  const occ = await A.collection("units").where("landlordId", "==", LANDLORD).where("status", "==", "occupied").limit(5).get();
+  const u = occ.docs.find((d) => d.id !== letUnit)!;
+  const leaseId = u.get("currentLeaseId");
+  const owed = (await A.collection("leases").doc(leaseId).get()).get("balance.totalCents");
+
+  await assert.rejects(call("updateUnitStatus", { unitId: u.id, to: "notice" }), /move-out date/);
+  await call("updateUnitStatus", { unitId: u.id, to: "notice", moveOutDate: "2026-12-31", note: "Moving to Eldoret" });
+  assert.equal((await unit(u.id)).status, "notice");
+
+  const pub = await call("publishUnitListing", { unitId: u.id, description: "Bright unit near the gate" });
+  const ad = (await A.collection("mockListingApp").doc(pub.externalId).get()).data()!;
+  assert.equal(ad.live, true);
+  assert.equal(ad.availableFrom, "2026-12-31");
+  assert.doesNotMatch(JSON.stringify(ad), new RegExp(String(u.get("tenantName")).split(" ")[0]));
+
+  await call("updateUnitStatus", { unitId: u.id, to: "vacant", note: "Keys returned" });
+  const after = await unit(u.id);
+  assert.equal(after.status, "vacant");
+  assert.equal(after.currentLeaseId, null);
+  assert.equal(after.tenantName, null);
+  assert.equal(after.balance, undefined);
+  assert.ok(after.vacantSince);
+  assert.equal(after.listing.live, true, "a vacant unit stays advertised");
+  const lease = (await A.collection("leases").doc(leaseId).get()).data()!;
+  assert.equal(lease.status, "ended");
+  assert.equal(lease.balance.totalCents, owed);
+
+  const hist = await A.collection("units").doc(u.id).collection("statusHistory").get();
+  assert.equal(hist.size, 2);
+
+  await call("updateUnitStatus", { unitId: u.id, to: "repair", note: "Repaint" });
+  assert.equal((await unit(u.id)).listing.live, false, "under repair: withdrawn automatically");
+  assert.equal((await A.collection("mockListingApp").doc(pub.externalId).get()).get("live"), false);
+  await assert.rejects(call("publishUnitListing", { unitId: u.id }), /Only vacant units/);
+  await assert.rejects(call("updateUnitStatus", { unitId: u.id, to: "occupied" }), /cannot go from repair to occupied/);
+});
+
+test("the app cannot change a unit's status directly", async () => {
+  const any = (await A.collection("units").limit(1).get()).docs[0];
+  const url = "http://127.0.0.1:8080/v1/projects/demo-rental-manager/databases/(default)/documents/agencies/demo/units/"
+    + `${any.id}?updateMask.fieldPaths=status`;
+  const r = await fetch(url, {
+    method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${await idToken()}` },
+    body: JSON.stringify({ fields: { status: { stringValue: "vacant" } } }),
+  });
+  assert.equal(r.status, 403);
+});

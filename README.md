@@ -34,12 +34,13 @@ no SMS. The **Demo** screen in the app lets a presenter:
    repeated receipts are not double counted, unknown accounts go to the inbox),
 3. run the reminder job for any date (sent through a mock SMS sender),
 4. generate landlord statements (placeholder 10% commission, flagged on the statement),
-5. set each landlord's agreed commission on the Landlords screen.
+5. set each landlord's agreed commission on the Landlords screen,
+6. record notices, move-outs and repairs, and advertise vacant units (to a mock listing app) on the Vacancies screen.
 
 `cd functions && npm run e2e:demo` checks this whole flow.
 
 Mock switches, all off in a real project: `DEMO_MODE=true` (demo callables),
-`AT_ENV=mock` (SMS), `commissionPlaceholder` on landlords created by the
+`AT_ENV=mock` (SMS), `LISTINGS_ENV=mock` (listing app), `commissionPlaceholder` on landlords created by the
 importer (`PLACEHOLDER_COMMISSION_BPS`, default 1000 = 10%).
 
 ## Run locally (emulators, no real Firebase project needed)
@@ -169,6 +170,21 @@ agencies. Terms apply from a chosen month and are kept as a history in
 uses the rate that applied then. The importer's placeholder rate stays in the
 history as "From import" and is flagged on statements until real terms are set.
 Clients cannot write commission fields directly (see `firestore.rules`).
+
+## Vacancies and the listing app
+
+Unit status changes go through `updateUnitStatus` (admins, accounts and
+caretakers): occupied → notice (with a move-out date) → vacant (move-out), and
+vacant ↔ under repair ↔ not rented. Each change is kept in
+`units/{u}/statusHistory`. A move-out ends the lease; the lease keeps its
+ledger, so a former tenant's arrears are still owed and a late payment updates
+their lease, not the unit card. Move-in happens when a new lease starts.
+
+`publishUnitListing` sends a vacant unit (or one under notice, available from
+the move-out date) to the agency's listing app, built from an allow-list of
+unit fields so no tenant data can leave. Going under repair or off the market
+takes the listing down. The Realtor Platform connection is not built yet:
+`LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
 
 ## Decided (8 Dec 2026)
 

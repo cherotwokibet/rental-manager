@@ -28,14 +28,18 @@ service cloud.firestore {
       match /paymentHistory/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
       match /landlordStatements/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /messages/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
+      match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
 
       // Reference data: admins edit, but never the balance projection.
       match /units/{id} {
         allow read: if staffOf(agencyId);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId']);
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId',
+               'status', 'currentLeaseId', 'tenantName', 'vacantSince', 'moveOutDate', 'listing']);
         allow delete: if false;
+        // Status changes and listings go through functions so each one is recorded.
+        match /statusHistory/{h} { allow read: if staffOf(agencyId); allow write: if false; }
       }
       match /leases/{leaseId}/ledgerEntries/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /leases/{id} {
