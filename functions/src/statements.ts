@@ -32,7 +32,9 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
     })),
     billed: invoices.docs.flatMap((d) =>
       (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents }))),
-    collected: payments.docs.map((d) => ({ unitId: d.get("unitId"), account: d.get("account"), amountCents: d.get("amountCents") })),
+    // Payments split at posting (deposit first) carry an allocation; older ones a single account.
+    collected: payments.docs.flatMap((d) => ((d.get("allocation") as { account: Account; amountCents: number }[] | undefined)
+      ?? [{ account: d.get("account"), amountCents: d.get("amountCents") }]).map((a) => ({ unitId: d.get("unitId"), ...a }))),
     expenses: expenses.docs.map((d) => ({ description: d.get("description"), unitId: d.get("unitId"), amountCents: d.get("amountCents") })),
   };
 }
@@ -73,6 +75,7 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       ["Rent billed", k(s.totals.rentBilledCents)],
       ["Rent collected", k(s.totals.rentCollectedCents)],
       ["Water collected", k(s.totals.waterCollectedCents)],
+      ...(s.totals.depositsReceivedCents ? [["Deposits received (held, not paid out)", k(s.totals.depositsReceivedCents)] as [string, string]] : []),
       [`Management commission${s.commission ? ` (${s.commission.label})` : ""}`, less(s.totals.commissionCents)],
       ...(s.totals.commissionVatCents ? [[`VAT on commission (${s.commission!.vatBps / 100}%)`, less(s.totals.commissionVatCents)] as [string, string]] : []),
       [`Tax withheld${s.tax.rateBps ? ` (${s.tax.rateBps / 100}%)` : ""}`, less(s.totals.taxWithheldCents)],

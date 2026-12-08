@@ -42,6 +42,8 @@ export interface Statement {
     residentialRentCollectedCents: Cents;
     commercialRentCollectedCents: Cents;
     waterCollectedCents: Cents;
+    /** Deposits paid this month: held for the tenant, not landlord income, not in the payout. */
+    depositsReceivedCents: Cents;
     commissionCents: Cents;
     /** VAT on the commission (only when the agency charges VAT). */
     commissionVatCents: Cents;
@@ -84,7 +86,9 @@ export function buildStatement(i: StatementInputs): Statement {
   };
   for (const u of i.units) line(u.code);
   for (const b of i.billed) if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
+  let deposits = 0;
   for (const c of i.collected) {
+    if (c.account === "deposit") deposits += c.amountCents;
     if (c.account === "rent") line(c.unitId).rentCollectedCents += c.amountCents;
     else if (c.account === "water") line(c.unitId).waterCollectedCents += c.amountCents;
   }
@@ -132,7 +136,7 @@ export function buildStatement(i: StatementInputs): Statement {
     totals: {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
-      waterCollectedCents: water, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
+      waterCollectedCents: water, depositsReceivedCents: deposits, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, netPayoutCents: net,
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },

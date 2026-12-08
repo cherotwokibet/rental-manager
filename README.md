@@ -195,9 +195,12 @@ move-in bill: deposit plus rent for the rest of the first month (prorated by
 day, to the shilling). Monthly invoices start the month after (`lease.billFrom`).
 The Vacancies screen lists leases ending in the next 60 days.
 
-Known gap: M-Pesa payments are all recorded against rent, so a deposit paid in
-the move-in month counts as rent collected on that month's landlord statement
-(and carries commission). Splitting payments between deposit and rent is next.
+Each payment (M-Pesa or entered by staff) is split when posted: any unpaid
+deposit first, then the oldest unpaid bills (rent, water) by month, and the rest
+as rent in advance. The payment keeps its `allocation`, so landlord statements
+count only the rent part as rent collected and show deposits received on their
+own line, outside the payout (GUESS: the agency holds deposits). Imported
+history keeps the sheet's accounts. Reversing a split payment reverses all of it.
 
 ## Caretakers and tenants (one app, three homes)
 

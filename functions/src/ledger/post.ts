@@ -1,7 +1,7 @@
 // The only code that writes money to Firestore. Used by Cloud Functions and
 // by the import tool, so imported data goes through the same checks.
 import type { Firestore, Transaction, DocumentReference } from "firebase-admin/firestore";
-import { invoiceEntries, paymentEntry, project, reversalOf } from "../domain/ledger";
+import { invoiceEntries, paymentEntry, project, reversalOf, splitPayment } from "../domain/ledger";
 import type { Account, Invoice, LedgerEntry, Payment } from "../domain/types";
 
 type NewEntry = Omit<LedgerEntry, "id">;
@@ -15,7 +15,8 @@ const agency = (db: Firestore, agencyId: string) => db.collection("agencies").do
  */
 async function commit(
   db: Firestore, agencyId: string, leaseId: string, unitId: string,
-  docs: { ref: DocumentReference; data: object }[], entries: NewEntry[],
+  docs: { ref: DocumentReference; data: object }[], entries: NewEntry[] | ((existing: LedgerEntry[]) => NewEntry[]),
+  docData?: (made: NewEntry[]) => object,
 ): Promise<void> {
   const a = agency(db, agencyId);
   await db.runTransaction(async (tx: Transaction) => {
@@ -29,8 +30,9 @@ async function commit(
     const unitRef = a.collection("units").doc(unitId);
     const unit = await tx.get(unitRef);
     const all: LedgerEntry[] = existing.docs.map((s) => ({ id: s.id, ...(s.data() as NewEntry) }));
-    for (const d of docs) tx.create(d.ref, { ...d.data, createdAt: new Date().toISOString() });
-    for (const e of entries) {
+    const made = typeof entries === "function" ? entries(all) : entries;
+    for (const d of docs) tx.create(d.ref, { ...d.data, ...(docData ? docData(made) : {}), createdAt: new Date().toISOString() });
+    for (const e of made) {
       const ref = ledger.doc();
       tx.create(ref, { ...e, agencyId, createdAt: new Date().toISOString() });
       all.push({ id: ref.id, ...e });
@@ -57,7 +59,15 @@ export async function postInvoice(db: Firestore, agencyId: string, inv: Invoice)
 
 export async function postPayment(db: Firestore, agencyId: string, p: Payment): Promise<void> {
   const ref = agency(db, agencyId).collection("payments").doc(p.id);
-  await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }], [paymentEntry(p)]);
+  // Imported history keeps the sheet's own accounts, so import balances still match the sheet.
+  if (p.source === "import") {
+    await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }], [paymentEntry(p)]);
+    return;
+  }
+  const base = paymentEntry(p);
+  await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }],
+    (existing) => splitPayment(existing, p.amountCents).map((a) => ({ ...base, account: a.account, amountCents: -a.amountCents })),
+    (made) => ({ allocation: made.map((e) => ({ account: e.account, amountCents: -e.amountCents })) }));
 }
 
 /** Balance brought forward when a lease is first loaded. Positive = arrears, negative = credit. */
@@ -83,8 +93,12 @@ export async function reverseEntry(
   if (!snap.exists) throw new Error(`no ledger entry ${entryId}`);
   const e = { id: snap.id, ...(snap.data() as NewEntry) };
   const marker = a.collection("reversals").doc(`${leaseId}-${entryId}`); // one reversal per entry
-  const rev = reversalOf(e, reason, new Date().toISOString());
-  await commit(db, agencyId, e.leaseId, e.unitId, [{ ref: marker, data: { entryId, reason, by } }], [rev]);
+  const at = new Date().toISOString();
+  // A payment split across deposit, rent and water is reversed as a whole.
+  await commit(db, agencyId, e.leaseId, e.unitId, [{ ref: marker, data: { entryId, reason, by } }], (existing) =>
+    e.type === "payment" && e.ref
+      ? existing.filter((x) => x.type === "payment" && x.ref === e.ref).map((x) => reversalOf(x, reason, at))
+      : [reversalOf(e, reason, at)]);
 }
 
 /** Rebuild one lease's projection from its ledger (repair tool; should be a no-op). */

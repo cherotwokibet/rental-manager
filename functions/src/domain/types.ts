@@ -64,6 +64,8 @@ export interface Payment {
   paidAt: string;
   source: "daraja" | "import" | "manual";
   flags: string[];
+  /** How the money was applied, set when posted (deposit owed first, then oldest bills). */
+  allocation?: { account: Account; amountCents: Cents }[];
 }
 
 export interface BalanceProjection {
