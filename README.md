@@ -186,6 +186,17 @@ unit fields so no tenant data can leave. Going under repair or off the market
 takes the listing down. The Realtor Platform connection is not built yet:
 `LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
 
+## Tenant SMS: receipts, bills, reminders, notices
+
+All tenant SMS go through the outbox `agencies/{a}/messages` and the same
+provider switch (`AT_ENV=mock` in the demo). A receipt is sent as soon as a
+payment posts (M-Pesa or staff-entered) and an alert as soon as a bill posts
+(monthly rent, water, move-in), each with the balance after it; ids
+`receipt-{payment}` and `bill-{invoice}` make repeats harmless. Imported history
+never sends anything. Office staff can send a notice to every current tenant of
+one building (`sendNotice`, kept in `notices`). Reminders at D-3, D+1, D+5 are
+unchanged. Wording is a first draft for the advocate review.
+
 ## Letting a unit (move-in)
 
 `letUnit` (office staff) lets a vacant unit: it creates the tenant (phone

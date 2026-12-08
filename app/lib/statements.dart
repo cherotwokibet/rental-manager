@@ -174,10 +174,17 @@ class MessagesScreen extends StatelessWidget {
         final docs = snap.data!.docs;
         final queued = docs.where((d) => d['status'] == 'queued').length;
         return ListView(padding: const EdgeInsets.all(24), children: [
-          Text('Reminders (${docs.length})', style: t.headlineSmall),
+          Row(children: [
+            Expanded(child: Text('Messages (${docs.length})', style: t.headlineSmall)),
+            FilledButton.icon(
+              icon: const Icon(Icons.campaign_outlined, size: 18),
+              label: const Text('Notice to a building'),
+              onPressed: () => showDialog(context: context, builder: (_) => _NoticeDialog(agency: agency)),
+            ),
+          ]),
           Text(
-              'Sent privately to each tenant at D-3, D+1 and D+5 when they owe rent. '
-              '$queued queued: sending starts once an SMS provider is connected.',
+              'SMS to tenants: a receipt for every payment, each new bill, reminders at D-3, D+1 and D+5 when they owe rent, '
+              'and building notices. ${queued > 0 ? '$queued queued: they send once an SMS provider is connected.' : ''}',
               style: t.bodySmall),
           const SizedBox(height: 12),
           for (final d in docs)
@@ -189,6 +196,9 @@ class MessagesScreen extends StatelessWidget {
                   'due_soon' => 'Due in 3 days',
                   'overdue_1' => '1 day overdue',
                   'overdue_5' => '5 days overdue',
+                  'receipt' => 'Receipt',
+                  'bill' => 'New bill',
+                  'notice' => 'Building notice',
                   _ => d['kind'],
                 }}'),
                 subtitle: Text(d['text']),
@@ -197,6 +207,79 @@ class MessagesScreen extends StatelessWidget {
             ),
         ]);
       },
+    );
+  }
+}
+
+
+class _NoticeDialog extends StatefulWidget {
+  final DocumentReference agency;
+  const _NoticeDialog({required this.agency});
+  @override
+  State<_NoticeDialog> createState() => _NoticeDialogState();
+}
+
+class _NoticeDialogState extends State<_NoticeDialog> {
+  String? _property;
+  final _text = TextEditingController();
+  bool _busy = false;
+  String? _msg;
+
+  Future<void> _send() async {
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    try {
+      final r = await functions.httpsCallable('sendNotice').call({
+        'agencyId': widget.agency.id,
+        'propertyId': _property,
+        'text': _text.text,
+      });
+      final d = r.data as Map;
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Notice sent to ${d['sent']} of ${d['queued']} tenants'
+              '${d['noPhone'] > 0 ? '; ${d['noPhone']} have no phone number' : ''}.')));
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _msg = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('Notice to a building'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: widget.agency.collection('properties').orderBy('name').snapshots(),
+            builder: (context, s) => DropdownButtonFormField<String>(
+              initialValue: _property,
+              decoration: const InputDecoration(labelText: 'Building'),
+              items: [for (final d in s.data?.docs ?? []) DropdownMenuItem(value: d.id, child: Text(d['name'] ?? d.id))],
+              onChanged: (v) => setState(() => _property = v),
+            ),
+          ),
+          TextField(
+            controller: _text,
+            maxLines: 4,
+            maxLength: 300,
+            decoration: const InputDecoration(labelText: 'Message', hintText: 'e.g. Water off on Tuesday 9am to 1pm for tank cleaning.'),
+          ),
+          Text('Goes by SMS to every current tenant in the building, with the building name in front.', style: t.bodySmall),
+          if (_msg != null) Text(_msg!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _busy || _property == null ? null : _send, child: const Text('Send')),
+      ],
     );
   }
 }
