@@ -1,0 +1,14 @@
+{
+  "name": "import-pilot",
+  "private": true,
+  "description": "Load the converted pilot workbook (Pilot Import Test.xlsx) into Firestore through the same ledger code as Cloud Functions.",
+  "scripts": {
+    "build": "tsc",
+    "import": "tsc && node lib/tools/import-pilot/src/import.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "firebase-admin": "^14.5.1"
+  },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+}

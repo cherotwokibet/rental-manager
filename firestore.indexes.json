@@ -1,0 +1,12 @@
+{
+  "indexes": [
+    { "collectionGroup": "ledgerEntries", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "leaseId", "order": "ASCENDING" }, { "fieldPath": "effectiveAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "leases", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "unitId", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "landlords", "fieldPath": "paybill.shortcode", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] }
+  ]
+}

@@ -1,0 +1,84 @@
+// The only code that writes money to Firestore. Used by Cloud Functions and
+// by the import tool, so imported data goes through the same checks.
+import type { Firestore, Transaction, DocumentReference } from "firebase-admin/firestore";
+import { invoiceEntries, paymentEntry, project, reversalOf } from "../domain/ledger";
+import type { Account, Invoice, LedgerEntry, Payment } from "../domain/types";
+
+type NewEntry = Omit<LedgerEntry, "id">;
+
+const agency = (db: Firestore, agencyId: string) => db.collection("agencies").doc(agencyId);
+
+/**
+ * Write `docs` (create-only) and `entries`, then recompute the lease and unit
+ * balance projections, all in one transaction. create() fails if a document
+ * already exists, which makes a repeated M-Pesa callback a no-op.
+ */
+async function commit(
+  db: Firestore, agencyId: string, leaseId: string, unitId: string,
+  docs: { ref: DocumentReference; data: object }[], entries: NewEntry[],
+): Promise<void> {
+  const a = agency(db, agencyId);
+  await db.runTransaction(async (tx: Transaction) => {
+    for (const d of docs) {
+      const snap = await tx.get(d.ref);
+      if (snap.exists) throw new AlreadyPosted(d.ref.path);
+    }
+    const existing = await tx.get(a.collection("ledgerEntries").where("leaseId", "==", leaseId));
+    const all: LedgerEntry[] = existing.docs.map((s) => ({ id: s.id, ...(s.data() as NewEntry) }));
+    for (const d of docs) tx.create(d.ref, { ...d.data, createdAt: new Date().toISOString() });
+    for (const e of entries) {
+      const ref = a.collection("ledgerEntries").doc();
+      tx.create(ref, { ...e, createdAt: new Date().toISOString() });
+      all.push({ id: ref.id, ...e });
+    }
+    const balance = project(all);
+    tx.set(a.collection("leases").doc(leaseId), { balance }, { merge: true });
+    tx.set(a.collection("units").doc(unitId), { balance, balanceLeaseId: leaseId }, { merge: true });
+  });
+}
+
+export class AlreadyPosted extends Error {
+  constructor(public path: string) { super(`already posted: ${path}`); }
+}
+
+export async function postInvoice(db: Firestore, agencyId: string, inv: Invoice): Promise<void> {
+  const ref = agency(db, agencyId).collection("invoices").doc(inv.id);
+  await commit(db, agencyId, inv.leaseId, inv.unitId, [{ ref, data: inv }], invoiceEntries(inv));
+}
+
+export async function postPayment(db: Firestore, agencyId: string, p: Payment): Promise<void> {
+  const ref = agency(db, agencyId).collection("payments").doc(p.id);
+  await commit(db, agencyId, p.leaseId, p.unitId, [{ ref, data: p }], [paymentEntry(p)]);
+}
+
+/** Balance brought forward when a lease is first loaded. Positive = arrears, negative = credit. */
+export async function postOpeningBalance(
+  db: Firestore, agencyId: string,
+  o: { leaseId: string; unitId: string; landlordId: string; account: Account; amountCents: number; period: string; effectiveAt: string; batchId: string },
+): Promise<void> {
+  const entry: NewEntry = {
+    leaseId: o.leaseId, unitId: o.unitId, landlordId: o.landlordId, type: "opening_balance",
+    account: o.account, amountCents: o.amountCents, period: o.period, effectiveAt: o.effectiveAt,
+    ref: `importBatches/${o.batchId}`, description: "Balance brought forward",
+  };
+  // Marker doc keeps this idempotent per lease+account+batch.
+  const ref = agency(db, agencyId).collection("openingBalances").doc(`${o.batchId}-${o.leaseId}-${o.account}`);
+  await commit(db, agencyId, o.leaseId, o.unitId, [{ ref, data: entry }], [entry]);
+}
+
+export async function reverseEntry(
+  db: Firestore, agencyId: string, entryId: string, reason: string, by: string,
+): Promise<void> {
+  const a = agency(db, agencyId);
+  const snap = await a.collection("ledgerEntries").doc(entryId).get();
+  if (!snap.exists) throw new Error(`no ledger entry ${entryId}`);
+  const e = { id: snap.id, ...(snap.data() as NewEntry) };
+  const marker = a.collection("reversals").doc(entryId); // one reversal per entry
+  const rev = reversalOf(e, reason, new Date().toISOString());
+  await commit(db, agencyId, e.leaseId, e.unitId, [{ ref: marker, data: { entryId, reason, by } }], [rev]);
+}
+
+/** Rebuild one lease's projection from its ledger (repair tool; should be a no-op). */
+export async function rebuildBalance(db: Firestore, agencyId: string, leaseId: string, unitId: string) {
+  await commit(db, agencyId, leaseId, unitId, [], []);
+}

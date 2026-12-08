@@ -1,0 +1,51 @@
+rules_version = '2';
+// Staff carry custom claims { agencyId, role } (admin | accounts | caretaker).
+// Money collections are append-only and written ONLY by Cloud Functions
+// (the Admin SDK bypasses these rules). No client can create, edit or delete them.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function staffOf(agencyId) {
+      return request.auth != null && request.auth.token.agencyId == agencyId;
+    }
+    function isAdmin(agencyId) {
+      return staffOf(agencyId) && request.auth.token.role == 'admin';
+    }
+
+    match /agencies/{agencyId} {
+      allow read: if staffOf(agencyId);
+      allow write: if false;
+
+      // Ledger: read-only to staff, never writable by clients.
+      match /invoices/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
+      match /payments/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
+      match /ledgerEntries/{id}    { allow read: if staffOf(agencyId); allow write: if false; }
+      match /openingBalances/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
+      match /reversals/{id}        { allow read: if staffOf(agencyId); allow write: if false; }
+      match /importBatches/{id}    { allow read: if staffOf(agencyId); allow write: if false; }
+      match /paymentHistory/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
+
+      // Reference data: admins edit, but never the balance projection.
+      match /units/{id} {
+        allow read: if staffOf(agencyId);
+        allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
+        allow update: if isAdmin(agencyId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId']);
+        allow delete: if false;
+      }
+      match /leases/{id} {
+        allow read: if staffOf(agencyId);
+        allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
+        allow update: if isAdmin(agencyId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance']);
+        allow delete: if false;
+      }
+      match /{coll}/{id} {
+        allow read: if staffOf(agencyId) && coll in ['landlords', 'properties', 'tenants', 'reconciliationInbox', 'importIssues'];
+        allow write: if isAdmin(agencyId) && coll in ['landlords', 'properties', 'tenants'];
+        // Inbox and issues: only the status/notes fields change, by functions or admins.
+        allow update: if isAdmin(agencyId) && coll in ['reconciliationInbox', 'importIssues']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'note', 'resolvedBy', 'resolvedAt']);
+      }
+    }
+  }
+}

@@ -1,0 +1,107 @@
+// Pure ledger logic: no Firestore here, so it is easy to test and reuse
+// from Cloud Functions, the import tool and (later) statement generation.
+import {
+  Account, AgeingBucket, BalanceProjection, Cents, Invoice, LedgerEntry, Payment,
+} from "./types";
+
+export const toCents = (kes: number | null | undefined): Cents =>
+  kes == null || Number.isNaN(kes) ? 0 : Math.round(kes * 100);
+
+export const formatKes = (cents: Cents): string => {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  const whole = Math.floor(abs / 100).toLocaleString("en-KE");
+  const frac = abs % 100;
+  return `${sign}KES ${whole}${frac ? "." + String(frac).padStart(2, "0") : ""}`;
+};
+
+/** Ledger entries an invoice creates: one per line (positive). */
+export function invoiceEntries(inv: Invoice): Omit<LedgerEntry, "id">[] {
+  if (inv.lines.length === 0) throw new Error(`invoice ${inv.id} has no lines`);
+  const total = inv.lines.reduce((s, l) => s + l.amountCents, 0);
+  if (total !== inv.totalCents) throw new Error(`invoice ${inv.id} total ${inv.totalCents} != lines ${total}`);
+  return inv.lines.map((l) => ({
+    leaseId: inv.leaseId, unitId: inv.unitId, landlordId: inv.landlordId,
+    type: "invoice", account: l.account, amountCents: l.amountCents,
+    period: inv.period, effectiveAt: inv.issuedAt, ref: `invoices/${inv.id}`,
+    description: l.description,
+  }));
+}
+
+/** The ledger entry a payment creates (negative). */
+export function paymentEntry(p: Payment): Omit<LedgerEntry, "id"> {
+  if (!Number.isInteger(p.amountCents) || p.amountCents <= 0) {
+    throw new Error(`payment ${p.id} must be a positive whole number of cents`);
+  }
+  return {
+    leaseId: p.leaseId, unitId: p.unitId, landlordId: p.landlordId,
+    type: "payment", account: p.account, amountCents: -p.amountCents,
+    period: p.period, effectiveAt: p.paidAt, ref: `payments/${p.id}`,
+  };
+}
+
+/** A reversal cancels an entry exactly; the original is never edited. */
+export function reversalOf(e: LedgerEntry, reason: string, at: string): Omit<LedgerEntry, "id"> {
+  if (e.type === "reversal") throw new Error("cannot reverse a reversal; post a new entry instead");
+  return {
+    leaseId: e.leaseId, unitId: e.unitId, landlordId: e.landlordId,
+    type: "reversal", account: e.account, amountCents: -e.amountCents,
+    period: e.period, effectiveAt: at, reversesEntryId: e.id, description: reason,
+  };
+}
+
+const byDate = (a: { effectiveAt: string; period: string }, b: { effectiveAt: string; period: string }) =>
+  a.period.localeCompare(b.period) || a.effectiveAt.localeCompare(b.effectiveAt);
+
+/**
+ * FIFO allocation per account: credits (payments, reversals of charges) pay off
+ * the oldest charges first. Returns what is still unpaid per period.
+ */
+export function allocate(entries: LedgerEntry[]): Map<Account, { period: string; unpaidCents: Cents }[]> {
+  const out = new Map<Account, { period: string; unpaidCents: Cents }[]>();
+  const accounts = new Set(entries.map((e) => e.account));
+  for (const acct of accounts) {
+    const list = entries.filter((e) => e.account === acct).sort(byDate);
+    const charges = list.filter((e) => e.amountCents > 0).map((e) => ({ period: e.period, unpaidCents: e.amountCents }));
+    let credit = -list.filter((e) => e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0);
+    for (const c of charges) {
+      const used = Math.min(credit, c.unpaidCents);
+      c.unpaidCents -= used;
+      credit -= used;
+    }
+    out.set(acct, charges.filter((c) => c.unpaidCents > 0));
+  }
+  return out;
+}
+
+export function project(entries: LedgerEntry[]): BalanceProjection {
+  const byAccount: Partial<Record<Account, Cents>> = {};
+  let total = 0;
+  let lastPaymentAt: string | null = null;
+  for (const e of entries) {
+    byAccount[e.account] = (byAccount[e.account] ?? 0) + e.amountCents;
+    total += e.amountCents;
+    if (e.type === "payment" && (!lastPaymentAt || e.effectiveAt > lastPaymentAt)) lastPaymentAt = e.effectiveAt;
+  }
+  let oldest: string | null = null;
+  if (total > 0) {
+    for (const unpaid of allocate(entries).values()) {
+      for (const u of unpaid) if (!oldest || u.period < oldest) oldest = u.period;
+    }
+  }
+  return { totalCents: total, byAccount, oldestUnpaidPeriod: oldest, lastPaymentAt, entryCount: entries.length };
+}
+
+/** Ageing from the oldest unpaid period's due date (1st of the month, GUESS) to `asOf`. */
+export function ageing(p: BalanceProjection, asOf: string): AgeingBucket {
+  if (p.totalCents < 0) return "credit";
+  if (p.totalCents === 0 || !p.oldestUnpaidPeriod) return "clear";
+  const due = new Date(`${p.oldestUnpaidPeriod}-01T00:00:00Z`).getTime();
+  const days = Math.floor((new Date(asOf).getTime() - due) / 86_400_000);
+  if (days <= 0) return "current";
+  if (days <= 30) return "1-30";
+  if (days <= 60) return "31-60";
+  return "60+";
+}
+
+export const MPESA_RECEIPT = /^[A-Z0-9]{10}$/;

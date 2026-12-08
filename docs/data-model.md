@@ -1,0 +1,75 @@
+# Data model (v0.1)
+
+Firestore, multi-agency from day one. Everything an agency owns lives under
+`agencies/{agencyId}/…`. Money is always **integer cents** (KES × 100).
+Items marked **GUESS** are first-version assumptions to confirm.
+
+## Principles
+
+1. **Append-only money.** `invoices`, `payments` and `ledgerEntries` are created
+   once and never edited or deleted. A mistake is fixed by a new
+   `reversal` or `adjustment` entry. Firestore rules forbid update/delete on
+   these collections, and forbid client writes to them at all.
+2. **Only Cloud Functions write money.** Apps read, and submit requests
+   (callable functions). The import tool uses the same `postInvoice` /
+   `postPayment` / `postOpening` code path as the functions.
+3. **Balances are projections.** `leases/{id}.balance` and `units/{id}.balance`
+   are recomputed inside the same transaction that writes the ledger entry, so
+   the screen never needs to sum the ledger. They can always be rebuilt from the
+   ledger (`rebuildBalances`).
+4. **Sign convention.** Ledger `amountCents` > 0 means the tenant owes more
+   (invoice, opening arrears); < 0 means money received or credit.
+   Balance = Σ amountCents. A negative balance is a tenant in credit.
+
+## Collections
+
+| Path | Written by | Mutable | Key fields |
+|---|---|---|---|
+| `agencies/{agencyId}` | admin | yes | name, settings.invoiceDay, settings.mriWithholding (false) |
+| `…/landlords/{landlordId}` | admin | yes | name, residency (`resident`/`non_resident`), paybill {shortcode, secretRef}, commissionBps, mriWithholding (switch, off) |
+| `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
+| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
+| `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |
+| `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
+| `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |
+| `…/payments/{paymentId}` | functions | **no** | leaseId, unitId, landlordId, amountCents, account, method (`mpesa`/`bank`/`cash`/`import`), mpesaReceipts[], period, paidAt, source, flags[] |
+| `…/ledgerEntries/{entryId}` | functions | **no** | leaseId, unitId, landlordId, type (`opening_balance`/`invoice`/`payment`/`adjustment`/`reversal`), account (`rent`/`water`/…), amountCents, period, effectiveAt, ref (invoice/payment path), reversesEntryId |
+| `…/reconciliationInbox/{id}` | functions | status only | payments that could not be matched to a unit: nameAsWritten, amountCents (or null), receipts[], status (`open`/`matched`/`ignored`), matchedPaymentId |
+| `…/importIssues/{id}` | import tool | status only | source file/sheet/row, unitCode, text, status (`open`/`resolved`) |
+| `…/importBatches/{id}` | import tool | no | file, loadedAt, counts, checks |
+
+### Unit status
+
+`occupied`, `vacant`, `notice` (notice given), `repair` (under repair),
+`not_rented` (store, washroom, meter space, staff room). The board's
+"arrears" colour is derived from the balance, not a status.
+
+### Idempotency
+
+* Live M-Pesa payments use the Daraja `TransID` as the payment document id,
+  so a repeated callback is a no-op (`create()` fails on an existing doc).
+* Imported payments use `import-{batch}-{unit}-{period}-{n}`, because the pilot
+  sheets have the same code on two units 17 times; those are flagged
+  (`flags: ['duplicate_code']`) for review rather than silently dropped.
+
+### Allocation
+
+Payments are applied to the oldest unpaid invoice first (FIFO), per account.
+Allocation is computed (`domain/ledger.ts → allocate`) rather than stored, so
+it can never drift from the entries. `oldestUnpaidPeriod` on the projection
+drives arrears ageing (current, 1–30, 31–60, 60+ days).
+
+## Pilot import mapping (Pilot Import Test.xlsx)
+
+| Sheet | Becomes |
+|---|---|
+| Properties | `landlords` (one per portfolio, **GUESS**) + `properties` (id `{landlord}-{prefix}`, since Kongonyot Plaza appears under both portfolios) |
+| Units | `units` (id = unit code) |
+| Tenants | `tenants` + one active `lease` per occupied unit |
+| Opening balances (Nov 2026) | ledger: `opening_balance` at 1 Nov = balance_bf; Nov `invoice` (rent, plus a water line where billed); Nov `payments` from the Payments sheet (rent) and water_paid (water) |
+| Payments 2026, Jan–Oct | Stored as `paymentHistory` reference rows, **not** posted to the ledger, because Nov's balance_bf already includes them (**GUESS**) |
+| Unmatched payments | `reconciliationInbox`; amounts that look like phone numbers (> KES 1,000,000 or 9 digits starting 7/1) are set to null and flagged (known converter bug) |
+| Issues to confirm | `importIssues` |
+
+Check after load: for every unit, the rent balance must equal the sheet's
+`closing_balance`. The import tool fails loudly if any does not.

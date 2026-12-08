@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "module": "commonjs", "target": "es2022", "outDir": "lib", "rootDir": "../..",
+    "strict": true, "esModuleInterop": true, "skipLibCheck": true,
+    "baseUrl": ".", "paths": { "firebase-admin/*": ["node_modules/firebase-admin/lib/*"] }
+  },
+  "include": ["src", "../../functions/src/domain", "../../functions/src/ledger"]
+}

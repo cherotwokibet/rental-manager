@@ -1,0 +1,23 @@
+node_modules/
+functions/lib/
+tools/import-pilot/lib/
+*.log
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+# Pilot data holds tenants' names and phone numbers: never commit it.
+*.xlsx
+*.xls
+*.csv
+pilot-data/
+emulator-data/
+.env*
+service-account*.json
+# Flutter
+app/.dart_tool/
+app/build/
+app/.flutter-plugins*
+app/.packages
+.idea/
+.vscode/
