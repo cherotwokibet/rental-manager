@@ -4,7 +4,16 @@
   "description": "Register a landlord paybill's C2B URLs on Daraja and send sandbox test payments. Keys are typed in or read from the environment, never from a file.",
   "scripts": {
     "build": "tsc",
-    "daraja": "tsc && node lib/tools/daraja-sandbox/src/cli.js"
+    "daraja": "tsc && node lib/tools/daraja-sandbox/src/cli.js",
+    "mock": "tsc && node lib/tools/daraja-sandbox/src/mock-daraja.js",
+    "demo": "tsc && node lib/tools/daraja-sandbox/src/demo.js",
+    "test": "tsc && node --test lib/tools/daraja-sandbox/test/*.test.js"
   },
-  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1"
+  }
 }

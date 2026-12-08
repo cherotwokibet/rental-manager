@@ -13,7 +13,7 @@ the pilot import. See [docs/data-model.md](docs/data-model.md).
 | `functions/` | Cloud Functions (TypeScript). `src/domain` is pure ledger logic with tests; `src/ledger/post.ts` is the only code that writes money |
 | `app/` | Flutter web admin (unit board, balances) |
 | `tools/import-pilot/` | Loads the converted pilot workbook through the same ledger code |
-| `tools/daraja-sandbox/` | Registers a paybill's C2B URLs on Daraja and sends sandbox test payments |
+| `tools/daraja-sandbox/` | Registers a paybill's C2B URLs on Daraja, sends sandbox test payments, and runs a mock Daraja for demos |
 | `firestore.rules` | Ledger collections are read-only to every client |
 
 ## Run locally (emulators, no real Firebase project needed)
@@ -64,6 +64,27 @@ A payment whose account matches no let unit goes to the agency's
 `tools/daraja-sandbox` registers the URLs and sends sandbox test payments. It
 asks for the Daraja consumer key and secret (or reads `DARAJA_CONSUMER_KEY` /
 `DARAJA_CONSUMER_SECRET` from the environment) and writes nothing to disk.
+
+### Mock M-Pesa demo (no Safaricom or Blaze needed)
+
+`npm run mock` in `tools/daraja-sandbox` starts a local stand-in for Daraja with
+the same register, simulate and token endpoints. Unlike the real sandbox it
+calls the validation URL first, as a live paybill with validation enabled
+would, and it can repeat a confirmation to show the duplicate guard.
+
+With the emulators running and data loaded (pilot import or the mock dataset):
+
+```bash
+cd tools/daraja-sandbox && npm i
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run demo -- <agencyId>
+```
+
+It gives each landlord without one a mock paybill (600100, 600200, …), registers
+the emulator's callback URLs and pays through them: a full balance typed
+loosely, a part payment, a callback repeated twice (counted once), an unknown
+account (refused at the phone, or in the inbox where validation is off), a
+vacant unit and another landlord's unit (both refused). The CLI also works
+against the mock: `npm run daraja -- simulate --env mock --shortcode 600100 --account "sc 101" --amount 500`.
 
 ### Sandbox test (needs a deployed Firebase project on Blaze)
 

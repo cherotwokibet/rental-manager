@@ -7,7 +7,8 @@
  * Asks for the Daraja consumer key and secret (and, for register, the
  * DARAJA_CALLBACK_TOKEN set with `firebase functions:secrets:set`) unless they
  * are already in the environment. Nothing is written to disk.
- * Add --env production to register a live paybill (simulate is sandbox only).
+ * Add --env production to register a live paybill (simulate is sandbox only),
+ * or --env mock to use the local mock Daraja (npm run mock).
  */
 import { createInterface } from "node:readline";
 import { darajaClient, DarajaEnv, DarajaError } from "../../../functions/src/mpesa/daraja";
@@ -35,13 +36,14 @@ async function main() {
   const { cmd, o } = args(process.argv.slice(2));
   const env = (o.env ?? "sandbox") as DarajaEnv;
   if (!["register", "simulate"].includes(cmd) || !o.shortcode) {
-    console.log("usage: register --shortcode N --functions URL [--response-type Completed|Cancelled] [--env sandbox|production]");
+    console.log("usage: register --shortcode N --functions URL [--response-type Completed|Cancelled] [--env sandbox|production|mock]");
     console.log("       simulate --shortcode N --account CODE --amount KES [--msisdn 2547...]");
     process.exit(2);
   }
+  const mock = env === "mock"; // tools/daraja-sandbox mock server: any keys will do
   const d = darajaClient({
-    consumerKey: await fromEnvOrAsk("DARAJA_CONSUMER_KEY", "Daraja consumer key"),
-    consumerSecret: await fromEnvOrAsk("DARAJA_CONSUMER_SECRET", "Daraja consumer secret"),
+    consumerKey: mock ? "mock" : await fromEnvOrAsk("DARAJA_CONSUMER_KEY", "Daraja consumer key"),
+    consumerSecret: mock ? "mock" : await fromEnvOrAsk("DARAJA_CONSUMER_SECRET", "Daraja consumer secret"),
   }, env);
 
   if (cmd === "register") {
