@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -84,7 +85,8 @@ class _Overview extends StatelessWidget {
                 if (b.totalCents != 0)
                   Text(kes(b.totalCents.abs()), style: t.displaySmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                if (owes) Text('Rent ${kes(b.rentCents)} · Water ${kes(b.waterCents)}', style: t.bodyMedium),
+                if (owes) Text('Rent ${kes(b.rentCents)} · Water ${kes(b.waterCents)}'
+                      '${b.totalCents - b.rentCents - b.waterCents != 0 ? ' · Other ${kes(b.totalCents - b.rentCents - b.waterCents)}' : ''}', style: t.bodyMedium),
                 if (owes && b.oldestUnpaidPeriod != null) Text('Oldest unpaid month: ${b.oldestUnpaidPeriod}', style: t.bodySmall),
               ]),
             ),
@@ -101,6 +103,22 @@ class _Overview extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('How to pay', style: t.titleMedium),
                     const SizedBox(height: 8),
+                    if (p['payInApp'] == true) ...[
+                      FilledButton.icon(
+                        icon: const Icon(Icons.phone_android),
+                        label: const Text('Pay with M-Pesa'),
+                        onPressed: () => showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          builder: (_) => _PaySheet(
+                              agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('You get a prompt on your phone: enter your M-Pesa PIN to pay. Or pay from M-Pesa yourself:',
+                          style: t.bodySmall),
+                      const SizedBox(height: 8),
+                    ],
                     Text('M-Pesa › Lipa na M-Pesa › Pay Bill', style: t.bodyMedium),
                     const SizedBox(height: 8),
                     _row(t, 'Business number', p['paybill'] ?? 'Ask the office'),
@@ -197,6 +215,98 @@ class _Statement extends StatelessWidget {
             ),
         ]);
       },
+    );
+  }
+}
+
+
+/// Asks M-Pesa to send a PIN prompt to the tenant's phone, then follows the result.
+class _PaySheet extends StatefulWidget {
+  final DocumentReference agency;
+  final int owedCents;
+  const _PaySheet({required this.agency, required this.owedCents});
+  @override
+  State<_PaySheet> createState() => _PaySheetState();
+}
+
+class _PaySheetState extends State<_PaySheet> {
+  late final _amount = TextEditingController(text: widget.owedCents > 0 ? '${(widget.owedCents + 99) ~/ 100}' : '');
+  final _phone = TextEditingController();
+  bool _busy = false;
+  String? _error, _requestId, _sentTo;
+
+  Future<void> _pay() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = await functions.httpsCallable('payWithMpesa').call({
+        'agencyId': widget.agency.id,
+        'amountKes': int.tryParse(_amount.text.trim().replaceAll(',', '')) ?? 0,
+        if (_phone.text.trim().isNotEmpty) 'phone': _phone.text.trim(),
+      });
+      setState(() {
+        _requestId = r.data['checkoutRequestId'];
+        _sentTo = r.data['phone'];
+      });
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Pay with M-Pesa', style: t.titleLarge),
+        const SizedBox(height: 12),
+        if (_requestId == null) ...[
+          TextField(
+            controller: _amount,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
+          ),
+          TextField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+                labelText: 'M-Pesa number (optional)', helperText: 'Leave empty to use the number the office has for you'),
+          ),
+          if (_error != null)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _busy ? null : _pay, child: Text(_busy ? 'Sending…' : 'Send the prompt to my phone')),
+        ] else
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: widget.agency.collection('stkRequests').doc(_requestId).snapshots(),
+            builder: (context, s) {
+              final d = s.data?.data();
+              final status = d?['status'] ?? 'pending';
+              final (IconData icon, Color color, String text) = switch (status) {
+                'paid' => (Icons.check_circle, const Color(0xFF2F855A), 'Paid ${kes((d!['paidCents'] as num).toInt())}. Receipt ${d['receipt']}. Your balance is updated.'),
+                'pending' => (Icons.phone_android, const Color(0xFF2B6CB0), 'Check your phone ($_sentTo) and enter your M-Pesa PIN.'),
+                _ => (Icons.error_outline, const Color(0xFFC05621), '${d?['resultText'] ?? 'Not paid'}. Nothing was taken from your M-Pesa.'),
+              };
+              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Icon(icon, color: color, size: 32),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(text, style: t.bodyLarge)),
+                ]),
+                if (status == 'pending') const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+                const SizedBox(height: 16),
+                if (status != 'pending' && status != 'paid')
+                  OutlinedButton(onPressed: () => setState(() => _requestId = null), child: const Text('Try again')),
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+              ]);
+            },
+          ),
+      ]),
     );
   }
 }

@@ -411,3 +411,48 @@ test("a repair cost is deducted on the landlord's statement for its month, with 
   assert.deepEqual(st.expenseItems.map((e: { amountCents: number }) => e.amountCents).sort(), [120_000, 80_000].sort());
   assert.match(st.expenseItems[0].description, /^Repair: Leaking kitchen tap/);
 });
+
+test("tenant pays with an M-Pesa prompt: posted once by receipt, even if the paybill also reports it", async () => {
+  const T = "tenant@demo.test";
+  const unitId = (await getAuthUser(T)).customClaims!.unitId as string;
+  const info = await callAs(T, "tenantPaymentInfo", {});
+  assert.equal(info.payInApp, true);
+  await assert.rejects(callAs(T, "payWithMpesa", { amountKes: 0 }), /at least KES 1/);
+  await assert.rejects(callAs(T, "payWithMpesa", { amountKes: 100, phone: "0201234567" }), /Safaricom number/);
+
+  const before = (await unit(unitId)).balance.totalCents;
+  const r = await callAs(T, "payWithMpesa", { amountKes: 1500, phone: "0712345678", demoOutcome: "none" });
+  assert.match(r.phone, /^254712\*\*\*678$/);
+  await assert.rejects(callAs(T, "payWithMpesa", { amountKes: 1500, demoOutcome: "none" }), /just sent/);
+  const req = A.collection("stkRequests").doc(r.checkoutRequestId);
+  assert.equal((await req.get()).get("status"), "pending");
+
+  const result = (outcome: string, receipt: string) => fetch(`${FN}/darajaStkResult?token=local-dev-token`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ Body: { stkCallback: { CheckoutRequestID: r.checkoutRequestId, ResultCode: outcome === "paid" ? 0 : 1032, ResultDesc: "x",
+      ...(outcome === "paid" ? { CallbackMetadata: { Item: [{ Name: "Amount", Value: 1500 }, { Name: "MpesaReceiptNumber", Value: receipt },
+        { Name: "TransactionDate", Value: 20261208120000 }, { Name: "PhoneNumber", Value: 254712345678 }] } } : {}) } } }),
+  });
+  assert.equal((await result("paid", "STKDEMO001")).status, 200);
+  assert.equal((await result("paid", "STKDEMO001")).status, 200); // Daraja repeats
+  const done = (await req.get()).data()!;
+  assert.equal(done.status, "paid");
+  assert.equal((await A.collection("payments").doc("STKDEMO001").get()).get("source"), "stk");
+  assert.equal((await unit(unitId)).balance.totalCents, before - 150_000);
+
+  // The same receipt reported by the paybill's C2B confirmation is not counted again.
+  await call("demoSimulateMpesa", { landlordId: LANDLORD, accountTyped: unitId, amountKes: 1500, transId: "STKDEMO001" });
+  assert.equal((await unit(unitId)).balance.totalCents, before - 150_000);
+
+  // A cancelled prompt posts nothing and says why.
+  const c = await callAs(T, "payWithMpesa", { amountKes: 700, demoOutcome: "none" });
+  await fetch(`${FN}/darajaStkResult?token=local-dev-token`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ Body: { stkCallback: { CheckoutRequestID: c.checkoutRequestId, ResultCode: 1032, ResultDesc: "Request cancelled by user" } } }),
+  });
+  const cancelled = (await A.collection("stkRequests").doc(c.checkoutRequestId).get()).data()!;
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.resultText, "Cancelled on the phone");
+  assert.equal((await unit(unitId)).balance.totalCents, before - 150_000);
+  assert.equal((await fetch(`${FN}/darajaStkResult?token=wrong`, { method: "POST" })).status, 403);
+});

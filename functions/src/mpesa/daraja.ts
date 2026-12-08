@@ -12,6 +12,7 @@ export const DARAJA_HOST: Record<DarajaEnv, string> = {
 
 export interface DarajaKeys { consumerKey: string; consumerSecret: string }
 type Fetch = typeof fetch;
+import { StkInput, stkRequestBody } from "../domain/stk";
 
 /**
  * Daraja refuses callback URLs containing these words (in any case), so check
@@ -79,6 +80,12 @@ export function darajaClient(keys: DarajaKeys, env: DarajaEnv = "sandbox", f: Fe
         ShortCode: o.shortcode, ResponseType: o.responseType,
         ConfirmationURL: o.confirmationUrl, ValidationURL: o.validationUrl,
       });
+    },
+    /** M-Pesa Express: PIN prompt on the payer's phone. Needs the paybill's passkey (from Safaricom, kept in Secret Manager). */
+    async stkPush(i: StkInput): Promise<{ MerchantRequestID: string; CheckoutRequestID: string; ResponseCode: string; CustomerMessage?: string }> {
+      const problems = checkCallbackUrl(i.callbackUrl, env);
+      if (problems.length) throw new DarajaError(problems.join("; "), 0, null);
+      return post("/mpesa/stkpush/v1/processrequest", stkRequestBody(i));
     },
     /** Sandbox only: make Daraja send a test paybill payment to the registered URLs. */
     simulate(o: { shortcode: string; amountKes: number; account: string; msisdn?: string }) {

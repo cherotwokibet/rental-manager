@@ -42,6 +42,7 @@ service cloud.firestore {
       // Ledger: read-only to staff, never writable by clients.
       match /invoices/{id}         { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /payments/{id}         { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
+      match /stkRequests/{id}      { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /openingBalances/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /reversals/{id}        { allow read: if staffOf(agencyId); allow write: if false; }
       match /importBatches/{id}    { allow read: if staffOf(agencyId); allow write: if false; }

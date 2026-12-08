@@ -9,6 +9,7 @@ import { AlreadyPosted, postPayment, reverseEntry } from "./ledger/post";
 import { MPESA_RECEIPT, toCents } from "./domain/ledger";
 import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
+import { handleStkCallback, mockStk, mockStkCallback, NO_STK, requestStk, StkError } from "./mpesa/stk";
 import { generateStatement } from "./statements";
 import { InvalidTerms, setCommission } from "./commission";
 import { changeUnitStatus, publishVacancy, StatusError, withdrawVacancy } from "./vacancy";
@@ -122,6 +123,39 @@ export const darajaConfirmation = onRequest({ region: REGION, secrets: [darajaTo
   if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
   await confirmC2B(db, req.body as C2BCallback);
   res.json(ACCEPT); // always acknowledge, or Daraja retries
+});
+
+/** M-Pesa Express result. Always acknowledged, or Daraja retries. */
+export const darajaStkResult = onRequest({ region: REGION, secrets: [darajaToken] }, async (req, res) => {
+  if (req.query.token !== darajaToken.value()) { res.status(403).end(); return; }
+  const r = await handleStkCallback(db, req.body);
+  logger.info("stk result", r);
+  res.json(ACCEPT);
+});
+
+// Paying from the tenant app. Only the mock exists until each landlord's paybill
+// has M-Pesa Express keys (STK_ENV=mock); otherwise tenants see the paybill instructions.
+const stkEnv = defineString("STK_ENV", { default: "none" });
+const stkProvider = () => (stkEnv.value() === "mock" ? mockStk : NO_STK);
+
+/** A tenant asks for an M-Pesa PIN prompt for their own unit. */
+export const payWithMpesa = onCall({ region: REGION }, async (req) => {
+  const { agencyId, amountKes, phone, demoOutcome } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const t = claims(req);
+  const r = await requestStk(db, stkProvider(), agencyId, { uid: req.auth!.uid, leaseId: t.leaseId, unitId: t.unitId }, { amountKes, phone })
+    .catch((e) => { if (e instanceof StkError) throw new HttpsError("failed-precondition", e.message); throw e; });
+  // Demo: play the tenant entering their PIN a moment later, through the real callback handler.
+  if (stkEnv.value() === "mock" && demoMode.value() === "true" && demoOutcome !== "none") {
+    // Emulator/demo only: a timer after the response is fine there, not in production.
+    const outcome = demoOutcome === "cancelled" || demoOutcome === "wrong_pin" ? demoOutcome : "paid";
+    const req2 = await db.doc(`agencies/${agencyId}/stkRequests/${r.checkoutRequestId}`).get();
+    setTimeout(() => {
+      handleStkCallback(db, mockStkCallback(r.checkoutRequestId, outcome, Number(amountKes), req2.get("phone"),
+        `SIM${Date.now().toString(36).toUpperCase()}`.slice(0, 10))).catch((e) => logger.error("mock stk", e));
+    }, 4000);
+  }
+  return r;
 });
 
 /** Match an inbox payment to a unit: posts the payment and closes the inbox item. */
@@ -318,6 +352,7 @@ export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
   return {
     paybill: landlord.get("paybill.shortcode") ?? null, account: unit.id,
     dueDay: agency.get("settings.dueDay") ?? 5, agencyName: agency.get("name") ?? null,
+    payInApp: stkEnv.value() !== "none", balanceCents: unit.get("balance.totalCents") ?? 0,
   };
 });
 
