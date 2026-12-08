@@ -40,6 +40,30 @@ export function paymentEntry(p: Payment): Omit<LedgerEntry, "id"> {
   };
 }
 
+/**
+ * Splits an incoming payment across what the tenant owes: any unpaid deposit
+ * first, then the oldest unpaid bills (rent, water, ...) in date order, and
+ * anything left over as rent paid in advance. Keeps deposits out of "rent
+ * collected" on landlord statements, and pays water bills when they are oldest.
+ */
+export function splitPayment(existing: LedgerEntry[], amountCents: Cents): { account: Account; amountCents: Cents }[] {
+  const unpaid = allocate(existing);
+  const owed: { account: Account; period: string; cents: Cents }[] = [];
+  for (const [account, list] of unpaid) for (const u of list) owed.push({ account, period: u.period, cents: u.unpaidCents });
+  const rank = (o: { account: Account }) => (o.account === "deposit" ? 0 : 1);
+  owed.sort((a, b) => rank(a) - rank(b) || a.period.localeCompare(b.period));
+  const out = new Map<Account, Cents>();
+  let left = amountCents;
+  for (const o of owed) {
+    if (left <= 0) break;
+    const take = Math.min(left, o.cents);
+    out.set(o.account, (out.get(o.account) ?? 0) + take);
+    left -= take;
+  }
+  if (left > 0) out.set("rent", (out.get("rent") ?? 0) + left);
+  return [...out].map(([account, cents]) => ({ account, amountCents: cents }));
+}
+
 /** A reversal cancels an entry exactly; the original is never edited. */
 export function reversalOf(e: LedgerEntry, reason: string, at: string): Omit<LedgerEntry, "id"> {
   if (e.type === "reversal") throw new Error("cannot reverse a reversal; post a new entry instead");

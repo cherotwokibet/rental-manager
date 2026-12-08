@@ -141,6 +141,7 @@ class _StatementCard extends StatelessWidget {
             kv('Rent billed', kes(c('rentBilledCents'))),
             kv('Rent collected', kes(c('rentCollectedCents'))),
             kv('Water collected', kes(c('waterCollectedCents'))),
+            if ((tot['depositsReceivedCents'] ?? 0) != 0) kv('Deposits received (held)', kes(c('depositsReceivedCents'))),
             kv('Commission', kes(c('commissionCents'))),
             if ((tot['commissionVatCents'] ?? 0) != 0) kv('VAT on commission', kes(c('commissionVatCents'))),
             kv('Tax withheld', kes(c('taxWithheldCents'))),

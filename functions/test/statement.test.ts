@@ -103,3 +103,12 @@ test("M-Pesa helpers", () => {
   assert.equal(amountCents("5500.00"), 550_000);
   assert.throws(() => amountCents("0"));
 });
+
+test("deposits received are shown but are not rent or payout", () => {
+  const i = base();
+  i.collected.push({ unitId: "KP-10", account: "deposit", amountCents: 1_000_000 });
+  const s = buildStatement(i);
+  assert.equal(s.totals.depositsReceivedCents, 1_000_000);
+  assert.equal(s.totals.rentCollectedCents, 11_000_000);
+  assert.equal(s.totals.netPayoutCents, buildStatement(base()).totals.netPayoutCents);
+});

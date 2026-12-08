@@ -296,3 +296,20 @@ test("let a vacant unit: lease, move-in bill, listing down, no double rent", asy
   await call("demoRunInvoicing", { period: "2027-01" });
   assert.equal((await A.collection("invoices").doc(`${r.leaseId}-2027-01`).get()).get("totalCents"), 700_000);
 });
+
+test("a move-in payment pays the deposit first; statement keeps it out of rent", async () => {
+  const lease = (await A.collection("leases").where("billFrom", "==", "2027-01").limit(1).get()).docs[0];
+  const u = await unit(lease.get("unitId"));
+  const r = await call("demoSimulateMpesa", {
+    landlordId: u.landlordId, accountTyped: lease.get("unitId").toLowerCase(), amountKes: 9000, transId: "SIMMOVEIN1",
+  });
+  assert.equal(r.outcome.kind, "posted");
+  const pay = (await A.collection("payments").doc("SIMMOVEIN1").get()).data()!;
+  assert.deepEqual(pay.allocation, [{ account: "deposit", amountCents: 700_000 }, { account: "rent", amountCents: 200_000 }]);
+  const period = pay.period;
+  const s = await call("generateLandlordStatement", { landlordId: u.landlordId, period });
+  const doc = (await A.collection("landlordStatements").doc(s.id).get()).data()!;
+  assert.ok(doc.totals.depositsReceivedCents >= 700_000);
+  const line = doc.lines.find((l: { unitId: string }) => l.unitId === lease.get("unitId"));
+  assert.equal(line.rentCollectedCents, 200_000);
+});
