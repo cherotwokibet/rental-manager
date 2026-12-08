@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildStatement, mriScope, StatementInputs } from "../src/domain/statement";
+import { CommissionTerms, computeCommission, describeTerms, termsForPeriod, validateTerms } from "../src/domain/commission";
 import { accountKey, amountCents, nairobiPeriod, parseTransTime } from "../src/domain/mpesa";
 
+const TEN: CommissionTerms = { rateBps: 1000, basis: "rent_collected", flatMonthlyCents: 0, vatBps: 0, effectiveFrom: "2026-01", placeholder: false };
 const base = (over: Partial<StatementInputs["landlord"]> = {}): StatementInputs => ({
-  landlord: { id: "kcb-group", name: "KCB Group", commissionBps: 1000, residency: "resident", mriWithholding: false, ...over },
+  landlord: { id: "kcb-group", name: "KCB Group", commission: TEN, residency: "resident", mriWithholding: false, ...over },
   period: "2026-11",
   units: [
     { code: "KP-7", use: "residential", tenantName: "A", balanceCents: 1_000_000 },
@@ -48,15 +50,43 @@ test("non-resident: 30% of all rent", () => {
 });
 
 test("missing commission rate is a warning, not a guess", () => {
-  const s = buildStatement(base({ commissionBps: null }));
+  const s = buildStatement(base({ commission: null }));
   assert.equal(s.totals.commissionCents, 0);
   assert.match(s.warnings[0], /Commission rate not set/);
 });
 
 test("placeholder commission is charged but flagged", () => {
-  const s = buildStatement(base({ commissionPlaceholder: true }));
+  const s = buildStatement(base({ commission: { ...TEN, placeholder: true } }));
   assert.equal(s.totals.commissionCents, 1_100_000);
   assert.match(s.warnings[0], /placeholder rate of 10%/);
+});
+
+test("commission on rent billed, with a flat fee and VAT", () => {
+  const s = buildStatement(base({ commission: { ...TEN, basis: "rent_billed", flatMonthlyCents: 200_000, vatBps: 1600 } }));
+  // 10% of 105,000 billed + 2,000 flat = 12,500; VAT 16% = 2,000
+  assert.equal(s.totals.commissionCents, 1_250_000);
+  assert.equal(s.totals.commissionVatCents, 200_000);
+  assert.equal(s.totals.netPayoutCents, 11_000_000 + 35_000 - 1_250_000 - 200_000 - 150_000);
+  assert.equal(s.commission?.label, "10% of rent billed + KES 2,000 a month");
+});
+
+test("terms for a month: latest that started on or before it", () => {
+  const h = [{ ...TEN, effectiveFrom: "2026-01" }, { ...TEN, rateBps: 800, effectiveFrom: "2026-11" }];
+  assert.equal(termsForPeriod(h, "2025-12"), null);
+  assert.equal(termsForPeriod(h, "2026-10")?.rateBps, 1000);
+  assert.equal(termsForPeriod(h, "2026-11")?.rateBps, 800);
+  assert.equal(termsForPeriod(h, "2027-03")?.rateBps, 800);
+});
+
+test("commission terms are checked", () => {
+  assert.deepEqual(validateTerms(TEN), []);
+  assert.equal(validateTerms({ ...TEN, rateBps: 3500 }).length, 1);
+  assert.equal(validateTerms({ ...TEN, rateBps: 7.5 }).length, 1);
+  assert.equal(validateTerms({ ...TEN, vatBps: 1400 }).length, 1);
+  assert.equal(validateTerms({ ...TEN, effectiveFrom: "2026-13" }).length, 1);
+  assert.equal(validateTerms({ ...TEN, basis: "water" as never }).length, 1);
+  assert.equal(computeCommission({ ...TEN, rateBps: 750 }, 3_333_333, 0).commissionCents, 250_000);
+  assert.equal(describeTerms({ ...TEN, rateBps: 850 }), "8.5% of rent collected");
 });
 
 test("MRI scope thresholds", () => {

@@ -7,6 +7,7 @@ import PDFDocument from "pdfkit";
 import { buildStatement, Statement, StatementInputs } from "./domain/statement";
 import { formatKes } from "./domain/ledger";
 import type { Account, UnitUse } from "./domain/types";
+import { commissionFor } from "./commission";
 
 export async function gatherInputs(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<StatementInputs> {
   const a = db.collection("agencies").doc(agencyId);
@@ -21,8 +22,7 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
   // Reversed payments are excluded: a reversal marker exists for their ledger entry.
   return {
     landlord: {
-      id: landlord.id, name: landlord.get("name"), commissionBps: landlord.get("commissionBps") ?? null,
-      commissionPlaceholder: landlord.get("commissionPlaceholder") === true,
+      id: landlord.id, name: landlord.get("name"), commission: await commissionFor(landlord, period),
       residency: landlord.get("residency") ?? "resident", mriWithholding: landlord.get("mriWithholding") === true,
     },
     period,
@@ -73,7 +73,8 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       ["Rent billed", k(s.totals.rentBilledCents)],
       ["Rent collected", k(s.totals.rentCollectedCents)],
       ["Water collected", k(s.totals.waterCollectedCents)],
-      [`Management commission${s.commissionBps != null ? ` (${s.commissionBps / 100}%)` : ""}`, less(s.totals.commissionCents)],
+      [`Management commission${s.commission ? ` (${s.commission.label})` : ""}`, less(s.totals.commissionCents)],
+      ...(s.totals.commissionVatCents ? [[`VAT on commission (${s.commission!.vatBps / 100}%)`, less(s.totals.commissionVatCents)] as [string, string]] : []),
       [`Tax withheld${s.tax.rateBps ? ` (${s.tax.rateBps / 100}%)` : ""}`, less(s.totals.taxWithheldCents)],
       ["Expenses", less(s.totals.expensesCents)],
     ];

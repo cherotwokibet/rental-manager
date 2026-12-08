@@ -78,3 +78,38 @@ test("statement uses the placeholder commission and says so", async () => {
   const r = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-12" });
   assert.match(r.warnings.join(" "), /placeholder rate of 10%/);
 });
+
+test("admin sets agreed commission from a month; earlier months keep the placeholder", async () => {
+  const before = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-11" });
+  await assert.rejects(call("setLandlordCommission", { landlordId: LANDLORD, rateBps: 4000, basis: "rent_collected", effectiveFrom: "2026-12" }), /30%/);
+  const r = await call("setLandlordCommission", {
+    landlordId: LANDLORD, rateBps: 850, basis: "rent_collected", flatMonthlyCents: 0, vatBps: 1600, effectiveFrom: "2026-12",
+  });
+  assert.equal(r.terms.rateBps, 850);
+  const l = (await A.collection("landlords").doc(LANDLORD).get()).data()!;
+  assert.equal(l.commissionPlaceholder, false);
+  assert.equal(l.commission.rateBps, 850);
+  const terms = await A.collection("landlords").doc(LANDLORD).collection("commissionTerms").doc("2026-12").get();
+  assert.ok(terms.get("setBy"), "who set it is recorded");
+
+  const dec = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-12" });
+  assert.doesNotMatch(dec.warnings.join(" "), /placeholder/);
+  const s = (await A.collection("landlordStatements").doc(dec.id).get()).data()!;
+  assert.equal(s.commission.rateBps, 850);
+  assert.equal(s.totals.commissionCents, Math.round(s.totals.rentCollectedCents * 0.085));
+  assert.equal(s.totals.commissionVatCents, Math.round(s.totals.commissionCents * 0.16));
+
+  const nov = await call("generateLandlordStatement", { landlordId: LANDLORD, period: "2026-11" });
+  assert.match(nov.warnings.join(" "), /placeholder rate of 10%/);
+  assert.equal(nov.netPayoutCents, before.netPayoutCents);
+});
+
+test("the app cannot change commission directly", async () => {
+  const url = "http://127.0.0.1:8080/v1/projects/demo-rental-manager/databases/(default)/documents/agencies/demo/landlords/"
+    + `${LANDLORD}?updateMask.fieldPaths=commissionBps`;
+  const r = await fetch(url, {
+    method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${await idToken()}` },
+    body: JSON.stringify({ fields: { commissionBps: { integerValue: "1" } } }),
+  });
+  assert.equal(r.status, 403);
+});

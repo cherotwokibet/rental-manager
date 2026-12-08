@@ -1,14 +1,13 @@
 // Monthly landlord statement: pure calculation, no Firestore.
 import type { Account, Cents, UnitUse } from "./types";
+import { CommissionTerms, computeCommission, describeTerms } from "./commission";
 
 export interface StatementInputs {
   landlord: {
     id: string;
     name: string;
-    /** Management commission in basis points of rent collected (1000 = 10%). null = not agreed yet. */
-    commissionBps: number | null;
-    /** True while the rate is a placeholder, not one agreed with the landlord. */
-    commissionPlaceholder?: boolean;
+    /** Commission terms in force for the statement month. null = none recorded yet. */
+    commission: CommissionTerms | null;
     residency: "resident" | "non_resident";
     /** Agency appointed as rental income tax agent for this landlord. Off for the pilot. */
     mriWithholding: boolean;
@@ -44,6 +43,8 @@ export interface Statement {
     commercialRentCollectedCents: Cents;
     waterCollectedCents: Cents;
     commissionCents: Cents;
+    /** VAT on the commission (only when the agency charges VAT). */
+    commissionVatCents: Cents;
     taxWithheldCents: Cents;
     expensesCents: Cents;
     netPayoutCents: Cents;
@@ -52,6 +53,8 @@ export interface Statement {
   };
   tax: { rule: "none" | "mri_7_5" | "non_resident_30"; rateBps: number; baseCents: Cents; note: string };
   commissionBps: number | null;
+  /** The terms used, and a one-line description for the statement. */
+  commission: (CommissionTerms & { label: string }) | null;
   warnings: string[];
 }
 
@@ -95,11 +98,15 @@ export function buildStatement(i: StatementInputs): Statement {
   if (unknownUse) warnings.push(`${unknownUse} units with rent collected have no use (residential/commercial) recorded`);
 
   let commission = 0;
-  if (i.landlord.commissionBps == null) warnings.push("Commission rate not set for this landlord: commission shown as 0");
+  let commissionVat = 0;
+  const terms = i.landlord.commission;
+  if (!terms) warnings.push("Commission rate not set for this landlord: commission shown as 0");
   else {
-    commission = pct(rentCollected, i.landlord.commissionBps);
-    if (i.landlord.commissionPlaceholder) {
-      warnings.push(`Commission uses a placeholder rate of ${i.landlord.commissionBps / 100}%, not yet agreed with the landlord`);
+    const c = computeCommission(terms, rentCollected, sum((l) => l.rentBilledCents));
+    commission = c.commissionCents;
+    commissionVat = c.vatCents;
+    if (terms.placeholder) {
+      warnings.push(`Commission uses a placeholder rate of ${terms.rateBps / 100}%, not yet agreed with the landlord`);
     }
   }
 
@@ -117,7 +124,7 @@ export function buildStatement(i: StatementInputs): Statement {
   const expenses = i.expenses.reduce((s, e) => s + e.amountCents, 0);
   const water = sum((l) => l.waterCollectedCents);
   // GUESS: water collected passes to the landlord (who pays the water bill); commission is on rent only.
-  const net = rentCollected + water - commission - taxWithheld - expenses;
+  const net = rentCollected + water - commission - commissionVat - taxWithheld - expenses;
   if (net < 0) warnings.push("Net payout is negative: deductions exceed collections");
 
   return {
@@ -125,11 +132,12 @@ export function buildStatement(i: StatementInputs): Statement {
     totals: {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
-      waterCollectedCents: water, commissionCents: commission, taxWithheldCents: taxWithheld,
+      waterCollectedCents: water, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, netPayoutCents: net,
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },
-    tax, commissionBps: i.landlord.commissionBps, warnings,
+    tax, commissionBps: terms?.rateBps ?? null,
+    commission: terms ? { ...terms, label: describeTerms(terms) } : null, warnings,
   };
 }
 

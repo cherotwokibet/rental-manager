@@ -33,7 +33,8 @@ no SMS. The **Demo** screen in the app lets a presenter:
    confirmation code: loose typing is matched, wrong units are refused,
    repeated receipts are not double counted, unknown accounts go to the inbox),
 3. run the reminder job for any date (sent through a mock SMS sender),
-4. generate landlord statements (placeholder 10% commission, flagged on the statement).
+4. generate landlord statements (placeholder 10% commission, flagged on the statement),
+5. set each landlord's agreed commission on the Landlords screen.
 
 `cd functions && npm run e2e:demo` checks this whole flow.
 
@@ -158,6 +159,17 @@ than 2 days is marked expired instead of being sent late.
 4. For live: create a live app, top up, apply for an alphanumeric sender ID,
    then set `AT_ENV=live`, `AT_USERNAME=<app username>`, `AT_SENDER_ID=<id>`.
 
+## Commission per landlord
+
+Admins set each landlord's terms on the **Landlords** screen (callable
+`setLandlordCommission`): a rate, charged on rent collected or rent billed, an
+optional flat monthly fee, and 16% VAT on commission for VAT-registered
+agencies. Terms apply from a chosen month and are kept as a history in
+`landlords/{id}/commissionTerms/{YYYY-MM}`, so regenerating an older statement
+uses the rate that applied then. The importer's placeholder rate stays in the
+history as "From import" and is flagged on statements until real terms are set.
+Clients cannot write commission fields directly (see `firestore.rules`).
+
 ## Decided (8 Dec 2026)
 
 One landlord per workbook; balance b/f dated October; November payments dated
@@ -166,7 +178,7 @@ One landlord per workbook; balance b/f dated October; November payments dated
 ## First-version guesses (to confirm)
 
 * Jan–Oct payments are kept as reference history only, since November's balance b/f already includes them.
-* Commission is charged on rent collected (not billed), and not on water. Water collected passes to the landlord.
+* Commission defaults to rent collected (rent billed is an option per landlord), never on water. Water collected passes to the landlord.
 * Units with unknown use are taxed as residential when MRI withholding is on, so tax is never under-withheld.
 * Landlord statement PDFs list units and amounts but not tenant names.
 * Reminder wording is a first draft; an advocate should approve it before wider rollout.
