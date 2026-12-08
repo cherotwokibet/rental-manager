@@ -41,3 +41,4 @@ export const amountCents = (v: string | number): number => {
 
 export const ACCEPT = { ResultCode: "0", ResultDesc: "Accepted" } as const;
 export const REJECT_ACCOUNT = { ResultCode: "C2B00012", ResultDesc: "Rejected" } as const;
+export const REJECT_AMOUNT = { ResultCode: "C2B00013", ResultDesc: "Rejected" } as const;

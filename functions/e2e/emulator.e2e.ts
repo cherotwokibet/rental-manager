@@ -79,6 +79,24 @@ test("unknown account lands in the reconciliation inbox, and matching it posts t
   assert.equal((await item.ref.get()).get("status"), "matched");
 });
 
+test("a repeated callback does not reopen an inbox item staff already matched", async () => {
+  await post("darajaConfirmation", c2b({ TransID: "TLA0000002", BillRefNumber: "room 7", TransAmount: "3000" }));
+  assert.equal((await A.collection("reconciliationInbox").doc("TLA0000002").get()).get("status"), "matched");
+});
+
+test("validation refuses a zero amount", async () => {
+  assert.equal((await (await post("darajaValidation", c2b({ TransAmount: "0" }))).json()).ResultCode, "C2B00013");
+});
+
+test("a payment to a paybill no landlord has is kept, once, not dropped", async () => {
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await post("darajaConfirmation", c2b({ TransID: "TLA0000003", BusinessShortCode: "999999" }))).status, 200);
+  }
+  const u = await db.collection("unroutedPayments").doc("TLA0000003").get();
+  assert.equal(u.get("shortcode"), "999999");
+  assert.equal(u.get("amountCents"), 550_000);
+});
+
 test("landlord statement for November is generated with a PDF", async () => {
   await A.collection("landlords").doc("graneko").set({ commissionBps: 1000 }, { merge: true }); // test value
   const r = await call("generateLandlordStatement", { agencyId: "pilot", landlordId: "graneko", period: "2026-11" });
