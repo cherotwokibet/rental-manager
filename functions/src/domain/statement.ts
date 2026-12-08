@@ -44,6 +44,10 @@ export interface Statement {
     waterCollectedCents: Cents;
     /** Deposits paid this month: held for the tenant, not landlord income, not in the payout. */
     depositsReceivedCents: Cents;
+    /** Service charge and garbage collected: passed to the landlord, no commission (GUESS). */
+    serviceCollectedCents: Cents;
+    /** Late penalties collected: landlord income, no commission (GUESS). */
+    penaltiesCollectedCents: Cents;
     commissionCents: Cents;
     /** VAT on the commission (only when the agency charges VAT). */
     commissionVatCents: Cents;
@@ -86,9 +90,11 @@ export function buildStatement(i: StatementInputs): Statement {
   };
   for (const u of i.units) line(u.code);
   for (const b of i.billed) if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
-  let deposits = 0;
+  let deposits = 0, service = 0, penalties = 0;
   for (const c of i.collected) {
     if (c.account === "deposit") deposits += c.amountCents;
+    if (c.account === "service") service += c.amountCents;
+    if (c.account === "penalty") penalties += c.amountCents;
     if (c.account === "rent") line(c.unitId).rentCollectedCents += c.amountCents;
     else if (c.account === "water") line(c.unitId).waterCollectedCents += c.amountCents;
   }
@@ -128,7 +134,7 @@ export function buildStatement(i: StatementInputs): Statement {
   const expenses = i.expenses.reduce((s, e) => s + e.amountCents, 0);
   const water = sum((l) => l.waterCollectedCents);
   // GUESS: water collected passes to the landlord (who pays the water bill); commission is on rent only.
-  const net = rentCollected + water - commission - commissionVat - taxWithheld - expenses;
+  const net = rentCollected + water + service + penalties - commission - commissionVat - taxWithheld - expenses;
   if (net < 0) warnings.push("Net payout is negative: deductions exceed collections");
 
   return {
@@ -136,7 +142,7 @@ export function buildStatement(i: StatementInputs): Statement {
     totals: {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
-      waterCollectedCents: water, depositsReceivedCents: deposits, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
+      waterCollectedCents: water, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, netPayoutCents: net,
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },

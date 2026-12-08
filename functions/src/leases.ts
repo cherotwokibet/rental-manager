@@ -6,11 +6,31 @@ import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease }
 import { postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
 import type { ListingSink } from "./listings";
+import { LeaseCharge } from "./domain/charges";
+
+/** Service charge and garbage, from KES amounts typed by staff. */
+export function chargesFrom(serviceKes: unknown, garbageKes: unknown): LeaseCharge[] {
+  const out: LeaseCharge[] = [];
+  for (const [kind, v] of [["service", serviceKes], ["garbage", garbageKes]] as const) {
+    const n = Number(v ?? 0);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw new LeaseError(`${kind} charge must be zero or more`);
+    if (n > 0) out.push({ kind, amountCents: Math.round(n * 100) });
+  }
+  return out;
+}
+
+export async function setLeaseCharges(db: Firestore, agencyId: string, leaseId: string, charges: LeaseCharge[], by: string) {
+  const ref = db.collection("agencies").doc(agencyId).collection("leases").doc(leaseId);
+  const l = await ref.get();
+  if (!l.exists || l.get("status") !== "active") throw new LeaseError("No active lease");
+  await ref.update({ charges, chargesSetBy: by, chargesSetAt: new Date().toISOString() });
+  return { charges };
+}
 
 export class LeaseError extends Error {}
 
 export async function startLease(
-  db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput, by: string, now = new Date(),
+  db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput & { charges?: LeaseCharge[] }, by: string, now = new Date(),
 ): Promise<{ leaseId: string; tenantId: string; moveInInvoiceId: string; moveInCents: number }> {
   const errs = validateLease(input);
   if (errs.length) throw new LeaseError(errs.join("; "));
@@ -31,7 +51,7 @@ export async function startLease(
     });
     tx.create(a.collection("leases").doc(leaseId), {
       unitId, tenantId: tenantRef.id, landlordId: u.get("landlordId"), status: "active",
-      rentCents: input.rentCents, depositHeldCents: input.depositCents,
+      rentCents: input.rentCents, depositHeldCents: input.depositCents, charges: input.charges ?? [],
       startDate: input.startDate, endDate: input.endDate || null,
       // The move-in bill covers the start month; monthly invoices begin the month after.
       billFrom: nextPeriod(input.startDate),

@@ -348,6 +348,12 @@ class UnitDetail extends StatelessWidget {
                         builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents));
                   },
                 ),
+              if (unit.leaseId != null)
+                OutlinedButton(
+                  onPressed: () => showDialog(
+                      context: context, builder: (_) => ChargesDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
+                  child: const Text('Monthly charges'),
+                ),
               StatusActions(agency: agency, unitId: unit.code, status: unit.status),
             ]),
             const SizedBox(height: 12),

@@ -21,7 +21,10 @@ import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { RepairError, reportRepair, updateRepair } from "./repairs";
-import { LeaseError, startLease } from "./leases";
+import { chargesFrom, LeaseError, setLeaseCharges, startLease } from "./leases";
+import { applyPenalties } from "./penalties";
+import { PENALTY_OFF, validatePenalty } from "./domain/charges";
+import { nairobiDate } from "./domain/reminders";
 import { agencyDashboard } from "./dashboard";
 import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
@@ -190,9 +193,13 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, rentKes, depositKes, startDate, endDate } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, rentKes, depositKes, startDate, endDate, serviceKes, garbageKes } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
+  let charges;
+  try { charges = chargesFrom(serviceKes, garbageKes); } catch (e) { leaseErr(e); }
   return startLease(db, listingSink(), agencyId, String(unitId), {
+    charges,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined,
     rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
     startDate: String(startDate ?? ""), endDate: endDate ? String(endDate) : null,
@@ -200,6 +207,29 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
     if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
     throw e;
   });
+});
+
+/** Monthly service charge and garbage for a lease, from the next invoice. */
+export const updateLeaseCharges = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, serviceKes, garbageKes } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  try {
+    return await setLeaseCharges(db, agencyId, String(leaseId), chargesFrom(serviceKes, garbageKes), uid);
+  } catch (e) {
+    if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
+    throw e;
+  }
+});
+
+/** Late penalty rule for the agency (off until set; must match the tenancy agreements). */
+export const setPenaltyRule = onCall({ region: REGION }, async (req) => {
+  const { agencyId, enabled, type, value, graceDays } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  const rule = { ...PENALTY_OFF, enabled: enabled === true, type, value: Number(value), graceDays: Number(graceDays) };
+  const errs = validatePenalty(rule);
+  if (errs.length) throw new HttpsError("invalid-argument", errs.join("; "));
+  await db.doc(`agencies/${agencyId}`).update({ "settings.penalty": { ...rule, setBy: uid, setAt: new Date().toISOString() } });
+  return { rule };
 });
 
 export const publishUnitListing = onCall({ region: REGION }, async (req) => {
@@ -325,9 +355,10 @@ export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async 
 export const dailyReminders = onSchedule(
   { region: REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
   async () => {
+    const penalties = await applyPenalties(db, nairobiDate(new Date()));
     const queued = await queueReminders(db);
     const sent = await sendQueued(db, smsProvider());
-    logger.info("reminders", { queued, sent });
+    logger.info("reminders", { penalties, queued, sent });
   },
 );
 
@@ -362,6 +393,14 @@ export const demoRunInvoicing = onCall({ region: REGION }, async (req) => {
   requireDemo(req, agencyId);
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
   return generateInvoices(db, p, { agencyId });
+});
+
+/** Runs the late-penalty check as if it were the given day. */
+export const demoRunPenalties = onCall({ region: REGION }, async (req) => {
+  const { agencyId, date } = req.data ?? {};
+  requireDemo(req, agencyId);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new HttpsError("invalid-argument", "date must be YYYY-MM-DD");
+  return applyPenalties(db, String(date), agencyId);
 });
 
 /** Bills water for a month's checked meter readings (normally done on the 1st). */
