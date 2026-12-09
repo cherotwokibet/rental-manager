@@ -137,7 +137,7 @@ export async function openPass(db: Firestore, auth: TokenAuth, input: { code?: u
   });
   const s = pass.sandbox;
   if (s.deletedAt) throw new PassError("permission-denied", "This demo has ended.");
-  const base = { agencyId: s.agencyId, demoUntil: pass.until.getTime(), demoPass: input.code, demoName: pass.name };
+  const base = { agencyId: s.agencyId, demoUntil: pass.until.getTime(), demoPass: input.code, demoName: pass.name, demoDevice: input.device };
   const claims =
     view === "tenant" && s.tenantLeaseId ? { ...base, role: "tenant", leaseId: s.tenantLeaseId, unitId: s.tenantUnitId }
     : view === "caretaker" && s.caretakerPropertyIds.length ? { ...base, role: "caretaker", propertyIds: s.caretakerPropertyIds }

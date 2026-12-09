@@ -95,6 +95,12 @@ if [ "$TEMPLATE" = no ]; then
   AGENCY_NAME="Sample agency" node tools/import-pilot/lib/tools/import-pilot/src/import.js "$MOCK" template
   rm -f "$MOCK"
 fi
+# This month's rent on the sample data (the 1st-of-month job keeps it current after that), so a new pass opens on a live month.
+(cd functions && node -e '
+  const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");
+  initializeApp({projectId:process.env.GCLOUD_PROJECT});
+  const p=new Date(Date.now()+3*3600e3).toISOString().slice(0,7);
+  require("./lib/src/invoicing").generateInvoices(getFirestore(),p,{agencyId:"template"}).then(r=>console.log("  template invoices",p,r));')
 # Demo passes sign in with custom tokens: the functions' service account must be allowed to sign them,
 # and the private demo site must be an authorised sign-in domain.
 (cd tools/import-pilot && PASS_HOST="$PASS_SITE.web.app" node -e '

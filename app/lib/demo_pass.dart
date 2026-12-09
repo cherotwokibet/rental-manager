@@ -262,11 +262,25 @@ class PassFrame extends StatefulWidget {
 class _PassFrameState extends State<PassFrame> {
   Timer? _timer;
   String? _ended, _busy;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _doc;
 
   @override
   void initState() {
     super.initState();
     _watch();
+    // The pass itself: ended or moved by the owner shows at once; more time is picked up at once.
+    _doc = FirebaseFirestore.instance.doc('demoPasses/${widget.pass.code}').snapshots().listen((d) {
+      final p = d.data();
+      if (p == null || !mounted) return;
+      final until = (p['until'] as Timestamp?)?.toDate();
+      if (p['endedAt'] != null) {
+        setState(() => _ended = 'This demo was ended. Ask for a new link if you would like more time.');
+      } else if (p['device'] != null && p['device'] != PassDevice.id) {
+        setState(() => _ended = 'This demo link was moved to another phone or computer.');
+      } else if (until != null && until.isAfter(widget.pass.until.add(const Duration(minutes: 1))) && _busy == null) {
+        _reopen();
+      }
+    }, onError: (_) {});
   }
 
   @override
@@ -302,6 +316,7 @@ class _PassFrameState extends State<PassFrame> {
 
   @override
   void dispose() {
+    _doc?.cancel();
     _timer?.cancel();
     super.dispose();
   }

@@ -11,7 +11,12 @@ service cloud.firestore {
     /** Signed in, and not a demo pass that has ended. */
     function live() {
       return request.auth != null
-        && (!('demoUntil' in request.auth.token) || request.time < timestamp.value(request.auth.token.demoUntil));
+        && (!('demoUntil' in request.auth.token) || (request.time < timestamp.value(request.auth.token.demoUntil) && passStillOpen()));
+    }
+    /** "End now" and "Allow a new device" take effect at once, not when the sign-in next refreshes. */
+    function passStillOpen() {
+      let p = get(/databases/$(database)/documents/demoPasses/$(request.auth.token.demoPass)).data;
+      return p.endedAt == null && p.device == request.auth.token.demoDevice;
     }
     // Agency-wide ledger queries (statements, reports) use a collection group.
     match /{path=**}/ledgerEntries/{id} {
@@ -43,7 +48,8 @@ service cloud.firestore {
 
     // Demo passes: the owner (passOwner claim) sees them; only Cloud Functions write.
     match /demoPasses/{code} {
-      allow read: if live() && request.auth.token.passOwner == true;
+      // The owner sees every pass; a prospect only their own, so their app knows at once when it is ended or moved.
+      allow read: if request.auth != null && (request.auth.token.passOwner == true || request.auth.token.demoPass == code);
       allow write: if false;
     }
     match /config/demo {

@@ -90,14 +90,19 @@ test("the same device switches to the tenant and caretaker apps", async () => {
   assert.equal(pass.get("visits"), 3);
 });
 
-test("a moved pass opens on the new device only", async () => {
+test("a moved pass opens on the new device only, and the old device loses access at once", async () => {
+  assert.equal(await read(`agencies/pass-${code}/units/KS-1`, officeToken), 200);
   await call("changeDemoPass", { code, action: "newDevice" }, owner);
+  assert.equal(await read(`agencies/pass-${code}/units/KS-1`, officeToken), 403);
   await call("openDemoPass", { code, device: DEVICE_B });
   await assert.rejects(call("openDemoPass", { code, device: DEVICE_A }), /another phone or computer/);
 });
 
 test("an ended pass opens nowhere, and its old sign-in has no rights", async () => {
+  const b = await custom((await call("openDemoPass", { code, device: DEVICE_B })).token);
+  assert.equal(await read(`agencies/pass-${code}/units/KS-1`, b), 200);
   await call("changeDemoPass", { code, action: "end" }, owner);
+  assert.equal(await read(`agencies/pass-${code}/units/KS-1`, b), 403, "ended at once");
   await assert.rejects(call("openDemoPass", { code, device: DEVICE_B }), /ended/);
   const stale = await custom(await getAuth().createCustomToken(`pass-${code}-office`, { agencyId: `pass-${code}`, role: "admin", demoUntil: Date.now() - 1000 }));
   assert.equal(await read(`agencies/pass-${code}/units/KS-1`, stale), 403);
