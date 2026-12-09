@@ -23,7 +23,7 @@ Future<void> main() async {
     options: const FirebaseOptions(
       apiKey: String.fromEnvironment('FIREBASE_API_KEY', defaultValue: 'demo-key'),
       appId: String.fromEnvironment('FIREBASE_APP_ID', defaultValue: '1:000000000000:web:0000000000'),
-      messagingSenderId: '000000000000',
+      messagingSenderId: String.fromEnvironment('FIREBASE_SENDER_ID', defaultValue: '000000000000'),
       projectId: String.fromEnvironment('FIREBASE_PROJECT_ID', defaultValue: 'demo-rental-manager'),
       storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET', defaultValue: 'demo-rental-manager.appspot.com'),
     ),

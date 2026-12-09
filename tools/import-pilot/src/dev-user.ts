@@ -1,5 +1,6 @@
 /**
- * Emulator only: create dev logins with the custom claims Firestore rules expect.
+ * Create dev logins with the custom claims Firestore rules expect. Emulator by default;
+ * a hosted demo project (mock data only) needs ALLOW_PRODUCTION=yes on purpose.
  *   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
  *     node lib/tools/import-pilot/src/dev-user.js [agencyId]
  * Always: admin@{agency}.test. With FIRESTORE_EMULATOR_HOST also a caretaker for the
@@ -10,7 +11,10 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
 async function main() {
-  if (!process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error("emulator only: set FIREBASE_AUTH_EMULATOR_HOST");
+  const hosted = process.env.ALLOW_PRODUCTION === "yes";
+  if (!process.env.FIREBASE_AUTH_EMULATOR_HOST && !hosted) {
+    throw new Error("Refusing to create logins on a real project. Set FIREBASE_AUTH_EMULATOR_HOST, or ALLOW_PRODUCTION=yes for a mock-data demo project.");
+  }
   const agencyId = process.argv[2] ?? "pilot";
   initializeApp({ projectId: process.env.GCLOUD_PROJECT ?? "demo-rental-manager" });
   const auth = getAuth();
@@ -20,7 +24,7 @@ async function main() {
     console.log(`dev login: ${email} / pilot-dev-only`);
   };
   await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin" });
-  if (!process.env.FIRESTORE_EMULATOR_HOST) return;
+  if (!process.env.FIRESTORE_EMULATOR_HOST && !hosted) return;
 
   const a = getFirestore().collection("agencies").doc(agencyId);
   const landlord = (await a.collection("landlords").orderBy("name").limit(1).get()).docs[0];
