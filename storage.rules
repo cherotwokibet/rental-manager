@@ -2,16 +2,21 @@ rules_version = '2';
 // Statement PDFs: office staff read; only Cloud Functions write.
 // Repair photos: uploaded by the tenant or caretaker who reports the repair,
 // under repairs/{agencyId}/{uid}/..., images only, up to 8 MB.
+// A demo pass (demoUntil claim, ms) has no rights after it ends.
 service firebase.storage {
   match /b/{bucket}/o {
+    function live() {
+      return request.auth != null
+        && (!('demoUntil' in request.auth.token) || request.time < timestamp.value(request.auth.token.demoUntil));
+    }
     match /statements/{agencyId}/{file} {
-      allow read: if request.auth != null && request.auth.token.agencyId == agencyId
+      allow read: if live() && request.auth.token.agencyId == agencyId
         && request.auth.token.role in ['admin', 'accounts'];
       allow write: if false;
     }
     match /repairs/{agencyId}/{uid}/{file} {
-      allow read: if request.auth != null && request.auth.token.agencyId == agencyId;
-      allow create: if request.auth != null && request.auth.uid == uid && request.auth.token.agencyId == agencyId
+      allow read: if live() && request.auth.token.agencyId == agencyId;
+      allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId
         && request.resource.size < 8 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
       allow update, delete: if false;
     }

@@ -23,7 +23,8 @@ async function main() {
     await auth.setCustomUserClaims(user.uid, { agencyId, ...claims });
     console.log(`dev login: ${email} / pilot-dev-only`);
   };
-  await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin" });
+  // The demo's admin may also make personal demo passes (Demo passes screen).
+  await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin", ...(agencyId === "demo" ? { passOwner: true } : {}) });
   if (!process.env.FIRESTORE_EMULATOR_HOST && !hosted) return;
 
   const a = getFirestore().collection("agencies").doc(agencyId);

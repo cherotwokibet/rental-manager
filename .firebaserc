@@ -1,1 +1,18 @@
-{ "projects": { "default": "demo-rental-manager" } }
+{
+  "projects": {
+    "default": "demo-rental-manager"
+  },
+  "targets": {
+    "rems-cd240": {
+      "hosting": {
+        "app": [
+          "rems-cd240"
+        ],
+        "pass": [
+          "rent-office-preview"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}
