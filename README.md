@@ -43,6 +43,19 @@ Mock switches, all off in a real project: `DEMO_MODE=true` (demo callables),
 `AT_ENV=mock` (SMS), `LISTINGS_ENV=mock` (listing app), `commissionPlaceholder` on landlords created by the
 importer (`PLACEHOLDER_COMMISSION_BPS`, default 1000 = 10%).
 
+## Hosted demo for phones (mock data)
+
+`scripts/deploy-demo.sh [projectId] [--reseed]` puts the mock demo on a real Firebase
+project (default `rems-cd240`) at `https://<projectId>.web.app`. Everything stays mock:
+`DEMO_MODE=true` and mock M-Pesa, SMS, email and listing app. The two function secrets
+get random placeholder values. Never load pilot data into this project.
+
+The project needs, once, in the console: the Blaze plan, a Firestore database in
+africa-south1, Storage, Email/Password and Phone sign-in (add test number +254700000001
+so tenant sign-in needs no real SMS), and a service account key with deploy rights, given
+to the script as `FIREBASE_SA_KEY` (never in the repo). The first run loads the mock
+agency `demo` and the demo logins; later runs keep its data unless you pass `--reseed`.
+
 ## Run locally (emulators, no real Firebase project needed)
 
 ```bash
