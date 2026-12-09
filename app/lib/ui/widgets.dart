@@ -1,0 +1,370 @@
+import 'package:flutter/material.dart';
+
+import 'theme.dart';
+
+/// Screen widths. Below [phone] the admin gets a bottom bar and one column.
+abstract final class Breakpoints {
+  static const phone = 700.0;
+  static const wide = 1100.0;
+}
+
+bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < Breakpoints.phone;
+
+/// Side padding for a page: tighter on phones.
+EdgeInsets pagePadding(BuildContext context) =>
+    isPhone(context) ? const EdgeInsets.fromLTRB(16, 16, 16, 24) : const EdgeInsets.fromLTRB(28, 24, 28, 32);
+
+/// The product mark: a maroon tile with a building, beside the agency name.
+class AppMark extends StatelessWidget {
+  const AppMark({super.key, this.size = 36, this.onDark = false});
+  final double size;
+  final bool onDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final b = context.brand;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: onDark ? scheme.onPrimary.withValues(alpha: 0.14) : scheme.primary,
+        borderRadius: BorderRadius.circular(size * 0.28),
+      ),
+      child: Stack(alignment: Alignment.center, children: [
+        Icon(Icons.apartment_rounded, size: size * 0.6, color: onDark ? scheme.onPrimary : scheme.onPrimary),
+        Positioned(
+          right: size * 0.14,
+          top: size * 0.14,
+          child: Container(
+            width: size * 0.18,
+            height: size * 0.18,
+            decoration: BoxDecoration(color: b.accent, shape: BoxShape.circle),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Page title, one line on what the page is for, and the page's actions.
+class PageHeader extends StatelessWidget {
+  const PageHeader({super.key, required this.title, this.subtitle, this.actions = const [], this.leading, this.inAppBar = true});
+  final String title;
+
+  /// The page sits under an app bar that shows its title on phones.
+  final bool inAppBar;
+  final String? subtitle;
+  final List<Widget> actions;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final phone = isPhone(context);
+    // On phones the app bar already names the page; keep only the line under it.
+    final showTitle = !phone || !inAppBar;
+    final heading = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      if (showTitle) Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: Text(title, style: phone ? t.headlineSmall?.copyWith(fontSize: 20) : t.headlineSmall)),
+        if (leading != null) ...[const SizedBox(width: 12), leading!],
+      ]),
+      if (subtitle != null) ...[
+        if (showTitle) const SizedBox(height: 2),
+        Text(subtitle!, style: t.bodyMedium?.copyWith(color: context.brand.textMuted)),
+      ],
+    ]);
+    return Padding(
+      padding: EdgeInsets.only(bottom: phone ? 14 : 20),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 12,
+        children: [heading, if (actions.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: actions)],
+      ),
+    );
+  }
+}
+
+/// A white card with a hairline border and an optional heading row.
+class Panel extends StatelessWidget {
+  const Panel({super.key, this.title, this.subtitle, this.action, this.padding, this.color, required this.child});
+  final String? title, subtitle;
+  final Widget? action;
+  final EdgeInsetsGeometry? padding;
+  final Color? color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.brand;
+    final scheme = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color ?? scheme.surface,
+        borderRadius: BorderRadius.circular(b.radiusCard),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: padding ?? EdgeInsets.all(isPhone(context) ? 16 : 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (title != null) ...[
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title!, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  if (subtitle != null) Text(subtitle!, style: t.bodySmall),
+                ]),
+              ),
+              if (action != null) action!,
+            ]),
+            const SizedBox(height: 12),
+          ],
+          child,
+        ]),
+      ),
+    );
+  }
+}
+
+enum StatTone { normal, attention, bad, good }
+
+/// One headline number: what it is, the number, what it means.
+class StatCard extends StatelessWidget {
+  const StatCard({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.caption,
+    this.tone = StatTone.normal,
+    this.onTap,
+  });
+  final IconData icon;
+  final String label, value;
+  final String? caption;
+  final StatTone tone;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.brand;
+    final scheme = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final phone = isPhone(context);
+    final (bubble, onBubble, valueColor) = switch (tone) {
+      StatTone.attention => (b.accent, b.onAccent, scheme.onSurface),
+      StatTone.bad => (const Color(0xFFFBE9E7), b.danger, b.danger),
+      StatTone.good => (const Color(0xFFE6F0E6), b.success, scheme.onSurface),
+      StatTone.normal => (b.primarySoft, scheme.primary, scheme.onSurface),
+    };
+    final r = BorderRadius.circular(b.radiusCard);
+    return Material(
+      color: scheme.surface,
+      borderRadius: r,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: r,
+        child: Ink(
+          decoration: BoxDecoration(borderRadius: r, border: Border.all(color: scheme.outlineVariant)),
+          padding: EdgeInsets.all(phone ? 14 : 20),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyMedium?.copyWith(color: b.textMuted, fontWeight: FontWeight.w600, fontSize: phone ? 12.5 : 14)),
+                SizedBox(height: phone ? 4 : 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(value,
+                      style: (phone ? t.titleLarge : t.headlineMedium)
+                          ?.copyWith(fontWeight: FontWeight.w800, color: valueColor, fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+                if (caption != null) ...[
+                  const SizedBox(height: 2),
+                  Text(caption!, style: t.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ],
+              ]),
+            ),
+            if (!phone) ...[
+              const SizedBox(width: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(color: bubble, shape: BoxShape.circle),
+                child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 22, color: onBubble)),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stat cards in an even grid: 2 across on phones, up to [maxAcross] on wide screens.
+class StatGrid extends StatelessWidget {
+  const StatGrid({super.key, required this.children, this.maxAcross = 4});
+  final List<Widget> children;
+  final int maxAcross;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth;
+      var across = w >= 1040 ? maxAcross : (w >= 760 ? 3 : 2);
+      if (across > children.length) across = children.length;
+      final gap = w < Breakpoints.phone ? 10.0 : 16.0;
+      final tile = (w - gap * (across - 1)) / across;
+      // An odd one out on the last row of a two-across grid takes the full width.
+      final lastFull = across == 2 && children.length.isOdd;
+      return Wrap(spacing: gap, runSpacing: gap, children: [
+        for (final (i, c) in children.indexed) SizedBox(width: lastFull && i == children.length - 1 ? w : tile, child: c),
+      ]);
+    });
+  }
+}
+
+/// Two panels side by side on wide screens, stacked on narrow ones.
+class TwoUp extends StatelessWidget {
+  const TwoUp({super.key, required this.left, required this.right, this.flexLeft = 1, this.flexRight = 1, this.breakAt = 900});
+  final Widget left, right;
+  final int flexLeft, flexRight;
+  final double breakAt;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const gap = 16.0;
+        if (box.maxWidth < breakAt) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [left, const SizedBox(height: gap), right]);
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: flexLeft, child: left),
+          const SizedBox(width: gap),
+          Expanded(flex: flexRight, child: right),
+        ]);
+      });
+}
+
+/// A small rounded label: status, ageing, flags.
+class StatusPill extends StatelessWidget {
+  const StatusPill({super.key, required this.label, required this.color, this.icon, this.filled = false});
+  final String label;
+  final Color color;
+  final IconData? icon;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: filled ? color : color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[Icon(icon, size: 13, color: filled ? Colors.white : color), const SizedBox(width: 4)],
+          Text(label, style: t.labelSmall?.copyWith(color: filled ? Colors.white : color, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({super.key, required this.icon, required this.line});
+  final IconData icon;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.brand;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Column(children: [
+        Icon(icon, color: b.textMuted, size: 30),
+        const SizedBox(height: 8),
+        Text(line, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: b.textMuted)),
+      ]),
+    );
+  }
+}
+
+/// A row in a panel list: a leading label, the main text, and a trailing value.
+class ListRow extends StatelessWidget {
+  const ListRow({super.key, this.leading, required this.title, this.subtitle, this.trailing, this.onTap});
+  final Widget? leading;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(context.brand.radiusSm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+        child: Row(children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 12)],
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w600)),
+              if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+            ]),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        ]),
+      ),
+    );
+  }
+}
+
+/// A unit code in a soft rounded box, e.g. KS-3.
+class CodeBadge extends StatelessWidget {
+  const CodeBadge(this.code, {super.key, this.width = 64});
+  final String code;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.brand;
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: b.surfaceAlt, borderRadius: BorderRadius.circular(b.radiusSm)),
+      child: Text(code, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Filter chips in a row that scrolls sideways on phones instead of wrapping.
+class ChipRow<T> extends StatelessWidget {
+  const ChipRow({super.key, required this.options, required this.selected, required this.onSelected});
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = [
+      for (final e in options.entries)
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: FilterChip(
+            label: Text(e.value),
+            selected: e.key == selected,
+            showCheckmark: true,
+            onSelected: (_) => onSelected(e.key),
+          ),
+        ),
+    ];
+    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips));
+  }
+}

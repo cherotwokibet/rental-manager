@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'africa-south1');
 
@@ -51,38 +53,46 @@ class _StatementsScreenState extends State<StatementsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Landlord statements', style: t.headlineSmall),
-      Text('Monthly: rent collected, commission, tax withheld, expenses, net due. Generated automatically on the 3rd.',
-          style: t.bodySmall),
-      const SizedBox(height: 16),
-      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: widget.agency.collection('landlords').snapshots(),
-        builder: (context, snap) {
-          final docs = snap.data?.docs ?? [];
-          return Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            DropdownButton<String>(
-              value: _landlord,
-              hint: const Text('Landlord'),
-              items: [for (final d in docs) DropdownMenuItem(value: d.id, child: Text(d['name']))],
-              onChanged: (v) => setState(() => _landlord = v),
-            ),
-            SizedBox(
-              width: 120,
-              child: TextFormField(
-                initialValue: _period,
-                decoration: const InputDecoration(labelText: 'Month (YYYY-MM)', isDense: true),
-                onChanged: (v) => _period = v.trim(),
+    final phone = isPhone(context);
+    return ListView(padding: pagePadding(context), children: [
+      const PageHeader(
+        title: 'Landlord statements',
+        subtitle: 'Rent collected, commission, tax, expenses and net due. Made automatically on the 3rd of each month.',
+      ),
+      Panel(
+        title: 'Make a statement now',
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: widget.agency.collection('landlords').snapshots(),
+          builder: (context, snap) {
+            final docs = snap.data?.docs ?? [];
+            return Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SizedBox(
+                width: phone ? double.infinity : 280,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _landlord,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Landlord', prefixIcon: Icon(Icons.person_outline, size: 20)),
+                  items: [for (final d in docs) DropdownMenuItem(value: d.id, child: Text(d['name']))],
+                  onChanged: (v) => setState(() => _landlord = v),
+                ),
               ),
-            ),
-            FilledButton.icon(
-              onPressed: _busy || _landlord == null ? null : _generate,
-              icon: const Icon(Icons.description_outlined),
-              label: const Text('Generate statement'),
-            ),
-            if (_msg != null) Text(_msg!, style: t.bodySmall),
-          ]);
-        },
+              SizedBox(
+                width: phone ? double.infinity : 170,
+                child: TextFormField(
+                  initialValue: _period,
+                  decoration: const InputDecoration(labelText: 'Month (YYYY-MM)', prefixIcon: Icon(Icons.calendar_month_outlined, size: 20)),
+                  onChanged: (v) => _period = v.trim(),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _busy || _landlord == null ? null : _generate,
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text('Generate statement'),
+              ),
+              if (_msg != null) Text(_msg!, style: t.bodySmall),
+            ]);
+          },
+        ),
       ),
       const SizedBox(height: 20),
       StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -90,7 +100,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
         builder: (context, snap) {
           if (snap.hasError) return Text('${snap.error}');
           if (!snap.hasData) return const LinearProgressIndicator();
-          if (snap.data!.docs.isEmpty) return const Text('No statements yet.');
+          if (snap.data!.docs.isEmpty) return const Panel(child: EmptyState(icon: Icons.request_quote_outlined, line: 'No statements yet.'));
           return Column(children: [for (final d in snap.data!.docs) _StatementCard(doc: d)]);
         },
       ),
@@ -116,16 +126,18 @@ class _StatementCard extends StatelessWidget {
             Text(v, style: strong ? t.titleMedium?.copyWith(fontWeight: FontWeight.w700) : t.titleSmall),
           ]),
         );
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    final b = context.brand;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('${d['landlordName']} · ${d['period']}', style: t.titleMedium),
-            const SizedBox(width: 8),
+          Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('${d['landlordName']}', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+            StatusPill(label: '${d['period']}', color: Theme.of(context).colorScheme.primary),
             Text('version ${d['version']}', style: t.bodySmall),
-            const Spacer(),
+          ]),
+          const SizedBox(height: 4),
+          Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             _EmailButton(doc: doc),
             if (d['pdfPath'] != null)
               TextButton.icon(
@@ -137,8 +149,8 @@ class _StatementCard extends StatelessWidget {
                 },
               ),
           ]),
-          const SizedBox(height: 8),
-          Wrap(runSpacing: 8, children: [
+          const Divider(height: 20),
+          Wrap(runSpacing: 12, children: [
             kv('Rent billed', kes(c('rentBilledCents'))),
             kv('Rent collected', kes(c('rentCollectedCents'))),
             kv('Water collected', kes(c('waterCollectedCents'))),
@@ -157,7 +169,7 @@ class _StatementCard extends StatelessWidget {
           for (final w in warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('Note: $w', style: t.bodySmall?.copyWith(color: const Color(0xFFB45309))),
+              child: Text('Note: $w', style: t.bodySmall?.copyWith(color: b.warning)),
             ),
         ]),
       ),
@@ -204,11 +216,11 @@ class _EmailButtonState extends State<_EmailButton> {
       builder: (context, s) {
         final e = s.data?.data();
         final sent = e?['status'] == 'sent';
-        return Row(mainAxisSize: MainAxisSize.min, children: [
+        return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (sent)
             Text('Emailed ${(e!['sentAt'] as String).substring(0, 10)}${e['provider'] == 'mock' ? ' (mock)' : ''}',
                 style: t.bodySmall),
-          if (e?['status'] == 'failed') Text('Email failed: ${e!['error']}', style: t.bodySmall?.copyWith(color: Colors.red)),
+          if (e?['status'] == 'failed') Text('Email failed: ${e!['error']}', style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
           TextButton.icon(
             icon: const Icon(Icons.forward_to_inbox_outlined),
             label: Text(sent ? 'Send again' : 'Email to landlord'),
@@ -234,37 +246,66 @@ class MessagesScreen extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final docs = snap.data!.docs;
         final queued = docs.where((d) => d['status'] == 'queued').length;
-        return ListView(padding: const EdgeInsets.all(24), children: [
-          Row(children: [
-            Expanded(child: Text('Messages (${docs.length})', style: t.headlineSmall)),
-            FilledButton.icon(
-              icon: const Icon(Icons.campaign_outlined, size: 18),
-              label: const Text('Notice to a building'),
-              onPressed: () => showDialog(context: context, builder: (_) => _NoticeDialog(agency: agency)),
-            ),
-          ]),
-          Text(
-              'SMS to tenants: a receipt for every payment, each new bill, reminders at D-3, D+1 and D+5 when they owe rent, '
-              'and building notices. ${queued > 0 ? '$queued queued: they send once an SMS provider is connected.' : ''}',
-              style: t.bodySmall),
-          const SizedBox(height: 12),
-          for (final d in docs)
-            Card(
-              margin: const EdgeInsets.only(bottom: 6),
-              child: ListTile(
-                leading: const Icon(Icons.sms_outlined),
-                title: Text('${d['unitId']} · ${switch (d['kind']) {
-                  'due_soon' => 'Due in 3 days',
-                  'overdue_1' => '1 day overdue',
-                  'overdue_5' => '5 days overdue',
-                  'receipt' => 'Receipt',
-                  'bill' => 'New bill',
-                  'notice' => 'Building notice',
-                  _ => d['kind'],
-                }}'),
-                subtitle: Text(d['text']),
-                trailing: Chip(label: Text(d['status'])),
+        final b = context.brand;
+        return ListView(padding: pagePadding(context), children: [
+          PageHeader(
+            title: 'Messages',
+            subtitle: 'SMS to tenants: receipts, new bills, reminders at D-3, D+1 and D+5, and building notices.'
+                '${queued > 0 ? ' $queued queued until an SMS provider is connected.' : ''}',
+            actions: [
+              FilledButton.icon(
+                icon: const Icon(Icons.campaign_outlined, size: 18),
+                label: const Text('Notice to a building'),
+                onPressed: () => showDialog(context: context, builder: (_) => _NoticeDialog(agency: agency)),
               ),
+            ],
+          ),
+          if (docs.isEmpty) const Panel(child: EmptyState(icon: Icons.sms_outlined, line: 'No messages yet.')),
+          if (docs.isNotEmpty)
+            Panel(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Column(children: [
+                for (final (i, d) in docs.indexed) ...[
+                  if (i > 0) const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundColor: b.primarySoft,
+                        child: Icon(switch (d['kind']) {
+                          'receipt' => Icons.receipt_long_outlined,
+                          'bill' => Icons.request_quote_outlined,
+                          'notice' => Icons.campaign_outlined,
+                          _ => Icons.notifications_active_outlined,
+                        }, size: 18, color: Theme.of(context).colorScheme.primary),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                            Text('${d['unitId']}', style: t.titleSmall),
+                            Text(switch (d['kind']) {
+                              'due_soon' => 'Due in 3 days',
+                              'overdue_1' => '1 day overdue',
+                              'overdue_5' => '5 days overdue',
+                              'receipt' => 'Receipt',
+                              'bill' => 'New bill',
+                              'notice' => 'Building notice',
+                              _ => '${d['kind']}',
+                            }, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                            StatusPill(
+                                label: '${d['status']}',
+                                color: switch (d['status']) { 'sent' || 'delivered' => b.success, 'failed' => b.danger, _ => b.textMuted }),
+                          ]),
+                          const SizedBox(height: 4),
+                          Text(d['text'], style: t.bodyMedium),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ],
+              ]),
             ),
         ]);
       },

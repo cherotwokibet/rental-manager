@@ -106,7 +106,7 @@ class _DamageDialogState extends State<DamageDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Added to the tenant\'s bill now and due with the next rent.', style: Theme.of(context).textTheme.bodySmall),
           _Items(rows: _rows, onChanged: () => setState(() {})),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ]),
       ),
       actions: [
@@ -235,7 +235,7 @@ class _DepositDialogState extends State<DepositDialog> {
                 ],
                 if (_error != null) Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 ),
               ]),
             ),

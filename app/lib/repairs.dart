@@ -11,9 +11,9 @@ import 'statements.dart' show functions;
 const repairStatusLabel = {'open': 'Reported', 'in_progress': 'Being fixed', 'done': 'Fixed', 'cancelled': 'Cancelled'};
 
 Color repairColor(String s) => switch (s) {
-      'open' => const Color(0xFFC05621),
-      'in_progress' => const Color(0xFF2B6CB0),
-      'done' => const Color(0xFF2F855A),
+      'open' => const Color(0xFFC2410C),
+      'in_progress' => const Color(0xFF1D5FBF),
+      'done' => const Color(0xFF28622A),
       _ => Colors.grey,
     };
 
@@ -184,6 +184,7 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
         Text('Report a repair · ${widget.unitId}', style: t.titleLarge),
         const SizedBox(height: 12),
         TextField(controller: _title, decoration: const InputDecoration(labelText: 'What needs fixing?', hintText: 'e.g. Kitchen tap leaking')),
+        const SizedBox(height: 12),
         TextField(controller: _desc, maxLines: 3, decoration: const InputDecoration(labelText: 'Details (optional)')),
         const SizedBox(height: 12),
         Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -255,16 +256,19 @@ class _CostDialogState extends State<_CostDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Paid by the landlord: deducted on their statement for the month below.',
               style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
           TextField(
             controller: _amount,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Cost', prefixText: 'KES '),
           ),
+          const SizedBox(height: 12),
           TextField(controller: _what, decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)')),
+          const SizedBox(height: 12),
           TextField(controller: _period, decoration: const InputDecoration(labelText: 'Statement month (YYYY-MM)')),
           if (_error != null) Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ]),
       ),
