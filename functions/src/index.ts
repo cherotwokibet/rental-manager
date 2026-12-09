@@ -41,6 +41,9 @@ import { getAuth } from "firebase-admin/auth";
 initializeApp();
 const db = getFirestore();
 const REGION = "africa-south1"; // GUESS: nearest Firebase region to Kenya
+// Cloud Scheduler is not offered in africa-south1, so timed jobs run from Europe.
+// They still read and write the Firestore database in africa-south1.
+const SCHEDULE_REGION = "europe-west1";
 
 /** Callers carry custom claims { agencyId, role } set when staff are invited. */
 function requireStaff(req: CallableRequest, agencyId: string, roles = ["admin", "accounts"]) {
@@ -98,7 +101,7 @@ export const reverseLedgerEntry = onCall({ region: REGION }, async (req) => {
 
 /** 1st of each month, 06:00 Nairobi: one rent invoice per active lease. Safe to re-run. */
 export const generateMonthlyInvoices = onSchedule(
-  { region: REGION, schedule: "0 6 1 * *", timeZone: "Africa/Nairobi" },
+  { region: SCHEDULE_REGION, schedule: "0 6 1 * *", timeZone: "Africa/Nairobi" },
   async () => {
     const made = await generateInvoices(db, period(new Date()));
     logger.info("invoices generated", made);
@@ -373,7 +376,7 @@ export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
 
 /** 3rd of each month, 07:00 Nairobi: last month's statement for every landlord. */
 export const monthlyStatements = onSchedule(
-  { region: REGION, schedule: "0 7 3 * *", timeZone: "Africa/Nairobi" },
+  { region: SCHEDULE_REGION, schedule: "0 7 3 * *", timeZone: "Africa/Nairobi" },
   async () => {
     const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
     const p = period(last);
@@ -442,7 +445,7 @@ export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async 
 
 /** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
 export const dailyReminders = onSchedule(
-  { region: REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
+  { region: SCHEDULE_REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
   async () => {
     const penalties = await applyPenalties(db, nairobiDate(new Date()));
     const queued = await queueReminders(db);
