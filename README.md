@@ -65,9 +65,9 @@ A pass is a link for one prospect, like `https://rent-office-preview.web.app/dem
 - it runs on its own copy of the sample data (`agencies/pass-<code>`, copied from `agencies/template`), so prospects never see each other's changes or the main demo; the copy is deleted a week after the pass ends;
 - inside, a maroon band says whose demo it is and when it ends, with **Agency office**, **Tenant app** and **Caretaker app** to switch between the three sides.
 
-To make one: sign in to the main demo as `admin@demo.test`, open **Demo passes**, **New demo pass**, type their name (and, if you like, their agency and mobile), pick how long, **Make the pass**. Copy the invite or open it in WhatsApp; nothing is sent for you. Each pass shows whether it was opened and how often, with **More time**, **Allow a new device** and **End now**.
+To make one: sign in to the main demo as the owner (your own email, given to `deploy-demo.sh` as `OWNER_EMAIL`), open **Demo passes**, **New demo pass**, type their name (and, if you like, their agency and mobile), pick how long, **Make the pass**. Copy the invite or open it in WhatsApp; nothing is sent for you. Each pass shows whether it was opened and how often, with **More time**, **Allow a new device** and **End now**.
 
-Only an office login with the `passOwner` claim sees **Demo passes** (`dev-user.js demo` gives it to `admin@demo.test`). The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
+Only the owner (`passOwner` claim, set by `dev-user.js` for `OWNER_EMAIL`) sees **Demo passes**; the shared `admin@demo.test` login does not, since its password is public. The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
 
 ## Run locally (emulators, no real Firebase project needed)
 
