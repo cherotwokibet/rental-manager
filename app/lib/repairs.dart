@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'models.dart' show kes;
+import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 
 const repairStatusLabel = {'open': 'Reported', 'in_progress': 'Being fixed', 'done': 'Fixed', 'cancelled': 'Cancelled'};
@@ -51,25 +52,22 @@ class RepairList extends StatelessWidget {
         if (snap.hasError) return Text('${snap.error}');
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final docs = snap.data!.docs;
-        if (docs.isEmpty) return Padding(padding: const EdgeInsets.all(8), child: Text(empty, style: t.bodyMedium));
+        if (docs.isEmpty) return Panel(child: EmptyState(icon: Icons.handyman_outlined, line: empty));
         return Column(children: [
           for (final d in docs)
             Card(
-              margin: const EdgeInsets.only(bottom: 8),
+              margin: const EdgeInsets.only(bottom: 10),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Expanded(child: Text('${d['unitId']} · ${d['title']}', style: t.titleSmall)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                          color: repairColor(d['status']).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                      child: Text(repairStatusLabel[d['status']] ?? d['status'],
-                          style: t.labelSmall?.copyWith(color: repairColor(d['status']))),
-                    ),
+                    CodeBadge('${d['unitId']}'),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('${d['title']}', style: t.titleSmall)),
+                    StatusPill(label: repairStatusLabel[d['status']] ?? d['status'], color: repairColor(d['status'])),
                   ]),
-                  if ((d.data()['description'] ?? '').toString().isNotEmpty) Text(d['description'], style: t.bodySmall),
+                  const SizedBox(height: 8),
+                  if ((d.data()['description'] ?? '').toString().isNotEmpty) Text(d['description'], style: t.bodyMedium),
                   Text('Reported ${(d['createdAt'] as String).substring(0, 10)} by ${d['reportedByRole']}'
                       '${(d.data()['photoPaths'] as List?)?.isNotEmpty == true ? ' · ${(d['photoPaths'] as List).length} photo(s)' : ''}',
                       style: t.labelSmall),

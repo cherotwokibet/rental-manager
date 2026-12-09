@@ -161,6 +161,9 @@ class StatCard extends StatelessWidget {
       StatTone.normal => (b.primarySoft, scheme.primary, scheme.onSurface),
     };
     final r = BorderRadius.circular(b.radiusCard);
+    return LayoutBuilder(builder: (context, box) {
+    // Narrow tiles drop the icon so the label and number keep their room.
+    final showIcon = !phone && box.maxWidth >= 250;
     return Material(
       color: scheme.surface,
       borderRadius: r,
@@ -191,17 +194,19 @@ class StatCard extends StatelessWidget {
                 ],
               ]),
             ),
-            if (!phone) ...[
+            if (showIcon) ...[
               const SizedBox(width: 8),
               DecoratedBox(
                 decoration: BoxDecoration(color: bubble, shape: BoxShape.circle),
                 child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 22, color: onBubble)),
               ),
-            ],
+            ] else if (!phone)
+              Icon(icon, size: 20, color: onBubble == b.onAccent ? b.accentText : onBubble),
           ]),
         ),
       ),
     );
+    });
   }
 }
 
@@ -215,6 +220,21 @@ class StatGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth;
+      // Phones: one row that scrolls sideways, so the page's own content starts above the fold.
+      if (w < Breakpoints.phone && children.length > 3) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, c) in children.indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                SizedBox(width: (w - 10) / 2.15, child: c),
+              ],
+            ]),
+          ),
+        );
+      }
       var across = w >= 1040 ? maxAcross : (w >= 760 ? 3 : 2);
       if (across > children.length) across = children.length;
       final gap = w < Breakpoints.phone ? 10.0 : 16.0;

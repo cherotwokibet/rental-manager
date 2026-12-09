@@ -146,7 +146,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final collection = Panel(
           title: 'Rent collection',
           subtitle: _periodLabel,
-          action: Text(rate == null ? '—' : '$rate%', style: t.headlineSmall?.copyWith(color: scheme.primary)),
+          action: rate == null
+              ? StatusPill(label: 'No bills yet', color: b.textMuted)
+              : Text('$rate%', style: t.headlineSmall?.copyWith(color: scheme.primary)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(999),

@@ -45,6 +45,10 @@ class BoardScreen extends StatefulWidget {
 class _BoardScreenState extends State<BoardScreen> {
   int _tab = 0;
   final _scaffold = GlobalKey<ScaffoldState>();
+  late final DocumentReference<Map<String, dynamic>> _agency =
+      FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
+  // Kept in state: a new stream on every build would resubscribe and rebuild the page in a loop.
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _agencyDoc = _agency.snapshots();
 
   static const _sections = [
     _Section('Overview', Icons.space_dashboard_outlined, Icons.space_dashboard, ''),
@@ -87,12 +91,12 @@ class _BoardScreenState extends State<BoardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final agency = FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
+    final agency = _agency;
     final width = MediaQuery.sizeOf(context).width;
     final wide = width >= 1000;
     final phone = width < Breakpoints.phone;
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: agency.snapshots(),
+      stream: _agencyDoc,
       builder: (context, snap) {
         final name = (snap.data?.data()?['name'] as String?) ?? 'Rental manager';
         final sidebar = _Sidebar(
@@ -759,11 +763,13 @@ class _SimpleList extends StatelessWidget {
           if (snap.hasError) return Center(child: Text('${snap.error}'));
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final docs = snap.data!.docs;
-          return ListView(padding: const EdgeInsets.all(24), children: [
-            Text('$title (${docs.length})', style: Theme.of(context).textTheme.headlineSmall),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 12),
-            for (final d in docs) Card(margin: const EdgeInsets.only(bottom: 6), child: tile(d)),
+          return ListView(padding: pagePadding(context), children: [
+            PageHeader(
+                title: title,
+                subtitle: subtitle,
+                leading: StatusPill(label: '${docs.length}', color: Theme.of(context).colorScheme.primary)),
+            if (docs.isEmpty) const Panel(child: EmptyState(icon: Icons.done_all, line: 'Nothing here. All clear.')),
+            for (final d in docs) Padding(padding: const EdgeInsets.only(bottom: 8), child: Card(child: tile(d))),
           ]);
         },
       );

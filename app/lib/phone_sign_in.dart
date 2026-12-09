@@ -2,6 +2,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'ui/widgets.dart';
+
 import 'statements.dart' show functions;
 
 /// 0712 345 678 / 712345678 / +254 712… -> +254712345678; null if not a Kenyan mobile.
@@ -67,11 +69,13 @@ class _PhoneSignInState extends State<PhoneSignIn> {
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
+          constraints: const BoxConstraints(maxWidth: 400),
           child: Card(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Align(alignment: Alignment.centerLeft, child: AppMark(size: 40)),
+                const SizedBox(height: 20),
                 Text('Tenant sign-in', style: t.headlineSmall),
                 const SizedBox(height: 4),
                 Text('Use the phone number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
@@ -98,6 +102,7 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 ],
                 const SizedBox(height: 20),
                 FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   onPressed: _busy ? null : (_pending == null ? _send : _confirm),
                   child: Text(_pending == null ? 'Send code' : 'Sign in'),
                 ),
