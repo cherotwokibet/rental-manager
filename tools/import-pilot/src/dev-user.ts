@@ -23,8 +23,19 @@ async function main() {
     await auth.setCustomUserClaims(user.uid, { agencyId, ...claims });
     console.log(`dev login: ${email} / pilot-dev-only`);
   };
-  // The demo's admin may also make personal demo passes (Demo passes screen).
-  await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin", ...(agencyId === "demo" ? { passOwner: true } : {}) });
+  await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin" });
+  // The owner (root admin): office admin who also makes personal demo passes. Their own email,
+  // given as OWNER_EMAIL (never committed); made without a password, they set it from a reset link.
+  const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (ownerEmail) {
+    const auth2 = getAuth();
+    const owner = await auth2.getUserByEmail(ownerEmail).catch(() => auth2.createUser({ email: ownerEmail, displayName: "Owner" }));
+    await auth2.setCustomUserClaims(owner.uid, { agencyId, role: "admin", owner: true, passOwner: true });
+    console.log(`owner: ${ownerEmail} (admin, demo passes)`);
+    if (!owner.passwordHash && !owner.providerData.some((p) => p.providerId === "password")) {
+      console.log(`  set a password here: ${await auth2.generatePasswordResetLink(ownerEmail)}`);
+    }
+  }
   if (!process.env.FIRESTORE_EMULATOR_HOST && !hosted) return;
 
   const a = getFirestore().collection("agencies").doc(agencyId);

@@ -83,7 +83,8 @@ if [ "$SEEDED" = no ] || [ "$RESEED" = --reseed ]; then
 else
   echo "  agency 'demo' already has data (pass --reseed to load it again)"
 fi
-node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
+# OWNER_EMAIL: your own login, the owner and root admin (the only one who sees Demo passes).
+OWNER_EMAIL="${OWNER_EMAIL:-}" node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
 # The sample data each personal demo pass gets a copy of (never signed in to directly).
 TEMPLATE="$(cd tools/import-pilot && node -e '
   const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");
@@ -123,7 +124,7 @@ fi
 
 cat <<TXT
 Done. Open https://$PROJECT.web.app
-  personal demo passes: sign in as admin@demo.test, then Demo passes (links open on https://$PASS_SITE.web.app)
+  personal demo passes: sign in as the owner (OWNER_EMAIL), then Demo passes (links open on https://$PASS_SITE.web.app)
   admin@demo.test, caretaker@demo.test or tenant@demo.test, password pilot-dev-only
   tenant phone sign-in: 0700 000 001 with the test code set in the console
 TXT
