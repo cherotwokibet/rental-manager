@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'ui/widgets.dart';
+
 import 'statements.dart' show functions;
 
 class DemoScreen extends StatefulWidget {
@@ -55,26 +57,22 @@ class _DemoScreenState extends State<DemoScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    Widget section(String title, String help, List<Widget> children) => Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: t.titleMedium),
-              Text(help, style: t.bodySmall),
-              const SizedBox(height: 10),
-              Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: children),
-            ]),
+    Widget section(String title, String help, List<Widget> children) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Panel(
+            title: title,
+            subtitle: help,
+            child: Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: children),
           ),
         );
     Widget field(String label, TextEditingController c, double w) =>
         SizedBox(width: w, child: TextField(controller: c, decoration: InputDecoration(labelText: label, isDense: true)));
 
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Text('Demo controls', style: t.headlineSmall),
-      Text('Mock data and mock operations: no real M-Pesa, no real SMS. Every action uses the same code as production.',
-          style: t.bodySmall),
-      const SizedBox(height: 16),
+    return ListView(padding: pagePadding(context), children: [
+      const PageHeader(
+        title: 'Demo controls',
+        subtitle: 'Mock data and mock operations: no real M-Pesa, no real SMS. Every action uses the same code as production.',
+      ),
       section('1. Issue rent invoices', 'Normally runs on the 1st of each month.', [
         SizedBox(
           width: 120,

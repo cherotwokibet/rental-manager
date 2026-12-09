@@ -9,6 +9,8 @@ import 'board.dart';
 import 'caretaker.dart';
 import 'tenant.dart';
 import 'phone_sign_in.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 /// Local development runs against the Firebase emulators with a demo project.
 /// Real projects pass their own options via --dart-define (see README).
@@ -47,12 +49,11 @@ class RentalAdminApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // GUESS: neutral theme until the Realtor Platform's packages/ui tokens are wired in.
-    final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF1F5C4A));
+    // The Realtor Platform's design tokens and theme, ported in lib/ui/theme.dart.
     return MaterialApp(
       title: 'Rental manager',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: scheme, useMaterial3: true, visualDensity: VisualDensity.compact),
+      theme: buildBrandTheme(),
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.idTokenChanges(),
         builder: (context, snap) => snap.data == null ? const SignInScreen() : RoleHome(user: snap.data!),
@@ -92,10 +93,21 @@ class _RoleHomeState extends State<RoleHome> {
           _ when widget.user.phoneNumber != null => LinkTenancy(onLinked: refresh),
           _ => Scaffold(
               body: Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('This account has no access yet. Ask the agency office to set it up.'),
-                  TextButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
-                ]),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Panel(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.lock_clock_outlined, size: 36),
+                        const SizedBox(height: 12),
+                        const Text('This account has no access yet. Ask the agency office to set it up.', textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        OutlinedButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
+                      ]),
+                    ),
+                  ),
+                ),
               ),
             ),
         };
@@ -135,40 +147,154 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     if (_phoneMode) return PhoneSignIn(onBack: () => setState(() => _phoneMode = false));
+    final theme = Theme.of(context);
+    final t = theme.textTheme;
+    final b = context.brand;
+    final form = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      child: AutofillGroup(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Welcome back', style: t.headlineMedium),
+          const SizedBox(height: 4),
+          Text('Sign in to manage units, rent and repairs.', style: t.bodyLarge?.copyWith(color: b.textMuted)),
+          const SizedBox(height: 28),
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            decoration: const InputDecoration(hintText: 'you@agency.co.ke', prefixIcon: Icon(Icons.mail_outline, size: 20), labelText: 'Email'),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autofillHints: const [AutofillHints.password],
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.lock_outline, size: 20), labelText: 'Password'),
+            onSubmitted: (_) => _signIn(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 14),
+            DecoratedBox(
+              decoration: BoxDecoration(color: theme.colorScheme.errorContainer, borderRadius: BorderRadius.circular(b.radiusSm)),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.error_outline, size: 20, color: theme.colorScheme.onErrorContainer),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(_error!, style: TextStyle(color: theme.colorScheme.onErrorContainer))),
+                ]),
+              ),
+            ),
+          ],
+          const SizedBox(height: 22),
+          SizedBox(
+            height: 48,
+            child: FilledButton(
+              onPressed: _busy ? null : _signIn,
+              child: _busy
+                  ? SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary))
+                  : const Text('Sign in'),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(children: [
+            const Expanded(child: Divider()),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: t.bodySmall)),
+            const Expanded(child: Divider()),
+          ]),
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.phone_iphone, size: 20),
+              label: const Text('Tenant? Sign in with your phone'),
+              onPressed: () => setState(() => _phoneMode = true),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.verified_user_outlined, size: 16, color: b.textMuted),
+            const SizedBox(width: 6),
+            Flexible(child: Text('Agency staff, caretakers and tenants', style: t.bodySmall)),
+          ]),
+        ]),
+      ),
+    );
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Rental manager', style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 4),
-                Text('Sign in: agency staff, caretakers and tenants', style: Theme.of(context).textTheme.bodyMedium),
-                const SizedBox(height: 20),
-                TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email')),
-                TextField(
-                    controller: _password,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                    onSubmitted: (_) => _signIn()),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                ],
-                const SizedBox(height: 20),
-                FilledButton(onPressed: _busy ? null : _signIn, child: const Text('Sign in')),
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  icon: const Icon(Icons.phone_android),
-                  label: const Text('Tenant? Sign in with your phone number'),
-                  onPressed: () => setState(() => _phoneMode = true),
-                ),
+      backgroundColor: theme.colorScheme.surface,
+      body: LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth >= 900) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Expanded(flex: 5, child: BrandPanel()),
+            Expanded(flex: 6, child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(40), child: form))),
+          ]);
+        }
+        return SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [AppMark(size: 44)]),
+                const SizedBox(height: 28),
+                form,
               ]),
             ),
           ),
+        );
+      }),
+    );
+  }
+}
+
+/// The maroon panel beside the sign-in form on wide screens, as in the Realtor admin.
+class BrandPanel extends StatelessWidget {
+  const BrandPanel({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final b = context.brand;
+    final on = scheme.onPrimary;
+    Widget point(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.only(top: 18),
+          child: Row(children: [
+            DecoratedBox(
+              decoration: BoxDecoration(color: on.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(b.radiusSm)),
+              child: Padding(padding: const EdgeInsets.all(8), child: Icon(icon, color: on, size: 22)),
+            ),
+            const SizedBox(width: 14),
+            Expanded(child: Text(text, style: t.titleMedium?.copyWith(color: on))),
+          ]),
+        );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primary, Color.lerp(scheme.primary, Colors.black, 0.45)!],
         ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(56, 48, 56, 40),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const AppMark(size: 48, onDark: true),
+            const SizedBox(width: 14),
+            Text('Rental manager', style: t.titleLarge?.copyWith(color: on)),
+          ]),
+          const Spacer(),
+          Text('Every unit. Every balance.', style: t.displaySmall?.copyWith(color: on)),
+          const SizedBox(height: 10),
+          Text('Rent, arrears, vacancies and landlord payouts for the buildings you manage.',
+              style: t.titleMedium?.copyWith(color: on.withValues(alpha: 0.85), fontWeight: FontWeight.w400)),
+          const SizedBox(height: 16),
+          point(Icons.grid_view_rounded, 'See who has paid and who owes, at a glance'),
+          point(Icons.phone_iphone, 'M-Pesa payments matched to units automatically'),
+          point(Icons.request_quote_outlined, 'Landlord statements ready at month end'),
+          const Spacer(),
+          Text('© ${DateTime.now().year} Rental manager', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.7))),
+        ]),
       ),
     );
   }

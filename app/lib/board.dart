@@ -11,19 +11,30 @@ import 'statements.dart';
 import 'vacancies.dart';
 import 'repairs.dart';
 import 'dashboard.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 enum Filter { all, arrears, credit, notOccupied }
 
 
 Color ageingColor(Ageing a) => switch (a) {
-      Ageing.credit => const Color(0xFF2B6CB0),
-      Ageing.clear => const Color(0xFF2F855A),
-      Ageing.current => const Color(0xFF718096),
-      Ageing.d1to30 => const Color(0xFFD69E2E),
-      Ageing.d31to60 => const Color(0xFFDD6B20),
-      Ageing.d60plus => const Color(0xFFC53030),
+      Ageing.credit => const Color(0xFF1D5FBF),
+      Ageing.clear => const Color(0xFF28622A),
+      Ageing.current => const Color(0xFF717171),
+      Ageing.d1to30 => const Color(0xFFB7791F),
+      Ageing.d31to60 => const Color(0xFFC2410C),
+      Ageing.d60plus => const Color(0xFFB91C1C),
     };
 
+class _Section {
+  const _Section(this.label, this.icon, this.selectedIcon, this.group, {this.short});
+  final String label, group;
+  final String? short;
+  final IconData icon, selectedIcon;
+}
+
+/// The office app: a sidebar on wide screens (as in the Realtor admin), a
+/// drawer plus a bottom bar of the most used pages on phones.
 class BoardScreen extends StatefulWidget {
   final String agencyId;
   const BoardScreen({super.key, required this.agencyId});
@@ -33,63 +44,244 @@ class BoardScreen extends StatefulWidget {
 
 class _BoardScreenState extends State<BoardScreen> {
   int _tab = 0;
+  final _scaffold = GlobalKey<ScaffoldState>();
+  late final DocumentReference<Map<String, dynamic>> _agency =
+      FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
+  // Kept in state: a new stream on every build would resubscribe and rebuild the page in a loop.
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _agencyDoc = _agency.snapshots();
+
+  static const _sections = [
+    _Section('Overview', Icons.space_dashboard_outlined, Icons.space_dashboard, ''),
+    _Section('Units and balances', Icons.grid_view_outlined, Icons.grid_view_rounded, 'Money', short: 'Units'),
+    _Section('Unmatched payments', Icons.move_to_inbox_outlined, Icons.move_to_inbox, 'Money', short: 'Unmatched'),
+    _Section('To confirm', Icons.fact_check_outlined, Icons.fact_check, 'Money'),
+    _Section('Vacancies', Icons.meeting_room_outlined, Icons.meeting_room, 'Properties'),
+    _Section('Repairs', Icons.handyman_outlined, Icons.handyman, 'Properties'),
+    _Section('Statements', Icons.request_quote_outlined, Icons.request_quote, 'Landlords'),
+    _Section('Messages', Icons.sms_outlined, Icons.sms, 'Tenants'),
+    _Section('Landlords', Icons.people_alt_outlined, Icons.people_alt, 'Landlords'),
+    _Section('Demo controls', Icons.play_circle_outline, Icons.play_circle, 'Demo', short: 'Demo'),
+  ];
+
+  /// Phone bottom bar: the four pages used most, then "More" for the drawer.
+  static const _bottom = [0, 1, 4, 5];
+
+  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if (i != 9 || demoControls) i];
+
+  Widget _page(DocumentReference agency) => switch (_tab) {
+        0 => DashboardScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
+        1 => UnitsBoard(agency: agency),
+        2 => InboxList(agency: agency),
+        3 => IssuesList(agency: agency),
+        4 => VacanciesScreen(agency: agency),
+        5 => ListView(padding: pagePadding(context), children: [
+            const PageHeader(title: 'Repairs', subtitle: 'Reported by caretakers and tenants, newest first.'),
+            RepairList(
+              agency: agency,
+              canUpdate: true,
+              canCost: true,
+              query: agency.collection('repairs').orderBy('createdAt', descending: true).limit(200),
+            ),
+          ]),
+        6 => StatementsScreen(agency: agency),
+        7 => MessagesScreen(agency: agency),
+        8 => LandlordsScreen(agency: agency),
+        _ => DemoScreen(agency: agency),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final agency = FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
-    return Scaffold(
-      body: Row(children: [
-        NavigationRail(
-          selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          labelType: NavigationRailLabelType.all,
-          leading: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Icon(Icons.apartment, size: 32),
+    final agency = _agency;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 1000;
+    final phone = width < Breakpoints.phone;
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _agencyDoc,
+      builder: (context, snap) {
+        final name = (snap.data?.data()?['name'] as String?) ?? 'Rental manager';
+        final sidebar = _Sidebar(
+          agencyName: name,
+          sections: _sections,
+          visible: _visible,
+          current: _tab,
+          inDrawer: !wide,
+          onSelect: (i) {
+            if (!wide) Navigator.of(context).maybePop();
+            setState(() => _tab = i);
+          },
+        );
+        if (wide) {
+          return Scaffold(
+            body: Row(children: [
+              SizedBox(width: 256, child: sidebar),
+              VerticalDivider(width: 1, color: Theme.of(context).colorScheme.outlineVariant),
+              Expanded(child: _page(agency)),
+            ]),
+          );
+        }
+        final current = _sections[_tab];
+        final bottomIndex = _bottom.indexOf(_tab);
+        return Scaffold(
+          key: _scaffold,
+          appBar: AppBar(
+            titleSpacing: 4,
+            title: Row(children: [
+              const AppMark(size: 28),
+              const SizedBox(width: 10),
+              Flexible(child: Text(current.short ?? current.label, overflow: TextOverflow.ellipsis)),
+            ]),
+            actions: [
+              IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut()),
+              const SizedBox(width: 4),
+            ],
           ),
-          trailing: Padding(
-            padding: const EdgeInsets.only(top: 24),
-            child: IconButton(
-                tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut()),
-          ),
-          destinations: const [
-            NavigationRailDestination(icon: Icon(Icons.insights_outlined), label: Text('Overview')),
-            NavigationRailDestination(icon: Icon(Icons.grid_view), label: Text('Units')),
-            NavigationRailDestination(icon: Icon(Icons.move_to_inbox), label: Text('Unmatched')),
-            NavigationRailDestination(icon: Icon(Icons.rule), label: Text('To confirm')),
-            NavigationRailDestination(icon: Icon(Icons.meeting_room_outlined), label: Text('Vacancies')),
-            NavigationRailDestination(icon: Icon(Icons.build_outlined), label: Text('Repairs')),
-            NavigationRailDestination(icon: Icon(Icons.description_outlined), label: Text('Statements')),
-            NavigationRailDestination(icon: Icon(Icons.sms_outlined), label: Text('Messages')),
-            NavigationRailDestination(icon: Icon(Icons.person_outline), label: Text('Landlords')),
-            if (demoControls) NavigationRailDestination(icon: Icon(Icons.play_circle_outline), label: Text('Demo')),
-          ],
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: switch (_tab) {
-            0 => DashboardScreen(agency: agency),
-            1 => UnitsBoard(agency: agency),
-            2 => InboxList(agency: agency),
-            3 => IssuesList(agency: agency),
-            4 => VacanciesScreen(agency: agency),
-            5 => ListView(padding: const EdgeInsets.all(24), children: [
-                Text('Repairs', style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 12),
-                RepairList(
-                  agency: agency,
-                  canUpdate: true,
-                  canCost: true,
-                  query: agency.collection('repairs').orderBy('createdAt', descending: true).limit(200),
+          drawer: Drawer(width: 290, child: sidebar),
+          body: _page(agency),
+          bottomNavigationBar: phone
+              ? DecoratedBox(
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant))),
+                  child: NavigationBar(
+                    selectedIndex: bottomIndex < 0 ? _bottom.length : bottomIndex,
+                    onDestinationSelected: (i) {
+                      if (i == _bottom.length) {
+                        _scaffold.currentState?.openDrawer();
+                      } else {
+                        setState(() => _tab = _bottom[i]);
+                      }
+                    },
+                    destinations: [
+                      for (final i in _bottom)
+                        NavigationDestination(
+                          icon: Icon(_sections[i].icon),
+                          selectedIcon: Icon(_sections[i].selectedIcon),
+                          label: _sections[i].short ?? _sections[i].label,
+                        ),
+                      const NavigationDestination(icon: Icon(Icons.menu), selectedIcon: Icon(Icons.menu_open), label: 'More'),
+                    ],
+                  ),
+                )
+              : null,
+        );
+      },
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.agencyName,
+    required this.sections,
+    required this.visible,
+    required this.current,
+    required this.onSelect,
+    this.inDrawer = false,
+  });
+  final String agencyName;
+  final List<_Section> sections;
+  final List<int> visible;
+  final int current;
+  final ValueChanged<int> onSelect;
+  final bool inDrawer;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = context.brand;
+    final scheme = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final user = FirebaseAuth.instance.currentUser;
+    final email = user?.email ?? '';
+    final initials = email.isEmpty ? '?' : email[0].toUpperCase();
+
+    Widget item(int i) {
+      final s = sections[i];
+      final on = i == current;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        child: Material(
+          color: on ? b.primarySoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(b.radiusMd),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(b.radiusMd),
+            onTap: () => onSelect(i),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                Icon(on ? s.selectedIcon : s.icon, size: 20, color: on ? scheme.primary : b.textMuted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(s.label,
+                      style: t.bodyMedium?.copyWith(
+                          color: on ? scheme.primary : scheme.onSurface, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
                 ),
               ]),
-            6 => StatementsScreen(agency: agency),
-            7 => MessagesScreen(agency: agency),
-            8 => LandlordsScreen(agency: agency),
-            _ => DemoScreen(agency: agency),
-          },
+            ),
+          ),
         ),
-      ]),
+      );
+    }
+
+    final groups = <String, List<int>>{};
+    for (final i in visible) {
+      (groups[sections[i].group] ??= []).add(i);
+    }
+    return Material(
+      color: scheme.surface,
+      child: SafeArea(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 16, 12),
+            child: Row(children: [
+              const AppMark(size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(agencyName, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text('Rental manager', style: t.bodySmall),
+                ]),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(color: b.primarySoft, borderRadius: BorderRadius.circular(b.radiusSm)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  child: Text('Office', style: t.labelSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ]),
+          ),
+          Expanded(
+            child: ListView(padding: const EdgeInsets.only(bottom: 12), children: [
+              for (final e in groups.entries) ...[
+                if (e.key.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 16, 6),
+                    child: Text(e.key.toUpperCase(),
+                        style: t.labelSmall?.copyWith(color: b.textMuted, letterSpacing: 0.8, fontWeight: FontWeight.w700)),
+                  ),
+                for (final i in e.value) item(i),
+              ],
+            ]),
+          ),
+          Divider(height: 1, color: scheme.outlineVariant),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: b.primarySoft,
+                child: Text(initials, style: t.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.primary)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(email, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  Text('Agency office', style: t.bodySmall),
+                ]),
+              ),
+              IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: () => FirebaseAuth.instance.signOut()),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -137,66 +329,84 @@ class _UnitsBoardState extends State<UnitsBoard> {
         for (final u in shown) {
           groups.putIfAbsent(u.propertyId, () => []).add(u);
         }
+        final pad = pagePadding(context);
+        final phone = isPhone(context);
         return CustomScrollView(slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Units and balances', style: Theme.of(context).textTheme.headlineSmall),
-                const SizedBox(height: 2),
-                Text('Balances computed from the ledger',
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 16),
+              padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const PageHeader(title: 'Units and balances', subtitle: 'Every unit, its tenant and what they owe, from the ledger.'),
                 _Summary(units: all, now: now),
                 const SizedBox(height: 16),
-                Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  SizedBox(
-                    width: 240,
-                    child: TextField(
-                      decoration: const InputDecoration(
-                          isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Unit or tenant', border: OutlineInputBorder()),
-                      onChanged: (v) => setState(() => _query = v),
+                Panel(
+                  padding: EdgeInsets.all(phone ? 12 : 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      SizedBox(
+                        width: phone ? double.infinity : 280,
+                        child: TextField(
+                          decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search unit or tenant'),
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ),
+                      SizedBox(
+                        width: phone ? double.infinity : 320,
+                        child: DropdownButtonFormField<String?>(
+                          initialValue: _property,
+                          isExpanded: true,
+                          decoration: const InputDecoration(prefixIcon: Icon(Icons.apartment_outlined, size: 20)),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('All properties')),
+                            for (final e in properties.entries)
+                              DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: (v) => setState(() => _property = v),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
+                    ChipRow<Filter>(
+                      options: const {
+                        Filter.all: 'All',
+                        Filter.arrears: 'In arrears',
+                        Filter.credit: 'In credit',
+                        Filter.notOccupied: 'Vacant / not rented',
+                      },
+                      selected: _filter,
+                      onSelected: (f) => setState(() => _filter = f),
                     ),
-                  ),
-                  DropdownButton<String?>(
-                    value: _property,
-                    hint: const Text('All properties'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('All properties')),
-                      for (final e in properties.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
-                    ],
-                    onChanged: (v) => setState(() => _property = v),
-                  ),
-                  SegmentedButton<Filter>(
-                    segments: const [
-                      ButtonSegment(value: Filter.all, label: Text('All')),
-                      ButtonSegment(value: Filter.arrears, label: Text('In arrears')),
-                      ButtonSegment(value: Filter.credit, label: Text('In credit')),
-                      ButtonSegment(value: Filter.notOccupied, label: Text('Vacant / not rented')),
-                    ],
-                    selected: {_filter},
-                    onSelectionChanged: (s) => setState(() => _filter = s.first),
-                  ),
-                  Text('${shown.length} of ${all.length} units'),
-                ]),
-                const SizedBox(height: 8),
-                const _Legend(),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 16, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      Text('${shown.length} of ${all.length} units',
+                          style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      const _Legend(),
+                    ]),
+                  ]),
+                ),
               ]),
             ),
           ),
           for (final g in groups.entries) ...[
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-                child: Text('${properties[g.key]}  ·  ${g.value.length} units',
-                    style: Theme.of(context).textTheme.titleMedium),
+                padding: EdgeInsets.fromLTRB(pad.left, 22, pad.right, 10),
+                child: Row(children: [
+                  Icon(Icons.apartment_outlined, size: 18, color: context.brand.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(properties[g.key] ?? g.key,
+                        overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  ),
+                  Text('${g.value.length} units', style: Theme.of(context).textTheme.bodySmall),
+                ]),
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: EdgeInsets.symmetric(horizontal: pad.left),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 210, mainAxisExtent: 92, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: phone ? 200 : 230, mainAxisExtent: 104, mainAxisSpacing: 10, crossAxisSpacing: 10),
                 delegate: SliverChildListDelegate(
                     [for (final u in g.value) _UnitTile(unit: u, now: now, agency: widget.agency)]),
               ),
@@ -232,24 +442,30 @@ class _Summary extends StatelessWidget {
     final arrears = debtors.fold<int>(0, (s, u) => s + u.balance.totalCents);
     final credit = units.where((u) => u.balance.totalCents < 0).fold<int>(0, (s, u) => s + u.balance.totalCents);
     final over60 = debtors.where((u) => u.balance.ageing(now) == Ageing.d60plus).fold<int>(0, (s, u) => s + u.balance.totalCents);
-    Widget tile(String label, String value, [String? sub]) => Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(label, style: Theme.of(context).textTheme.labelMedium),
-              const SizedBox(height: 4),
-              Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-              if (sub != null) Text(sub, style: Theme.of(context).textTheme.bodySmall),
-            ]),
-          ),
-        );
-    return Wrap(spacing: 12, runSpacing: 12, children: [
-      tile('Occupancy', '${(occupied * 100 / (rentable == 0 ? 1 : rentable)).round()}%', '$occupied of $rentable rentable units'),
-      tile('Owed by tenants', kes(arrears), '${debtors.length} tenants in arrears'),
-      tile('Of which 60+ days', kes(over60)),
-      tile('Tenants in credit', kes(-credit), 'paid ahead'),
-      tile('Vacant / not rented', '${units.length - occupied}', 'of ${units.length} units'),
+    return StatGrid(maxAcross: 5, children: [
+      StatCard(
+          icon: Icons.home_work_outlined,
+          label: 'Occupancy',
+          value: '${(occupied * 100 / (rentable == 0 ? 1 : rentable)).round()}%',
+          caption: '$occupied of $rentable rentable units'),
+      StatCard(
+          icon: Icons.account_balance_wallet_outlined,
+          label: 'Owed by tenants',
+          value: kes(arrears),
+          caption: '${debtors.length} tenants in arrears',
+          tone: arrears > 0 ? StatTone.bad : StatTone.normal),
+      StatCard(
+          icon: Icons.hourglass_bottom,
+          label: 'Of which 60+ days',
+          value: kes(over60),
+          caption: 'oldest debts',
+          tone: over60 > 0 ? StatTone.attention : StatTone.normal),
+      StatCard(icon: Icons.savings_outlined, label: 'Tenants in credit', value: kes(-credit), caption: 'paid ahead', tone: StatTone.good),
+      StatCard(
+          icon: Icons.meeting_room_outlined,
+          label: 'Vacant / not rented',
+          value: '${units.length - occupied}',
+          caption: 'of ${units.length} units'),
     ]);
   }
 }
@@ -257,11 +473,11 @@ class _Summary extends StatelessWidget {
 class _Legend extends StatelessWidget {
   const _Legend();
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 14, children: [
+  Widget build(BuildContext context) => Wrap(spacing: 14, runSpacing: 4, children: [
         for (final a in Ageing.values)
           Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 10, height: 10, decoration: BoxDecoration(color: ageingColor(a), shape: BoxShape.circle)),
-            const SizedBox(width: 4),
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: ageingColor(a), shape: BoxShape.circle)),
+            const SizedBox(width: 5),
             Text(a.label, style: Theme.of(context).textTheme.bodySmall),
           ]),
       ]);
@@ -276,40 +492,73 @@ class _UnitTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = unit.balance.ageing(now);
-    final color = unit.occupied ? ageingColor(a) : Colors.grey.shade400;
+    final b = context.brand;
+    final scheme = Theme.of(context).colorScheme;
+    final color = unit.occupied ? ageingColor(a) : b.borderStrong;
     final t = Theme.of(context).textTheme;
+    final r = BorderRadius.circular(b.radiusMd);
+    final owes = unit.balance.totalCents;
     return Material(
-      color: unit.occupied ? color.withValues(alpha: 0.07) : Colors.grey.shade100,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8), side: BorderSide(color: color.withValues(alpha: 0.5))),
+      color: unit.occupied ? scheme.surface : b.surfaceAlt,
+      borderRadius: r,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => showDialog(context: context, builder: (_) => UnitDetail(unit: unit, agency: agency)),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text(unit.code, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        borderRadius: r,
+        onTap: () => showUnitDetail(context, unit: unit, agency: agency),
+        child: Ink(
+          decoration: BoxDecoration(borderRadius: r, border: Border.all(color: scheme.outlineVariant)),
+          child: ClipRRect(
+            borderRadius: r,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(width: 4, color: color),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Text(unit.code, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                      const Spacer(),
+                      if (unit.status == 'notice')
+                        StatusPill(label: 'Notice', color: b.warning)
+                      else if (!unit.occupied)
+                        StatusPill(label: unit.statusLabel, color: b.textMuted)
+                      else if (owes != 0)
+                        StatusPill(label: a.label, color: color),
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(unit.tenantName ?? (unit.occupied ? '' : 'No tenant'),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+                    const Spacer(),
+                    if (unit.occupied)
+                      Text(owes == 0 ? 'Paid up' : (owes < 0 ? '${kes(-owes)} credit' : kes(owes)),
+                          style: t.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: owes > 0 ? color : (owes < 0 ? ageingColor(Ageing.credit) : ageingColor(Ageing.clear)),
+                              fontFeatures: const [FontFeature.tabularFigures()]))
+                    else
+                      Text('${kes(unit.baseRentCents)} / month', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
             ]),
-            Text(unit.status == 'notice' ? 'Notice · ${unit.tenantName ?? ''}' : unit.tenantName ?? unit.statusLabel,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
-            const Spacer(),
-            if (unit.occupied)
-              Row(children: [
-                Text(unit.balance.totalCents == 0 ? 'Paid up' : kes(unit.balance.totalCents),
-                    style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: color)),
-                const Spacer(),
-                if (unit.balance.totalCents != 0) Text(a.label, style: t.labelSmall?.copyWith(color: color)),
-              ])
-            else
-              Text(unit.statusLabel, style: t.labelMedium?.copyWith(color: Colors.grey.shade700)),
-          ]),
+          ),
         ),
       ),
     );
   }
+}
+
+/// The unit's page: a dialog on wide screens, full screen on phones.
+Future<void> showUnitDetail(BuildContext context, {required Unit unit, required DocumentReference agency}) {
+  if (isPhone(context)) {
+    return Navigator.of(context).push(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(unit.code)),
+        body: Padding(padding: const EdgeInsets.all(16), child: UnitDetailBody(unit: unit, agency: agency)),
+      ),
+    ));
+  }
+  return showDialog(context: context, builder: (_) => UnitDetail(unit: unit, agency: agency));
 }
 
 class UnitDetail extends StatelessWidget {
@@ -328,14 +577,37 @@ class UnitDetail extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Text(unit.code, style: t.headlineSmall),
-              const SizedBox(width: 12),
-              Chip(label: Text(unit.statusLabel)),
               const Spacer(),
               IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
             ]),
+            Expanded(child: UnitDetailBody(unit: unit, agency: agency)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// What a unit's page shows: who lives there, what to do next, balance and ledger.
+class UnitDetailBody extends StatelessWidget {
+  final Unit unit;
+  final DocumentReference agency;
+  const UnitDetailBody({super.key, required this.unit, required this.agency});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final b = context.brand;
+    final owes = unit.balance.totalCents;
+    final color = owes > 0 ? ageingColor(unit.balance.ageing(DateTime.now())) : (owes < 0 ? ageingColor(Ageing.credit) : ageingColor(Ageing.clear));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              StatusPill(label: unit.statusLabel, color: unit.occupied ? b.success : b.textMuted),
+              if (unit.tenantName != null) Text(unit.tenantName!, style: t.titleMedium),
+            ]),
+            const SizedBox(height: 6),
             Text([unit.propertyName, unit.floor, 'use: ${unit.use}', 'rent ${kes(unit.baseRentCents)}'].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
                 style: t.bodySmall),
-            if (unit.tenantName != null) Text('Tenant: ${unit.tenantName}', style: t.bodyMedium),
             if (unit.moveOutDate != null) Text('Notice given: moves out ${unit.moveOutDate}', style: t.bodyMedium),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -370,15 +642,19 @@ class UnitDetail extends StatelessWidget {
                 ),
               StatusActions(agency: agency, unitId: unit.code, status: unit.status),
             ]),
-            const SizedBox(height: 12),
-            Wrap(spacing: 24, children: [
-              _kv(context, 'Balance', kes(unit.balance.totalCents)),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: b.surfaceAlt, borderRadius: BorderRadius.circular(b.radiusMd)),
+              child: Wrap(spacing: 28, runSpacing: 10, children: [
+              _kv(context, 'Balance', kes(unit.balance.totalCents), color: color),
               _kv(context, 'Rent', kes(unit.balance.rentCents)),
               _kv(context, 'Water', kes(unit.balance.waterCents)),
               _kv(context, 'Oldest unpaid', unit.balance.oldestUnpaidPeriod ?? '—'),
-            ]),
-            const Divider(height: 28),
-            Text('Ledger (append-only)', style: t.titleSmall),
+            ])),
+            const SizedBox(height: 16),
+            Text('Ledger', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             Expanded(
               child: unit.leaseId == null
@@ -397,6 +673,8 @@ class UnitDetail extends StatelessWidget {
                           ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
                         var running = 0;
                         return SingleChildScrollView(
+                          child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
                           child: DataTable(
                             headingRowHeight: 32,
                             columnSpacing: 28,
@@ -420,19 +698,16 @@ class UnitDetail extends StatelessWidget {
                                 ]),
                             ],
                           ),
-                        );
+                        ));
                       },
                     ),
             ),
-          ]),
-        ),
-      ),
-    );
+          ]);
   }
 
-  Widget _kv(BuildContext context, String k, String v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _kv(BuildContext context, String k, String v, {Color? color}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(k, style: Theme.of(context).textTheme.labelSmall),
-        Text(v, style: Theme.of(context).textTheme.titleMedium),
+        Text(v, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: color)),
       ]);
 }
 
@@ -488,11 +763,13 @@ class _SimpleList extends StatelessWidget {
           if (snap.hasError) return Center(child: Text('${snap.error}'));
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final docs = snap.data!.docs;
-          return ListView(padding: const EdgeInsets.all(24), children: [
-            Text('$title (${docs.length})', style: Theme.of(context).textTheme.headlineSmall),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 12),
-            for (final d in docs) Card(margin: const EdgeInsets.only(bottom: 6), child: tile(d)),
+          return ListView(padding: pagePadding(context), children: [
+            PageHeader(
+                title: title,
+                subtitle: subtitle,
+                leading: StatusPill(label: '${docs.length}', color: Theme.of(context).colorScheme.primary)),
+            if (docs.isEmpty) const Panel(child: EmptyState(icon: Icons.done_all, line: 'Nothing here. All clear.')),
+            for (final d in docs) Padding(padding: const EdgeInsets.only(bottom: 8), child: Card(child: tile(d))),
           ]);
         },
       );

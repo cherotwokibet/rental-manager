@@ -3,6 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'board.dart' show ageingColor;
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 import 'repairs.dart';
 import 'vacancies.dart' show StatusActions;
 
@@ -48,7 +51,8 @@ class _CaretakerHomeState extends State<CaretakerHome> {
     final units = agency.collection('units').where('propertyId', isEqualTo: _property).orderBy('code');
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Caretaker'),
+        titleSpacing: 12,
+        title: const Row(children: [AppMark(size: 28), SizedBox(width: 10), Text('Caretaker')]),
         actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
         bottom: PreferredSize(preferredSize: const Size.fromHeight(48), child: picker),
       ),
@@ -68,9 +72,9 @@ class _CaretakerHomeState extends State<CaretakerHome> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.door_front_door_outlined), label: 'Units'),
-          NavigationDestination(icon: Icon(Icons.water_drop_outlined), label: 'Meters'),
-          NavigationDestination(icon: Icon(Icons.build_outlined), label: 'Repairs'),
+          NavigationDestination(icon: Icon(Icons.door_front_door_outlined), selectedIcon: Icon(Icons.door_front_door), label: 'Units'),
+          NavigationDestination(icon: Icon(Icons.water_drop_outlined), selectedIcon: Icon(Icons.water_drop), label: 'Meters'),
+          NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Repairs'),
         ],
       ),
     );
@@ -92,17 +96,32 @@ class _Units extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final units = snap.data!.docs.map(Unit.fromDoc).toList();
         final empty = units.where((u) => !u.occupied && u.status != 'not_rented').length;
-        return ListView(padding: const EdgeInsets.all(12), children: [
-          Text('${units.length} units · $empty empty', style: t.bodySmall),
+        final b = context.brand;
+        final owing = units.where((u) => u.occupied && u.balance.totalCents > 0).length;
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
+          StatGrid(maxAcross: 3, children: [
+            StatCard(icon: Icons.door_front_door_outlined, label: 'Units', value: '${units.length}'),
+            StatCard(icon: Icons.meeting_room_outlined, label: 'Empty', value: '$empty', tone: empty > 0 ? StatTone.attention : StatTone.normal),
+            StatCard(icon: Icons.account_balance_wallet_outlined, label: 'Owing rent', value: '$owing', tone: owing > 0 ? StatTone.bad : StatTone.normal),
+          ]),
+          const SizedBox(height: 14),
           for (final u in units)
-            Card(
-              margin: const EdgeInsets.only(top: 6),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(b.radiusMd), side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+              clipBehavior: Clip.antiAlias,
               child: ListTile(
-                title: Text('${u.code}  ${u.tenantName ?? ''}'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                leading: CodeBadge(u.code),
+                title: Text(u.tenantName ?? (u.occupied ? '' : 'No tenant')),
                 subtitle: Text(u.status == 'notice' ? 'Notice: moves out ${u.moveOutDate}' : u.statusLabel),
                 trailing: u.occupied && u.balance.totalCents > 0
-                    ? Text(kes(u.balance.totalCents), style: t.bodyMedium?.copyWith(color: const Color(0xFFC05621)))
-                    : null,
+                    ? Text(kes(u.balance.totalCents),
+                        style: t.titleSmall?.copyWith(color: ageingColor(u.balance.ageing(DateTime.now())), fontWeight: FontWeight.w700))
+                    : (u.occupied ? StatusPill(label: 'Paid up', color: b.success) : StatusPill(label: u.statusLabel, color: b.textMuted)),
                 onTap: () => showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
@@ -110,6 +129,7 @@ class _Units extends StatelessWidget {
                     padding: const EdgeInsets.all(20),
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(u.code, style: t.headlineSmall),
+                      const SizedBox(height: 2),
                       Text([u.statusLabel, u.floor, u.tenantName].whereType<String>().join(' · '), style: t.bodyMedium),
                       const SizedBox(height: 16),
                       StatusActions(agency: agency, unitId: u.code, status: u.status),
@@ -129,7 +149,7 @@ class _Units extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
+            )),
         ]);
       },
     );
@@ -150,6 +170,7 @@ class _Readings extends StatelessWidget {
         title: Text('${u.code} water meter'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (last != null) Text('Last reading: $last m³'),
+          const SizedBox(height: 12),
           TextField(
             controller: c,
             autofocus: true,
@@ -194,17 +215,28 @@ class _Readings extends StatelessWidget {
             (byUnit[r['unitId'] as String] ??= []).add(r);
           }
           final done = list.where((u) => (byUnit[u.code] ?? []).any((r) => r['period'] == period)).length;
-          return ListView(padding: const EdgeInsets.all(12), children: [
-            Text('Water readings for $period', style: t.titleMedium),
+          return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
+            Panel(
+              title: 'Water readings for $period',
+              action: Text('$done / ${list.length}', style: t.titleMedium?.copyWith(color: Theme.of(context).colorScheme.primary)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: agency.collection('properties').doc(propertyId).snapshots(),
               builder: (context, p) => p.data?.data()?['waterRateCents'] == null
                   ? Text('This building is not billed by meter; readings are kept for reference.', style: t.bodySmall)
                   : Text('Billed at ${kes((p.data!['waterRateCents'] as num).toInt())} per m³.', style: t.bodySmall),
             ),
-            LinearProgressIndicator(value: list.isEmpty ? 0 : done / list.length),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(minHeight: 8, value: list.isEmpty ? 0 : done / list.length),
+            ),
+            const SizedBox(height: 8),
             Text('$done of ${list.length} occupied units read. Readings save on the phone and send when there is signal.',
                 style: t.bodySmall),
+              ]),
+            ),
+            const SizedBox(height: 8),
             for (final u in list)
               Builder(builder: (context) {
                 final rows = [...(byUnit[u.code] ?? [])]..sort((a, b) => (b['period'] as String).compareTo(a['period']));
@@ -213,9 +245,10 @@ class _Readings extends StatelessWidget {
                 final status = now?.data()['status'] as String?;
                 final pending = now?.metadata.hasPendingWrites == true;
                 return Card(
-                  margin: const EdgeInsets.only(top: 6),
+                  margin: const EdgeInsets.only(top: 8),
                   child: ListTile(
-                    title: Text(u.code),
+                    leading: CodeBadge(u.code),
+                    title: Text(u.tenantName ?? u.code),
                     subtitle: Text(now == null
                         ? (last == null ? 'No reading yet' : 'Last: ${last['readingM3']} m³ (${last['period']})')
                         : pending
@@ -230,7 +263,7 @@ class _Readings extends StatelessWidget {
                         ? FilledButton.tonal(
                             onPressed: () => _enter(context, u, period, last?['readingM3'] as num?), child: const Text('Read'))
                         : Icon(status == 'check' ? Icons.error_outline : (pending ? Icons.cloud_upload_outlined : Icons.check_circle),
-                            color: status == 'check' ? const Color(0xFFC05621) : const Color(0xFF2F855A)),
+                            color: status == 'check' ? context.brand.warning : context.brand.success),
                   ),
                 );
               }),

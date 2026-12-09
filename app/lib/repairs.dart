@@ -6,14 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'models.dart' show kes;
+import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 
 const repairStatusLabel = {'open': 'Reported', 'in_progress': 'Being fixed', 'done': 'Fixed', 'cancelled': 'Cancelled'};
 
 Color repairColor(String s) => switch (s) {
-      'open' => const Color(0xFFC05621),
-      'in_progress' => const Color(0xFF2B6CB0),
-      'done' => const Color(0xFF2F855A),
+      'open' => const Color(0xFFC2410C),
+      'in_progress' => const Color(0xFF1D5FBF),
+      'done' => const Color(0xFF28622A),
       _ => Colors.grey,
     };
 
@@ -51,25 +52,22 @@ class RepairList extends StatelessWidget {
         if (snap.hasError) return Text('${snap.error}');
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final docs = snap.data!.docs;
-        if (docs.isEmpty) return Padding(padding: const EdgeInsets.all(8), child: Text(empty, style: t.bodyMedium));
+        if (docs.isEmpty) return Panel(child: EmptyState(icon: Icons.handyman_outlined, line: empty));
         return Column(children: [
           for (final d in docs)
             Card(
-              margin: const EdgeInsets.only(bottom: 8),
+              margin: const EdgeInsets.only(bottom: 10),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Expanded(child: Text('${d['unitId']} · ${d['title']}', style: t.titleSmall)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                          color: repairColor(d['status']).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                      child: Text(repairStatusLabel[d['status']] ?? d['status'],
-                          style: t.labelSmall?.copyWith(color: repairColor(d['status']))),
-                    ),
+                    CodeBadge('${d['unitId']}'),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('${d['title']}', style: t.titleSmall)),
+                    StatusPill(label: repairStatusLabel[d['status']] ?? d['status'], color: repairColor(d['status'])),
                   ]),
-                  if ((d.data()['description'] ?? '').toString().isNotEmpty) Text(d['description'], style: t.bodySmall),
+                  const SizedBox(height: 8),
+                  if ((d.data()['description'] ?? '').toString().isNotEmpty) Text(d['description'], style: t.bodyMedium),
                   Text('Reported ${(d['createdAt'] as String).substring(0, 10)} by ${d['reportedByRole']}'
                       '${(d.data()['photoPaths'] as List?)?.isNotEmpty == true ? ' · ${(d['photoPaths'] as List).length} photo(s)' : ''}',
                       style: t.labelSmall),
@@ -184,6 +182,7 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
         Text('Report a repair · ${widget.unitId}', style: t.titleLarge),
         const SizedBox(height: 12),
         TextField(controller: _title, decoration: const InputDecoration(labelText: 'What needs fixing?', hintText: 'e.g. Kitchen tap leaking')),
+        const SizedBox(height: 12),
         TextField(controller: _desc, maxLines: 3, decoration: const InputDecoration(labelText: 'Details (optional)')),
         const SizedBox(height: 12),
         Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -255,16 +254,19 @@ class _CostDialogState extends State<_CostDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Paid by the landlord: deducted on their statement for the month below.',
               style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
           TextField(
             controller: _amount,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Cost', prefixText: 'KES '),
           ),
+          const SizedBox(height: 12),
           TextField(controller: _what, decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)')),
+          const SizedBox(height: 12),
           TextField(controller: _period, decoration: const InputDecoration(labelText: 'Statement month (YYYY-MM)')),
           if (_error != null) Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ]),
       ),

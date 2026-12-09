@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 import 'repairs.dart';
 import 'statements.dart' show functions;
 
@@ -26,7 +28,8 @@ class _TenantHomeState extends State<TenantHome> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('My home · ${widget.unitId}'),
+        titleSpacing: 12,
+        title: Row(children: [const AppMark(size: 28), const SizedBox(width: 10), Text('My home · ${widget.unitId}')]),
         actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
       ),
       body: switch (_tab) {
@@ -52,9 +55,10 @@ class _TenantHomeState extends State<TenantHome> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Balance'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Statement'),
-          NavigationDestination(icon: Icon(Icons.build_outlined), label: 'Repairs'),
+          NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Balance'),
+          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Statement'),
+          NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Repairs'),
         ],
       ),
     );
@@ -75,21 +79,54 @@ class _Overview extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final b = Balance.fromMap((snap.data!.data()?['balance'] as Map?)?.cast<String, dynamic>());
         final owes = b.totalCents > 0;
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          Card(
-            color: owes ? const Color(0xFFFFF4E5) : const Color(0xFFE8F5EE),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(owes ? 'You owe' : (b.totalCents < 0 ? 'You are paid ahead by' : 'All paid up'), style: t.titleMedium),
-                if (b.totalCents != 0)
-                  Text(kes(b.totalCents.abs()), style: t.displaySmall?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                if (owes) Text('Rent ${kes(b.rentCents)} · Water ${kes(b.waterCents)}'
-                      '${b.totalCents - b.rentCents - b.waterCents != 0 ? ' · Other ${kes(b.totalCents - b.rentCents - b.waterCents)}' : ''}', style: t.bodyMedium),
-                if (owes && b.oldestUnpaidPeriod != null) Text('Oldest unpaid month: ${b.oldestUnpaidPeriod}', style: t.bodySmall),
-              ]),
+        final scheme = Theme.of(context).colorScheme;
+        final brand = context.brand;
+        final on = scheme.onPrimary;
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(brand.radiusCard + 4),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: owes
+                    ? [scheme.primary, Color.lerp(scheme.primary, Colors.black, 0.4)!]
+                    : [brand.success, Color.lerp(brand.success, Colors.black, 0.35)!],
+              ),
             ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Text(owes ? 'You owe' : (b.totalCents < 0 ? 'You are paid ahead by' : 'All paid up'),
+                    style: t.titleMedium?.copyWith(color: on.withValues(alpha: 0.9))),
+                const Spacer(),
+                Icon(owes ? Icons.account_balance_wallet_outlined : Icons.verified_outlined, color: brand.accent),
+              ]),
+              const SizedBox(height: 6),
+              Text(b.totalCents == 0 ? 'KES 0' : kes(b.totalCents.abs()),
+                  style: t.displaySmall?.copyWith(color: on, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
+              if (owes) ...[
+                const SizedBox(height: 14),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final (k, v) in [
+                    ('Rent', b.rentCents),
+                    ('Water', b.waterCents),
+                    if (b.totalCents - b.rentCents - b.waterCents != 0) ('Other', b.totalCents - b.rentCents - b.waterCents),
+                  ])
+                    DecoratedBox(
+                      decoration: BoxDecoration(color: on.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        child: Text('$k ${kes(v)}', style: t.labelMedium?.copyWith(color: on)),
+                      ),
+                    ),
+                ]),
+                if (b.oldestUnpaidPeriod != null) ...[
+                  const SizedBox(height: 10),
+                  Text('Oldest unpaid month: ${b.oldestUnpaidPeriod}', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.8))),
+                ],
+              ],
+            ]),
           ),
           const SizedBox(height: 12),
           FutureBuilder<Map<String, dynamic>>(
@@ -99,13 +136,14 @@ class _Overview extends StatelessWidget {
               final p = s.data!;
               return Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('How to pay', style: t.titleMedium),
-                    const SizedBox(height: 8),
+                  padding: const EdgeInsets.all(18),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text('How to pay', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
                     if (p['payInApp'] == true) ...[
                       FilledButton.icon(
-                        icon: const Icon(Icons.phone_android),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                        icon: const Icon(Icons.phone_iphone),
                         label: const Text('Pay with M-Pesa'),
                         onPressed: () => showModalBottomSheet(
                           context: context,
@@ -114,15 +152,22 @@ class _Overview extends StatelessWidget {
                               agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 8),
                       Text('You get a prompt on your phone: enter your M-Pesa PIN to pay. Or pay from M-Pesa yourself:',
                           style: t.bodySmall),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
                     ],
-                    Text('M-Pesa › Lipa na M-Pesa › Pay Bill', style: t.bodyMedium),
-                    const SizedBox(height: 8),
-                    _row(t, 'Business number', p['paybill'] ?? 'Ask the office'),
-                    _row(t, 'Account number', p['account']),
+                    Text('M-Pesa › Lipa na M-Pesa › Pay Bill', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(color: context.brand.surfaceAlt, borderRadius: BorderRadius.circular(context.brand.radiusMd)),
+                      child: Column(children: [
+                        _row(t, 'Business number', p['paybill'] ?? 'Ask the office'),
+                        const Divider(height: 14),
+                        _row(t, 'Account number', p['account']),
+                      ]),
+                    ),
                     const SizedBox(height: 8),
                     Text('Rent is due by the ${p['dueDay']}th. Your payment shows here within a minute and you get an SMS receipt.',
                         style: t.bodySmall),
@@ -145,15 +190,19 @@ class _Overview extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Recent payments', style: t.titleMedium),
+                    Text('Recent payments', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
                     if (s.hasError) Text('${s.error}', style: t.bodySmall),
                     if (docs.isEmpty && !s.hasError) Text('None yet.', style: t.bodySmall),
                     for (final d in docs)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.check_circle_outline, color: Color(0xFF2F855A)),
-                        title: Text(kes((d['amountCents'] as num).toInt())),
+                        leading: CircleAvatar(
+                            radius: 16,
+                            backgroundColor: context.brand.success.withValues(alpha: 0.12),
+                            child: Icon(Icons.check, size: 18, color: context.brand.success)),
+                        title: Text(kes((d['amountCents'] as num).toInt()), style: t.titleSmall),
                         subtitle: Text('${(d['paidAt'] as String).substring(0, 10)} · ${switch (d['method']) {
                               'mpesa' || 'import' => 'M-Pesa',
                               'bank' => 'Bank',
@@ -175,7 +224,7 @@ class _Overview extends StatelessWidget {
   Widget _row(TextTheme t, String k, String v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
-          SizedBox(width: 150, child: Text(k, style: t.bodyMedium)),
+          Expanded(child: Text(k, style: t.bodyMedium)),
           SelectableText(v, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
         ]),
       );
@@ -211,7 +260,7 @@ class _Statement extends StatelessWidget {
               title: Text(l.description ?? '${l.typeLabel} · ${l.account}'),
               subtitle: Text('${l.effectiveAt.substring(0, 10)} · balance ${kes(bal)}'),
               trailing: Text(l.amountCents < 0 ? '−${kes(-l.amountCents)}' : kes(l.amountCents),
-                  style: t.titleSmall?.copyWith(color: l.amountCents < 0 ? const Color(0xFF2F855A) : null)),
+                  style: t.titleSmall?.copyWith(color: l.amountCents < 0 ? context.brand.success : null)),
             ),
         ]);
       },
@@ -271,6 +320,7 @@ class _PaySheetState extends State<_PaySheet> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
           ),
+          const SizedBox(height: 12),
           TextField(
             controller: _phone,
             keyboardType: TextInputType.phone,
@@ -278,7 +328,7 @@ class _PaySheetState extends State<_PaySheet> {
                 labelText: 'M-Pesa number (optional)', helperText: 'Leave empty to use the number the office has for you'),
           ),
           if (_error != null)
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.red))),
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
           const SizedBox(height: 16),
           FilledButton(onPressed: _busy ? null : _pay, child: Text(_busy ? 'Sending…' : 'Send the prompt to my phone')),
         ] else
@@ -288,9 +338,9 @@ class _PaySheetState extends State<_PaySheet> {
               final d = s.data?.data();
               final status = d?['status'] ?? 'pending';
               final (IconData icon, Color color, String text) = switch (status) {
-                'paid' => (Icons.check_circle, const Color(0xFF2F855A), 'Paid ${kes((d!['paidCents'] as num).toInt())}. Receipt ${d['receipt']}. Your balance is updated.'),
-                'pending' => (Icons.phone_android, const Color(0xFF2B6CB0), 'Check your phone ($_sentTo) and enter your M-Pesa PIN.'),
-                _ => (Icons.error_outline, const Color(0xFFC05621), '${d?['resultText'] ?? 'Not paid'}. Nothing was taken from your M-Pesa.'),
+                'paid' => (Icons.check_circle, context.brand.success, 'Paid ${kes((d!['paidCents'] as num).toInt())}. Receipt ${d['receipt']}. Your balance is updated.'),
+                'pending' => (Icons.phone_android, context.brand.info, 'Check your phone ($_sentTo) and enter your M-Pesa PIN.'),
+                _ => (Icons.error_outline, context.brand.warning, '${d?['resultText'] ?? 'Not paid'}. Nothing was taken from your M-Pesa.'),
               };
               return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [

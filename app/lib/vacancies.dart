@@ -3,6 +3,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 
 /// Same rules as functions/src/domain/vacancy.ts.
@@ -106,7 +108,6 @@ class VacanciesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final now = DateTime.now();
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).snapshots(),
@@ -126,33 +127,38 @@ class VacanciesScreen extends StatelessWidget {
             0, (s, d) => s + rentLostCents(((d.data()['baseRentCents'] ?? 0) as num).toInt(), days(d)));
         final over30 = empty.where((d) => (days(d) ?? 0) > 30).length;
         final live = docs.where((d) => (d.data()['listing'] as Map?)?['live'] == true).length;
-        Widget stat(String k, String v, String sub) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(k, style: t.labelMedium),
-                  Text(v, style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-                  Text(sub, style: t.bodySmall),
-                ]),
-              ),
-            );
-        return ListView(padding: const EdgeInsets.all(24), children: [
-          Text('Vacancies', style: t.headlineSmall),
-          Text('Empty units, units under repair, and tenants who have given notice. '
-              'Advertise a unit to put it on the agency\'s listing app; it comes down when the unit is let or goes under repair.',
-              style: t.bodySmall),
-          const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            stat('Empty now', '${empty.length}', '${empty.where((d) => d['status'] == 'repair').length} under repair'),
-            stat('Notice given', '${docs.length - empty.length}', 'moving out soon'),
-            stat('Empty over 30 days', '$over30', 'units'),
-            stat('Rent lost so far', kes(lost), 'while these units sat empty'),
-            stat('Advertised', '$live', 'on the listing app'),
+        final underRepair = empty.where((d) => d['status'] == 'repair').length;
+        return ListView(padding: pagePadding(context), children: [
+          const PageHeader(
+            title: 'Vacancies',
+            subtitle: 'Empty units, repairs and tenants on notice. Advertised units go on the agency listing app.',
+          ),
+          StatGrid(maxAcross: 5, children: [
+            StatCard(icon: Icons.meeting_room_outlined, label: 'Empty now', value: '${empty.length}', caption: '$underRepair under repair'),
+            StatCard(
+                icon: Icons.logout,
+                label: 'Notice given',
+                value: '${docs.length - empty.length}',
+                caption: 'moving out soon',
+                tone: docs.length > empty.length ? StatTone.attention : StatTone.normal),
+            StatCard(
+                icon: Icons.hourglass_bottom,
+                label: 'Empty over 30 days',
+                value: '$over30',
+                caption: 'units',
+                tone: over30 > 0 ? StatTone.attention : StatTone.normal),
+            StatCard(
+                icon: Icons.trending_down,
+                label: 'Rent lost so far',
+                value: kes(lost),
+                caption: 'while these units sat empty',
+                tone: lost > 0 ? StatTone.bad : StatTone.normal),
+            StatCard(icon: Icons.campaign_outlined, label: 'Advertised', value: '$live', caption: 'on the listing app', tone: StatTone.good),
           ]),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           LeasesEnding(agency: agency),
-          const SizedBox(height: 4),
-          if (docs.isEmpty) const Text('No vacancies.'),
+          if (docs.isEmpty)
+            const Panel(child: EmptyState(icon: Icons.check_circle_outline, line: 'No vacancies. Every unit is let.')),
           for (final d in docs) _VacancyCard(agency: agency, doc: d, days: days(d)),
         ]);
       },
@@ -191,42 +197,54 @@ class _VacancyCardState extends State<_VacancyCard> {
       'repair' => 'Under repair${widget.days != null ? ' · empty ${widget.days} days' : ''}',
       _ => widget.days != null ? 'Empty ${widget.days} days (since ${d['vacantSince']})' : 'Empty · date not recorded',
     };
-    final warn = (widget.days ?? 0) > 30 ? const Color(0xFFC53030) : null;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+    final b = context.brand;
+    final long = (widget.days ?? 0) > 30;
+    final (pillText, pillColor) = switch (status) {
+      'notice' => ('On notice', b.warning),
+      'repair' => ('Under repair', b.info),
+      _ => (widget.days != null ? 'Empty ${widget.days} days' : 'Empty', long ? b.danger : b.textMuted),
+    };
+    final phone = isPhone(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
+        padding: EdgeInsets.all(phone ? 14 : 18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(widget.doc.id, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(width: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CodeBadge(widget.doc.id, width: 72),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text([d['propertyName'], d['floor'], d['use']].whereType<String>().join(' · '),
-                  style: t.bodySmall, overflow: TextOverflow.ellipsis),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text([d['propertyName'], d['floor']].whereType<String>().join(' · '),
+                    style: t.titleSmall, overflow: TextOverflow.ellipsis),
+                Text([d['use'], statusText].whereType<String>().join(' · '), style: t.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+              ]),
             ),
-            Text('${kes(rent)} / month', style: t.titleSmall),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('${kes(rent)}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('per month', style: t.bodySmall),
+            ]),
           ]),
-          const SizedBox(height: 4),
-          Row(children: [
-            Expanded(child: Text(statusText, style: t.bodyMedium?.copyWith(color: warn))),
-            if (status != 'notice' && widget.days != null)
-              Text('${kes(rentLostCents(rent, widget.days))} lost', style: t.bodySmall?.copyWith(color: warn)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            StatusPill(label: pillText, color: pillColor),
+            if (status != 'notice' && widget.days != null && rentLostCents(rent, widget.days) > 0)
+              StatusPill(label: '${kes(rentLostCents(rent, widget.days))} lost', color: b.danger, icon: Icons.trending_down),
+            if (live)
+              StatusPill(
+                  label: 'Advertised since ${(listing!['publishedAt'] as String).substring(0, 10)}',
+                  color: b.success,
+                  icon: Icons.campaign_outlined),
           ]),
-          if (status == 'notice' && d['tenantName'] != null) Text('Current tenant: ${d['tenantName']}', style: t.bodySmall),
-          const SizedBox(height: 8),
+          if (status == 'notice' && d['tenantName'] != null) ...[
+            const SizedBox(height: 6),
+            Text('Current tenant: ${d['tenantName']}', style: t.bodySmall),
+          ],
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (live) ...[
-              Chip(
-                avatar: const Icon(Icons.campaign_outlined, size: 18),
-                label: Text('Advertised since ${(listing!['publishedAt'] as String).substring(0, 10)}'),
-              ),
-              TextButton(onPressed: _busy ? null : () => _run('withdrawUnitListing'), child: const Text('Take down')),
-            ] else if (status != 'repair')
-              FilledButton.tonalIcon(
-                icon: const Icon(Icons.campaign_outlined, size: 18),
-                label: const Text('Advertise'),
-                onPressed: _busy ? null : () => _run('publishUnitListing', {'description': ''}),
-              ),
             if (status == 'vacant')
               FilledButton.icon(
                 icon: const Icon(Icons.key_outlined, size: 18),
@@ -234,6 +252,18 @@ class _VacancyCardState extends State<_VacancyCard> {
                 onPressed: () => showDialog(
                     context: context,
                     builder: (_) => LetUnitDialog(agency: widget.agency, unitId: widget.doc.id, baseRentCents: rent)),
+              ),
+            if (live)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.unpublished_outlined, size: 18),
+                onPressed: _busy ? null : () => _run('withdrawUnitListing'),
+                label: const Text('Take down'),
+              )
+            else if (status != 'repair')
+              OutlinedButton.icon(
+                icon: const Icon(Icons.campaign_outlined, size: 18),
+                label: const Text('Advertise'),
+                onPressed: _busy ? null : () => _run('publishUnitListing', {'description': ''}),
               ),
             StatusActions(agency: widget.agency, unitId: widget.doc.id, status: status),
           ]),
@@ -311,10 +341,12 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             TextField(controller: _name, decoration: const InputDecoration(labelText: 'Tenant name')),
+            const SizedBox(height: 12),
             TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
+            const SizedBox(height: 12),
             TextField(controller: _id, decoration: const InputDecoration(labelText: 'ID number (optional)')),
             Row(children: [
               Expanded(
@@ -380,7 +412,6 @@ class LeasesEnding extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final limit = DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: agency.collection('leases').where('status', isEqualTo: 'active').where('endDate', isLessThanOrEqualTo: limit).snapshots(),
@@ -388,17 +419,27 @@ class LeasesEnding extends StatelessWidget {
         final docs = [...?snap.data?.docs]..sort((a, b) => (a['endDate'] as String).compareTo(b['endDate']));
         if (docs.isEmpty) return const SizedBox.shrink();
         final now = DateTime.now();
-        return Card(
-          color: const Color(0xFFFFF8E6),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Leases ending in the next 60 days (${docs.length})', style: t.titleSmall),
-              for (final d in docs)
-                Text(() {
+        final b = context.brand;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Panel(
+            color: const Color(0xFFFFFAEE),
+            title: 'Leases ending soon',
+            subtitle: '${docs.length} in the next 60 days: renew, or plan the move-out',
+            action: Icon(Icons.event_note_outlined, color: b.accentText),
+            child: Column(children: [
+              for (final (i, d) in docs.indexed) ...[
+                if (i > 0) const Divider(height: 1),
+                () {
                   final left = DateTime.parse(d['endDate']).difference(now).inDays;
-                  return '${d['unitId']} · ends ${d['endDate']} · ${left < 0 ? '${-left} days ago' : 'in $left days'}';
-                }(), style: t.bodySmall),
+                  return ListRow(
+                    leading: CodeBadge(d['unitId']),
+                    title: 'Ends ${d['endDate']}',
+                    trailing: StatusPill(
+                        label: left < 0 ? '${-left} days ago' : 'in $left days', color: left < 14 ? b.danger : b.warning),
+                  );
+                }(),
+              ],
             ]),
           ),
         );
@@ -464,6 +505,7 @@ class _ChargesDialogState extends State<ChargesDialog> {
                     controller: _service,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(labelText: 'Service charge', prefixText: 'KES ')),
+                const SizedBox(height: 12),
                 TextField(
                     controller: _garbage,
                     keyboardType: TextInputType.number,
@@ -563,10 +605,12 @@ class _PenaltyDialogState extends State<_PenaltyDialog> {
             selected: {_type},
             onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
+          const SizedBox(height: 12),
           TextField(
               controller: _value,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: _type == 'flat' ? 'Amount' : 'Percent', prefixText: _type == 'flat' ? 'KES ' : null, suffixText: _type == 'flat' ? null : '%')),
+          const SizedBox(height: 12),
           TextField(
               controller: _grace,
               keyboardType: TextInputType.number,

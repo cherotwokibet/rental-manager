@@ -3,6 +3,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 import 'vacancies.dart' show PenaltyRuleCard;
 
@@ -33,7 +35,6 @@ class LandlordsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: agency.collection('landlords').orderBy('name').snapshots(),
       builder: (context, snap) {
@@ -41,15 +42,16 @@ class LandlordsScreen extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final docs = snap.data!.docs;
         final placeholders = docs.where((d) => d.data()['commissionPlaceholder'] == true).length;
-        return ListView(padding: const EdgeInsets.all(24), children: [
-          Text('Landlords (${docs.length})', style: t.headlineSmall),
-          Text(
-              'Commission agreed with each landlord. A change applies from the month you choose; '
-              'earlier statements keep the rate they had.'
-              '${placeholders > 0 ? ' $placeholders ${placeholders == 1 ? 'still uses' : 'still use'} a placeholder rate.' : ''}',
-              style: t.bodySmall),
-          const SizedBox(height: 12),
+        return ListView(padding: pagePadding(context), children: [
+          PageHeader(
+            title: 'Landlords',
+            leading: StatusPill(label: '${docs.length}', color: Theme.of(context).colorScheme.primary),
+            subtitle: 'Commission agreed with each landlord. A change applies from the month you choose; '
+                'earlier statements keep the rate they had.'
+                '${placeholders > 0 ? ' $placeholders ${placeholders == 1 ? 'still uses' : 'still use'} a placeholder rate.' : ''}',
+          ),
           PenaltyRuleCard(agency: agency),
+          const SizedBox(height: 12),
           for (final d in docs) _LandlordCard(doc: d),
         ]);
       },
@@ -68,21 +70,33 @@ class _LandlordCard extends StatelessWidget {
     final placeholder = d['commissionPlaceholder'] == true;
     final c = (d['commission'] as Map?)?.cast<String, dynamic>();
     final paybill = (d['paybill'] as Map?)?['shortcode'];
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    final b = context.brand;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(d['name'] ?? doc.id, style: t.titleMedium)),
-            FilledButton.tonalIcon(
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: b.primarySoft,
+              child: Text((d['name'] as String? ?? doc.id).substring(0, 1).toUpperCase(),
+                  style: t.titleMedium?.copyWith(color: Theme.of(context).colorScheme.primary)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(d['name'] ?? doc.id, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                if (paybill != null) Text('Paybill $paybill', style: t.bodySmall),
+              ]),
+            ),
+            OutlinedButton.icon(
               icon: const Icon(Icons.edit_outlined, size: 18),
               label: const Text('Set commission'),
               onPressed: () => showDialog(context: context, builder: (_) => CommissionDialog(landlord: doc)),
             ),
           ]),
-          if (paybill != null) Text('Paybill $paybill', style: t.bodySmall),
-          Row(children: [
+          const SizedBox(height: 12),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
             Icon(Icons.mail_outline, size: 16, color: t.bodySmall?.color),
             const SizedBox(width: 6),
             Text(
@@ -96,17 +110,17 @@ class _LandlordCard extends StatelessWidget {
               child: Text(d['email'] == null ? 'Add email' : 'Change'),
             ),
           ]),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text(describeCommission(c, legacyBps: d['commissionBps'] as num?), style: t.titleSmall),
-            if (placeholder)
-              Chip(
-                label: const Text('Placeholder, not agreed'),
-                labelStyle: t.labelSmall?.copyWith(color: _amber),
-                side: const BorderSide(color: _amber),
-                visualDensity: VisualDensity.compact,
-              ),
-          ]),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: b.surfaceAlt, borderRadius: BorderRadius.circular(b.radiusMd)),
+            child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Icon(Icons.percent, size: 18, color: b.textMuted),
+              Text(describeCommission(c, legacyBps: d['commissionBps'] as num?), style: t.titleSmall),
+              if (placeholder) StatusPill(label: 'Placeholder, not agreed', color: _amber, icon: Icons.warning_amber_rounded),
+            ]),
+          ),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: doc.reference.collection('commissionTerms').orderBy('effectiveFrom', descending: true).snapshots(),
             builder: (context, s) {
@@ -214,6 +228,7 @@ class _CommissionDialogState extends State<CommissionDialog> {
             value: _vat,
             onChanged: (v) => setState(() => _vat = v),
           ),
+          const SizedBox(height: 12),
           TextField(
             controller: _from,
             decoration: const InputDecoration(labelText: 'Applies from month (YYYY-MM)'),
@@ -289,7 +304,7 @@ class _ContactDialogState extends State<ContactDialog> {
             value: _monthly,
             onChanged: (v) => setState(() => _monthly = v),
           ),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ]),
       ),
       actions: [
