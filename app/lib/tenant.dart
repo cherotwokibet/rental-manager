@@ -193,7 +193,8 @@ class _Overview extends StatelessWidget {
                     Text('Recent payments', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     if (s.hasError) Text('${s.error}', style: t.bodySmall),
-                    if (docs.isEmpty && !s.hasError) Text('None yet.', style: t.bodySmall),
+                    if (!s.hasData && !s.hasError) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: LinearProgressIndicator(minHeight: 2)),
+                    if (s.hasData && docs.isEmpty) Text('None yet.', style: t.bodySmall),
                     for (final d in docs)
                       ListTile(
                         dense: true,

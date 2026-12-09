@@ -745,7 +745,7 @@ class IssuesList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _SimpleList(
         title: 'To confirm with the agency',
-        subtitle: 'Found while importing the pilot workbooks.',
+        subtitle: "Found while importing the agency's spreadsheets.",
         stream: agency.collection('importIssues').where('status', isEqualTo: 'open').snapshots(),
         tile: (d) => ListTile(
           leading: const Icon(Icons.help_outline),

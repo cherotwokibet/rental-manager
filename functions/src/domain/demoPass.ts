@@ -73,6 +73,11 @@ export function sandboxShortcode(rand: number): string {
   return String(700000 + Math.floor(rand * 299999));
 }
 
+/** "Paybill 600100" becomes "Paybill 7xxxxx" for every renamed paybill; other numbers stay. */
+export function swapPaybills(text: string, renamed: Map<string, string>): string {
+  return text.replace(/(Paybill )(\d{5,7})\b/g, (m, pre: string, n: string) => renamed.has(n) ? `${pre}${renamed.get(n)}` : m);
+}
+
 /**
  * A field value copied into the pass's agency: every `agencyId` equal to the
  * source becomes the pass's agency, anywhere in the document.

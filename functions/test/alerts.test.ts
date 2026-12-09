@@ -18,6 +18,14 @@ test("bill lists the lines and how to pay", () => {
   assert.equal(t, "Hello Grace, new bill for SC-309: Rent 2027-01 KES 8,000. Due 5 Jan. Total to pay KES 8,000. Pay via M-Pesa Paybill 600100, account SC-309.");
 });
 
+test("bill covered by credit says nothing to pay", () => {
+  const lines = [{ description: "Rent 2027-01", amountCents: 650_000 }];
+  const base = { firstName: "Nekesa", unitCode: "SC-410", dueDate: "5 Jan", paybill: "600100", lines };
+  assert.equal(billText({ ...base, balanceAfterCents: 0 }), "Hello Nekesa, new bill for SC-410: Rent 2027-01 KES 6,500. Due 5 Jan. Your credit covers it, nothing to pay.");
+  assert.match(billText({ ...base, balanceAfterCents: -120_000 }), /nothing to pay\. You are still KES 1,200 ahead\.$/);
+  assert.doesNotMatch(billText({ ...base, balanceAfterCents: -1 }), /Paybill/);
+});
+
 test("notice carries the building name", () => {
   assert.equal(noticeText("Sunrise Court", " Water off Tuesday 9am-1pm. "), "Sunrise Court: Water off Tuesday 9am-1pm.");
 });
