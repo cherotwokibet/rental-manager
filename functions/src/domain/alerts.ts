@@ -18,8 +18,13 @@ export function billText(p: {
   dueDate: string; balanceAfterCents: Cents; paybill: string | null;
 }): string {
   const items = p.lines.map((l) => `${l.description} ${formatKes(l.amountCents)}`).join(", ");
+  const head = `Hello ${p.firstName}, new bill for ${p.unitCode}: ${items}. Due ${p.dueDate}.`;
+  // Credit already covers the bill: say so, and do not ask them to pay.
+  if (p.balanceAfterCents <= 0) {
+    return `${head} Your credit covers it, nothing to pay.${p.balanceAfterCents < 0 ? ` You are still ${formatKes(-p.balanceAfterCents)} ahead.` : ""}`;
+  }
   const pay = p.paybill ? ` Pay via M-Pesa Paybill ${p.paybill}, account ${p.unitCode}.` : ` Use account ${p.unitCode} when paying.`;
-  return `Hello ${p.firstName}, new bill for ${p.unitCode}: ${items}. Due ${p.dueDate}. Total to pay ${formatKes(Math.max(p.balanceAfterCents, 0))}.${pay}`;
+  return `${head} Total to pay ${formatKes(p.balanceAfterCents)}.${pay}`;
 }
 
 export const NOTICE_MAX = 300;

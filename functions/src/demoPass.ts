@@ -19,7 +19,7 @@ import type { Firestore, DocumentReference, DocumentSnapshot } from "firebase-ad
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
   canOpen, extendUntil, isDeviceId, isPassCode, MAX_ACTIVE_PASSES, newPassCode, PASS_HOURS, PASS_HOURS_DEFAULT, PASS_KEEP_DAYS,
-  PASS_VIEWS, PassView, passInvite, rewriteAgency, sandboxAgencyId, sandboxShortcode,
+  PASS_VIEWS, PassView, passInvite, rewriteAgency, sandboxAgencyId, sandboxShortcode, swapPaybills,
 } from "./domain/demoPass";
 
 export class PassError extends Error {
@@ -66,7 +66,24 @@ export async function makeSandbox(db: Firestore, code: string, label: string) {
   await w.close();
   // Paybill numbers of their own, so a test payment never lands in another copy.
   const landlords = (await dst.collection("landlords").get()).docs;
-  await Promise.all(landlords.map((l) => l.get("paybill.shortcode") ? l.ref.update({ "paybill.shortcode": sandboxShortcode(Math.random()) }) : null));
+  const renamed = new Map<string, string>();
+  await Promise.all(landlords.map((l) => {
+    const old = l.get("paybill.shortcode");
+    if (!old) return null;
+    const next = sandboxShortcode(Math.random());
+    renamed.set(String(old), next);
+    return l.ref.update({ "paybill.shortcode": next });
+  }));
+  // Copied SMS texts name the sample data's paybills: point them at this copy's own.
+  if (renamed.size) {
+    const mw = db.bulkWriter();
+    for (const m of (await dst.collection("messages").get()).docs) {
+      const text = m.get("text");
+      const next = typeof text === "string" ? swapPaybills(text, renamed) : text;
+      if (next !== text) mw.update(m.ref, { text: next });
+    }
+    await mw.close();
+  }
   // The caretaker looks after the first landlord's buildings; the tenant lives in one of them.
   const first = [...landlords].sort((a, b) => String(a.get("name")).localeCompare(String(b.get("name"))))[0];
   const props = first ? (await dst.collection("properties").where("landlordId", "==", first.id).get()).docs.map((d) => d.id) : [];

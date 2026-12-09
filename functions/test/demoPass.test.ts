@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canOpen, extendUntil, isPassCode, nairobiDateTime, newPassCode, passInvite, rewriteAgency, sandboxShortcode } from "../src/domain/demoPass";
+import { canOpen, extendUntil, isPassCode, nairobiDateTime, newPassCode, passInvite, rewriteAgency, sandboxShortcode, swapPaybills } from "../src/domain/demoPass";
 
 const now = new Date("2026-12-08T10:00:00Z");
 const later = new Date("2026-12-08T14:28:00Z");
@@ -46,4 +46,13 @@ test("copied data points at the pass's agency", () => {
   assert.deepEqual(d, { agencyId: "pass-X", name: "template", lines: [{ agencyId: "pass-X" }], other: { agencyId: "elsewhere" } });
   const s = sandboxShortcode(0.5);
   assert.match(s, /^[7-9]\d{5}$/);
+});
+
+test("copied SMS texts get the copy's own paybills", () => {
+  const renamed = new Map([["600100", "776025"], ["600200", "808130"]]);
+  assert.equal(
+    swapPaybills("Total to pay KES 6,500. Pay via M-Pesa Paybill 600100, account SC-410.", renamed),
+    "Total to pay KES 6,500. Pay via M-Pesa Paybill 776025, account SC-410.");
+  assert.equal(swapPaybills("Paybill 600200, account JF-1", renamed), "Paybill 808130, account JF-1");
+  assert.equal(swapPaybills("Paybill 123456 and KES 600100", renamed), "Paybill 123456 and KES 600100");
 });
