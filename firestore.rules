@@ -5,27 +5,33 @@ rules_version = '2';
 //   tenant: also leaseId and unitId, sees only their own lease, unit, bills and payments.
 // Money collections are append-only and written ONLY by Cloud Functions
 // (the Admin SDK bypasses these rules). No client can create, edit or delete them.
+// Demo passes also carry demoUntil (ms): after it, the pass's sign-in has no rights at all.
 service cloud.firestore {
   match /databases/{database}/documents {
+    /** Signed in, and not a demo pass that has ended. */
+    function live() {
+      return request.auth != null
+        && (!('demoUntil' in request.auth.token) || request.time < timestamp.value(request.auth.token.demoUntil));
+    }
     // Agency-wide ledger queries (statements, reports) use a collection group.
     match /{path=**}/ledgerEntries/{id} {
-      allow read: if request.auth != null && resource.data.agencyId == request.auth.token.agencyId
+      allow read: if live() && resource.data.agencyId == request.auth.token.agencyId
         && (request.auth.token.role in ['admin', 'accounts']
             || (request.auth.token.role == 'tenant' && resource.data.leaseId == request.auth.token.leaseId));
     }
     /** Office staff (admin, accounts). */
     function staffOf(agencyId) {
-      return request.auth != null && request.auth.token.agencyId == agencyId
+      return live() && request.auth.token.agencyId == agencyId
         && request.auth.token.role in ['admin', 'accounts'];
     }
     function caretakerOf(agencyId) {
-      return request.auth != null && request.auth.token.agencyId == agencyId && request.auth.token.role == 'caretaker';
+      return live() && request.auth.token.agencyId == agencyId && request.auth.token.role == 'caretaker';
     }
     function caretakerFor(agencyId, propertyId) {
       return caretakerOf(agencyId) && propertyId in request.auth.token.propertyIds;
     }
     function tenantOf(agencyId) {
-      return request.auth != null && request.auth.token.agencyId == agencyId && request.auth.token.role == 'tenant';
+      return live() && request.auth.token.agencyId == agencyId && request.auth.token.role == 'tenant';
     }
     /** A tenant reading a document that belongs to their own lease. */
     function ownLease(agencyId) {
@@ -33,6 +39,16 @@ service cloud.firestore {
     }
     function isAdmin(agencyId) {
       return staffOf(agencyId) && request.auth.token.role == 'admin';
+    }
+
+    // Demo passes: the owner (passOwner claim) sees them; only Cloud Functions write.
+    match /demoPasses/{code} {
+      allow read: if live() && request.auth.token.passOwner == true;
+      allow write: if false;
+    }
+    match /config/demo {
+      allow read: if live() && request.auth.token.passOwner == true;
+      allow write: if false;
     }
 
     match /agencies/{agencyId} {

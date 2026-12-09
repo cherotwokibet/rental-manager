@@ -6,6 +6,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 
 import 'board.dart';
+import 'demo_pass.dart';
 import 'caretaker.dart';
 import 'tenant.dart';
 import 'phone_sign_in.dart';
@@ -40,6 +41,9 @@ Future<void> main() async {
     await FirebaseAuth.instance.setSettings(appVerificationDisabledForTesting: true);
     FirebaseFunctions.instanceFor(region: 'africa-south1').useFunctionsEmulator(host, 5001);
     await FirebaseStorage.instance.useStorageEmulator(host, 9199);
+  } else if (demoControls) {
+    // Mock-data demo: the test phone number signs in without Google's picture puzzle (real numbers get no SMS here anyway).
+    await FirebaseAuth.instance.setSettings(appVerificationDisabledForTesting: true);
   }
   runApp(const RentalAdminApp());
 }
@@ -54,10 +58,33 @@ class RentalAdminApp extends StatelessWidget {
       title: 'Rental manager',
       debugShowCheckedModeBanner: false,
       theme: buildBrandTheme(),
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.idTokenChanges(),
-        builder: (context, snap) => snap.data == null ? const SignInScreen() : RoleHome(user: snap.data!),
-      ),
+      home: const _Root(),
+    );
+  }
+}
+
+/// Signed out: the sign-in page (or, on the private demo site, only a pass's link opens).
+/// A pass's link in the address opens it first.
+class _Root extends StatefulWidget {
+  const _Root();
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  String? _passCode = passCodeInUrl();
+
+  @override
+  Widget build(BuildContext context) {
+    if (_passCode case final code?) return PassOpenScreen(code: code, onOpened: () => setState(() => _passCode = null));
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.idTokenChanges(),
+      builder: (context, snap) {
+        final user = snap.data;
+        if (user == null) return onPassSite ? const PrivateDemoPage() : const SignInScreen();
+        // A new key when a pass changes view or gets more time: read the new claims.
+        return RoleHome(key: ValueKey('${user.uid}#${PassDevice.opens}'), user: user);
+      },
     );
   }
 }
@@ -84,8 +111,14 @@ class _RoleHomeState extends State<RoleHome> {
         if (!snap.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final c = snap.data!.claims ?? {};
         final agency = (c['agencyId'] as String?) ?? agencyId;
-        return switch (c['role']) {
-          'admin' || 'accounts' => BoardScreen(agencyId: agency),
+        final home = _home(c, agency);
+        return PassInfo.isPass(c) ? PassFrame(pass: PassInfo(c), child: home) : home;
+      },
+    );
+  }
+
+  Widget _home(Map<String, dynamic> c, String agency) => switch (c['role']) {
+          'admin' || 'accounts' => BoardScreen(agencyId: agency, passOwner: c['passOwner'] == true && !PassInfo.isPass(c)),
           'caretaker' when (c['propertyIds'] as List?)?.isNotEmpty == true =>
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when c['leaseId'] != null =>
@@ -111,9 +144,6 @@ class _RoleHomeState extends State<RoleHome> {
               ),
             ),
         };
-      },
-    );
-  }
 }
 
 class SignInScreen extends StatefulWidget {

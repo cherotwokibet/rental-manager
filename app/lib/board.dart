@@ -6,6 +6,7 @@ import 'damage.dart';
 import 'models.dart';
 import 'demo.dart';
 import 'main.dart' show demoControls;
+import 'demo_pass.dart' show DemoPassesScreen;
 import 'landlords.dart';
 import 'statements.dart';
 import 'vacancies.dart';
@@ -37,7 +38,9 @@ class _Section {
 /// drawer plus a bottom bar of the most used pages on phones.
 class BoardScreen extends StatefulWidget {
   final String agencyId;
-  const BoardScreen({super.key, required this.agencyId});
+  /// May make personal demo passes (the demo's owner).
+  final bool passOwner;
+  const BoardScreen({super.key, required this.agencyId, this.passOwner = false});
   @override
   State<BoardScreen> createState() => _BoardScreenState();
 }
@@ -61,12 +64,13 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Messages', Icons.sms_outlined, Icons.sms, 'Tenants'),
     _Section('Landlords', Icons.people_alt_outlined, Icons.people_alt, 'Landlords'),
     _Section('Demo controls', Icons.play_circle_outline, Icons.play_circle, 'Demo', short: 'Demo'),
+    _Section('Demo passes', Icons.confirmation_number_outlined, Icons.confirmation_number, 'Demo', short: 'Passes'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
-  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if (i != 9 || demoControls) i];
+  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if ((i != 9 || demoControls) && (i != 10 || widget.passOwner)) i];
 
   Widget _page(DocumentReference agency) => switch (_tab) {
         0 => DashboardScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
@@ -86,7 +90,8 @@ class _BoardScreenState extends State<BoardScreen> {
         6 => StatementsScreen(agency: agency),
         7 => MessagesScreen(agency: agency),
         8 => LandlordsScreen(agency: agency),
-        _ => DemoScreen(agency: agency),
+        9 => DemoScreen(agency: agency),
+        _ => const DemoPassesScreen(),
       };
 
   @override
@@ -189,7 +194,7 @@ class _Sidebar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
     final user = FirebaseAuth.instance.currentUser;
-    final email = user?.email ?? '';
+    final email = user?.email ?? user?.displayName ?? 'Demo visitor';
     final initials = email.isEmpty ? '?' : email[0].toUpperCase();
 
     Widget item(int i) {

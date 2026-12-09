@@ -56,6 +56,19 @@ so tenant sign-in needs no real SMS), and a service account key with deploy righ
 to the script as `FIREBASE_SA_KEY` (never in the repo). The first run loads the mock
 agency `demo` and the demo logins; later runs keep its data unless you pass `--reseed`.
 
+## Personal demo passes (for prospects)
+
+A pass is a link for one prospect, like `https://rent-office-preview.web.app/demo/NA3jdV6Vex5X`:
+
+- it opens on the first phone or computer that uses it; any other device is refused, so a forwarded link is no use;
+- it ends at the time you chose (1 hour to 1 week); after that it opens nowhere, and every rule and function refuses it;
+- it runs on its own copy of the sample data (`agencies/pass-<code>`, copied from `agencies/template`), so prospects never see each other's changes or the main demo; the copy is deleted a week after the pass ends;
+- inside, a maroon band says whose demo it is and when it ends, with **Agency office**, **Tenant app** and **Caretaker app** to switch between the three sides.
+
+To make one: sign in to the main demo as `admin@demo.test`, open **Demo passes**, **New demo pass**, type their name (and, if you like, their agency and mobile), pick how long, **Make the pass**. Copy the invite or open it in WhatsApp; nothing is sent for you. Each pass shows whether it was opened and how often, with **More time**, **Allow a new device** and **End now**.
+
+Only an office login with the `passOwner` claim sees **Demo passes** (`dev-user.js demo` gives it to `admin@demo.test`). The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
+
 ## Run locally (emulators, no real Firebase project needed)
 
 ```bash

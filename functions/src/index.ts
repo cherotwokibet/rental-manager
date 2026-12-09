@@ -33,6 +33,7 @@ import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
 import { claimTenancy, TenancyError } from "./tenantLogin";
+import { changePass, createPass, openPass, PassError, sweepPasses } from "./demoPass";
 import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
 import { settlementText } from "./domain/deposit";
 import { firstName } from "./domain/reminders";
@@ -45,8 +46,15 @@ const REGION = "africa-south1"; // GUESS: nearest Firebase region to Kenya
 // They still read and write the Firestore database in africa-south1.
 const SCHEDULE_REGION = "europe-west1";
 
+/** A demo pass's sign-in stops working when the pass ends (the end travels in its token). */
+function refuseEndedPass(req: CallableRequest) {
+  const until = (req.auth?.token as { demoUntil?: number } | undefined)?.demoUntil;
+  if (typeof until === "number" && Date.now() >= until) throw new HttpsError("permission-denied", "This demo has ended");
+}
+
 /** Callers carry custom claims { agencyId, role } set when staff are invited. */
 function requireStaff(req: CallableRequest, agencyId: string, roles = ["admin", "accounts"]) {
+  refuseEndedPass(req);
   const t = req.auth?.token as { agencyId?: string; role?: string } | undefined;
   if (!t || t.agencyId !== agencyId || !roles.includes(t.role ?? "")) {
     throw new HttpsError("permission-denied", "Not allowed for this agency");
@@ -57,7 +65,7 @@ function requireStaff(req: CallableRequest, agencyId: string, roles = ["admin", 
 const period = (d: Date) => d.toISOString().slice(0, 7);
 
 interface Claims { agencyId?: string; role?: string; propertyIds?: string[]; leaseId?: string; unitId?: string }
-const claims = (req: CallableRequest) => (req.auth?.token ?? {}) as Claims;
+const claims = (req: CallableRequest) => { refuseEndedPass(req); return (req.auth?.token ?? {}) as Claims; };
 
 /** Caretakers may act only on units in their own buildings. */
 async function requireUnitAccess(req: CallableRequest, agencyId: string, unitId: string) {
@@ -573,3 +581,41 @@ export const recordDepositRefund = onCall({ region: REGION }, async (req) => {
   const uid = requireStaff(req, agencyId);
   return recordRefundPaid(db, agencyId, String(leaseId), method, reference, uid).catch(damageErr);
 });
+
+// ---------------------------------------------------------------------------
+// Personal demo passes (see demoPass.ts): a link per prospect, one device, an
+// end time, and its own copy of the sample data.
+// ---------------------------------------------------------------------------
+/** Where pass links open: the private demo site (set by scripts/deploy-demo.sh). */
+const demoSiteUrl = defineString("DEMO_SITE_URL", { default: "" });
+const passSite = () => demoSiteUrl.value() || `https://${process.env.GCLOUD_PROJECT}.web.app`;
+const passError = (e: unknown) => {
+  if (e instanceof PassError) return new HttpsError(e.code, e.message);
+  return e;
+};
+function requirePassOwner(req: CallableRequest) {
+  const t = req.auth?.token as { role?: string; passOwner?: boolean; demoUntil?: number } | undefined;
+  if (!t || t.role !== "admin" || t.passOwner !== true || t.demoUntil != null) throw new HttpsError("permission-denied", "Only the demo owner can manage demo passes");
+  return req.auth!.uid;
+}
+
+export const createDemoPass = onCall({ region: REGION, timeoutSeconds: 300, memory: "512MiB" }, async (req) => {
+  const uid = requirePassOwner(req);
+  try { return await createPass(db, uid, req.data ?? {}, passSite()); } catch (e) { throw passError(e); }
+});
+
+export const changeDemoPass = onCall({ region: REGION }, async (req) => {
+  requirePassOwner(req);
+  try { return await changePass(db, getAuth(), req.data ?? {}); } catch (e) { throw passError(e); }
+});
+
+/** Anyone with a pass's link (no sign-in yet). */
+export const openDemoPass = onCall({ region: REGION }, async (req) => {
+  try { return await openPass(db, getAuth(), req.data ?? {}); } catch (e) { throw passError(e); }
+});
+
+/** Daily 03:00 Nairobi: delete the sample data of passes that ended a week ago. */
+export const sweepDemoPasses = onSchedule(
+  { region: SCHEDULE_REGION, schedule: "0 3 * * *", timeZone: "Africa/Nairobi", timeoutSeconds: 540 },
+  async () => logger.info("demo passes swept", await sweepPasses(db)),
+);

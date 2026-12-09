@@ -96,7 +96,15 @@ class _DemoScreenState extends State<DemoScreen> {
           [
             StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: widget.agency.collection('landlords').snapshots(),
-              builder: (context, snap) => DropdownButton<String>(
+              builder: (context, snap) {
+                // The first landlord until another is picked, so Pay works straight away.
+                final first = snap.data?.docs.firstOrNull?.id;
+                if (_landlord == null && first != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _landlord == null) setState(() => _landlord = first);
+                  });
+                }
+                return DropdownButton<String>(
                 value: _landlord,
                 hint: const Text('Landlord paybill'),
                 items: [
@@ -105,7 +113,8 @@ class _DemoScreenState extends State<DemoScreen> {
                         value: d.id, child: Text('${d['name']} · ${d.data()['paybill']?['shortcode'] ?? 'no paybill'}')),
                 ],
                 onChanged: (v) => setState(() => _landlord = v),
-              ),
+              );
+              },
             ),
             field('Account typed (unit)', _account, 170),
             field('Amount (KES)', _amount, 110),

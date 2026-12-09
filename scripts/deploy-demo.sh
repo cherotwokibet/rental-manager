@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="${1:-rems-cd240}"
 RESEED="${2:-}"
+# The private demo site for personal demo passes: a neutral name, so the address does not say whose demo it is.
+if [ "$PROJECT" = rems-cd240 ]; then PASS_SITE="${PASS_SITE:-rent-office-preview}"; else PASS_SITE="${PASS_SITE:-$PROJECT-preview}"; fi
 FLUTTER="${FLUTTER:-flutter}"
 command -v "$FLUTTER" >/dev/null || FLUTTER=/home/user/flutter/bin/flutter
 cd "$ROOT"
@@ -33,6 +35,7 @@ EMAIL_ENV=mock
 STK_ENV=mock
 AT_USERNAME=
 AT_SENDER_ID=
+DEMO_SITE_URL=https://$PASS_SITE.web.app
 ENV
 for s in DARAJA_CALLBACK_TOKEN AT_API_KEY; do
   if ! $FB functions:secrets:access "$s" >/dev/null 2>&1; then
@@ -51,12 +54,17 @@ CFG="$($FB apps:sdkconfig WEB "$APP_ID" --json)"
 get() { node -e 'const r=JSON.parse(process.argv[1]).result;const c=r.sdkConfig||r;process.stdout.write(c[process.argv[2]]||"")' "$CFG" "$1"; }
 API_KEY="$(get apiKey)"; BUCKET="$(get storageBucket)"; SENDER="$(get messagingSenderId)"
 
+echo "  private demo site $PASS_SITE"
+$FB hosting:sites:get "$PASS_SITE" >/dev/null 2>&1 || $FB hosting:sites:create "$PASS_SITE" >/dev/null
+$FB target:apply hosting app "$PROJECT" >/dev/null
+$FB target:apply hosting pass "$PASS_SITE" >/dev/null
+
 echo "4/6 Building the web app"
 (cd app && "$FLUTTER" build web --no-web-resources-cdn \
   --dart-define=USE_EMULATORS=false --dart-define=DEMO=true --dart-define=AGENCY_ID=demo \
   --dart-define=FIREBASE_PROJECT_ID="$PROJECT" --dart-define=FIREBASE_API_KEY="$API_KEY" \
   --dart-define=FIREBASE_APP_ID="$APP_ID" --dart-define=FIREBASE_STORAGE_BUCKET="$BUCKET" \
-  --dart-define=FIREBASE_SENDER_ID="$SENDER")
+  --dart-define=FIREBASE_SENDER_ID="$SENDER" --dart-define=PASS_SITE_HOST="$PASS_SITE.web.app")
 
 echo "5/6 Deploying rules, indexes, functions, storage rules and hosting"
 $FB deploy --only firestore,functions,storage,hosting --force
@@ -76,9 +84,40 @@ else
   echo "  agency 'demo' already has data (pass --reseed to load it again)"
 fi
 node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
+# The sample data each personal demo pass gets a copy of (never signed in to directly).
+TEMPLATE="$(cd tools/import-pilot && node -e '
+  const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");
+  initializeApp({projectId:process.env.GCLOUD_PROJECT});
+  getFirestore().doc("agencies/template").get().then(d=>process.stdout.write(d.exists?"yes":"no"));' 2>/dev/null || echo no)"
+if [ "$TEMPLATE" = no ]; then
+  MOCK="$(mktemp /tmp/rental-mock-XXXXXX.xlsx)"
+  node tools/import-pilot/lib/tools/import-pilot/src/mock-data.js "$MOCK"
+  AGENCY_NAME="Sample agency" node tools/import-pilot/lib/tools/import-pilot/src/import.js "$MOCK" template
+  rm -f "$MOCK"
+fi
+# Demo passes sign in with custom tokens: the functions' service account must be allowed to sign them,
+# and the private demo site must be an authorised sign-in domain.
+(cd tools/import-pilot && PASS_HOST="$PASS_SITE.web.app" node -e '
+  const {applicationDefault}=require("firebase-admin/app");
+  (async()=>{
+    const p=process.env.GCLOUD_PROJECT; const {access_token:t}=await applicationDefault().getAccessToken();
+    const H={authorization:"Bearer "+t,"content-type":"application/json"};
+    const num=(await (await fetch(`https://cloudresourcemanager.googleapis.com/v1/projects/${p}`,{headers:H})).json()).projectNumber;
+    const sa=`${num}-compute@developer.gserviceaccount.com`, url=`https://iam.googleapis.com/v1/projects/${p}/serviceAccounts/${sa}`;
+    const pol=await (await fetch(url+":getIamPolicy",{method:"POST",headers:H})).json();
+    const role="roles/iam.serviceAccountTokenCreator", m=`serviceAccount:${sa}`;
+    pol.bindings=pol.bindings||[]; let b=pol.bindings.find(x=>x.role===role);
+    if(!b){b={role,members:[]};pol.bindings.push(b);}
+    if(!b.members.includes(m)){ b.members.push(m); const r=await fetch(url+":setIamPolicy",{method:"POST",headers:H,body:JSON.stringify({policy:pol})}); console.log("  token signing for",sa,r.status); }
+    const cfgUrl=`https://identitytoolkit.googleapis.com/admin/v2/projects/${p}/config`;
+    const cfg=await (await fetch(cfgUrl,{headers:{...H,"x-goog-user-project":p}})).json();
+    const doms=cfg.authorizedDomains||[];
+    if(!doms.includes(process.env.PASS_HOST)){ const r=await fetch(cfgUrl+"?updateMask=authorizedDomains",{method:"PATCH",headers:{...H,"x-goog-user-project":p},body:JSON.stringify({authorizedDomains:[...doms,process.env.PASS_HOST]})}); console.log("  authorised domain",process.env.PASS_HOST,r.status); }
+  })().catch(e=>{console.error("  pass setup:",e.message);process.exit(1)});')
 
 cat <<TXT
 Done. Open https://$PROJECT.web.app
+  personal demo passes: sign in as admin@demo.test, then Demo passes (links open on https://$PASS_SITE.web.app)
   admin@demo.test, caretaker@demo.test or tenant@demo.test, password pilot-dev-only
   tenant phone sign-in: 0700 000 001 with the test code set in the console
 TXT
