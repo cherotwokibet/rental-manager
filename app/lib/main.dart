@@ -81,7 +81,14 @@ class _RootState extends State<_Root> {
       stream: FirebaseAuth.instance.idTokenChanges(),
       builder: (context, snap) {
         final user = snap.data;
-        if (user == null) return onPassSite ? const PrivateDemoPage() : const SignInScreen();
+        // Until the saved sign-in is restored, neither signed in nor out.
+        if (snap.connectionState == ConnectionState.waiting) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        if (user == null && onPassSite) {
+          // Signed out on the demo site (the pass got more time, or ended): try this device's pass again.
+          final code = PassDevice.code;
+          return code == null ? const PrivateDemoPage() : PassOpenScreen(key: ValueKey('reopen-$code'), code: code, onOpened: () {});
+        }
+        if (user == null) return const SignInScreen();
         // A new key when a pass changes view or gets more time: read the new claims.
         return RoleHome(key: ValueKey('${user.uid}#${PassDevice.opens}'), user: user);
       },

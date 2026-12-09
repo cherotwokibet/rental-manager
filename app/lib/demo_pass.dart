@@ -138,7 +138,7 @@ class _PassOpenScreenState extends State<PassOpenScreen> {
 
   Future<void> _open() async {
     try {
-      await FirebaseAuth.instance.signOut();
+      if (FirebaseAuth.instance.currentUser != null) await FirebaseAuth.instance.signOut();
       await PassDevice.open(widget.code);
       PassDevice.tidyAddress();
       widget.onOpened();
