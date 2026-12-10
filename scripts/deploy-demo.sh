@@ -36,6 +36,7 @@ STK_ENV=mock
 AT_USERNAME=
 AT_SENDER_ID=
 DEMO_SITE_URL=https://$PASS_SITE.web.app
+APP_SITE_URL=https://$PROJECT.web.app
 ENV
 for s in DARAJA_CALLBACK_TOKEN AT_API_KEY; do
   if ! $FB functions:secrets:access "$s" >/dev/null 2>&1; then
