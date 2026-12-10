@@ -15,7 +15,7 @@ String? toE164(String input) {
   return null;
 }
 
-/// Tenants sign in with the phone number the agency has for them: an SMS code, no password.
+/// Tenants (and caretakers added by phone) sign in with the phone number the agency has for them: an SMS code, no password.
 class PhoneSignIn extends StatefulWidget {
   final VoidCallback onBack;
   const PhoneSignIn({super.key, required this.onBack});
@@ -76,9 +76,9 @@ class _PhoneSignInState extends State<PhoneSignIn> {
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Align(alignment: Alignment.centerLeft, child: AppMark(size: 40)),
                 const SizedBox(height: 20),
-                Text('Tenant sign-in', style: t.headlineSmall),
+                Text('Sign in with your phone', style: t.headlineSmall),
                 const SizedBox(height: 4),
-                Text('Use the phone number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
+                Text('Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
                 const SizedBox(height: 20),
                 if (_pending == null)
                   TextField(
@@ -108,7 +108,7 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 ),
                 TextButton(
                   onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
-                  child: Text(_pending == null ? 'Back to staff sign-in' : 'Use a different number'),
+                  child: Text(_pending == null ? 'Back to email sign-in' : 'Use a different number'),
                 ),
               ]),
             ),

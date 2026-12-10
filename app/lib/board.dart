@@ -12,6 +12,7 @@ import 'statements.dart';
 import 'vacancies.dart';
 import 'repairs.dart';
 import 'dashboard.dart';
+import 'users.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -40,7 +41,9 @@ class BoardScreen extends StatefulWidget {
   final String agencyId;
   /// May make personal demo passes (the demo's owner).
   final bool passOwner;
-  const BoardScreen({super.key, required this.agencyId, this.passOwner = false});
+  /// May add and remove users (an office admin, not a demo pass).
+  final bool manageUsers;
+  const BoardScreen({super.key, required this.agencyId, this.passOwner = false, this.manageUsers = false});
   @override
   State<BoardScreen> createState() => _BoardScreenState();
 }
@@ -63,6 +66,7 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Statements', Icons.request_quote_outlined, Icons.request_quote, 'Landlords'),
     _Section('Messages', Icons.sms_outlined, Icons.sms, 'Tenants'),
     _Section('Landlords', Icons.people_alt_outlined, Icons.people_alt, 'Landlords'),
+    _Section('Users', Icons.manage_accounts_outlined, Icons.manage_accounts, 'Agency'),
     _Section('Demo controls', Icons.play_circle_outline, Icons.play_circle, 'Demo', short: 'Demo'),
     _Section('Demo passes', Icons.confirmation_number_outlined, Icons.confirmation_number, 'Demo', short: 'Passes'),
   ];
@@ -70,7 +74,7 @@ class _BoardScreenState extends State<BoardScreen> {
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
-  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if ((i != 9 || demoControls) && (i != 10 || widget.passOwner)) i];
+  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
   Widget _page(DocumentReference agency) => switch (_tab) {
         0 => DashboardScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
@@ -90,7 +94,8 @@ class _BoardScreenState extends State<BoardScreen> {
         6 => StatementsScreen(agency: agency),
         7 => MessagesScreen(agency: agency),
         8 => LandlordsScreen(agency: agency),
-        9 => DemoScreen(agency: agency),
+        9 => UsersScreen(agency: agency),
+        10 => DemoScreen(agency: agency),
         _ => const DemoPassesScreen(),
       };
 

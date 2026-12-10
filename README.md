@@ -69,6 +69,20 @@ To make one: sign in to the main demo as the owner (your own email, given to `de
 
 Only the owner (`passOwner` claim, set by `dev-user.js` for `OWNER_EMAIL`) sees **Demo passes**; the shared `admin@demo.test` login does not, since its password is public. The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
 
+## Users (office staff and caretakers)
+
+An office admin opens **Users** to add people: name, email and/or mobile, and a role:
+**Office admin** (everything, including users), **Office accounts** (units, payments, statements,
+repairs; not users) or **Caretaker** (chosen buildings only, on their phone). The account is made at
+once with the matching claims; the invite goes out by email and/or SMS (mock in the demo) and can also
+be copied or sent by WhatsApp. It holds no password: email users tap **First time? Set your password**
+on the sign-in page (Firebase emails a link), phone users sign in with an SMS code. Each person can be
+edited (role, buildings), sent the invite again, have access turned off and on, or be removed. Nobody
+can change their own access or the owner's; a demo pass cannot add users. Tenants are not added here:
+they sign in with the phone number on their lease. Code: `functions/src/team.ts`, `app/lib/users.dart`;
+check with `cd functions && npm run e2e:team`. `APP_SITE_URL` sets the address in invites (default
+`https://<project>.web.app`).
+
 ## Run locally (emulators, no real Firebase project needed)
 
 ```bash

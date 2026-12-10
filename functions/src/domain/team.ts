@@ -1,0 +1,111 @@
+/**
+ * The agency's own people (pure rules, no Firestore): office staff and caretakers.
+ * Tenants need no account set up: they sign in with the phone number on their
+ * lease (tenantLogin.ts). Landlords have no sign-in yet.
+ */
+import { isEmail } from "./statementEmail";
+
+export const TEAM_ROLES = ["admin", "accounts", "caretaker"] as const;
+export type TeamRole = typeof TEAM_ROLES[number];
+
+export const ROLE_LABEL: Record<TeamRole, string> = {
+  admin: "Office admin",
+  accounts: "Office accounts",
+  caretaker: "Caretaker",
+};
+/** What each role can do, as the Users page and the invite say it. */
+export const ROLE_SCOPE: Record<TeamRole, string> = {
+  admin: "everything, including adding and removing users",
+  accounts: "units, payments, statements and repairs, but not users or settings",
+  caretaker: "units, repairs and water meters in their buildings, on their phone",
+};
+
+export class TeamError extends Error {
+  constructor(public code: "invalid-argument" | "not-found" | "permission-denied" | "already-exists" | "failed-precondition", message: string) {
+    super(message);
+  }
+}
+
+/** 0712 345 678, 712345678, 254712345678 or +254 712… -> +254712345678; null if not a Kenyan mobile. */
+export function kenyanMobile(input: unknown): string | null {
+  const d = String(input ?? "").replace(/\D/g, "");
+  if (/^254[17]\d{8}$/.test(d)) return `+${d}`;
+  if (/^0[17]\d{8}$/.test(d)) return `+254${d.slice(1)}`;
+  if (/^[17]\d{8}$/.test(d)) return `+254${d}`;
+  return null;
+}
+
+/** +254712345678 -> 0712 345 678, as people write it. */
+export function localPhone(e164: string): string {
+  const d = e164.replace(/\D/g, "").slice(3);
+  return `0${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+}
+
+export interface MemberInput {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: TeamRole;
+  propertyIds: string[];
+}
+
+/** Checks and tidies what the admin typed. Caretakers need at least one building. */
+export function memberInput(input: { name?: unknown; email?: unknown; phone?: unknown; role?: unknown; propertyIds?: unknown }, knownProperties: string[]): MemberInput {
+  const name = String(input.name ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 80) throw new TeamError("invalid-argument", "Their name, please (2 to 80 letters).");
+  const rawEmail = String(input.email ?? "").trim().toLowerCase();
+  const rawPhone = String(input.phone ?? "").trim();
+  if (rawEmail && !isEmail(rawEmail)) throw new TeamError("invalid-argument", "That email address does not look right.");
+  const phone = rawPhone ? kenyanMobile(rawPhone) : null;
+  if (rawPhone && !phone) throw new TeamError("invalid-argument", "Enter a Safaricom or Airtel number like 0712 345 678.");
+  if (!rawEmail && !phone) throw new TeamError("invalid-argument", "Give an email address or a mobile number to sign in with.");
+  const role = input.role as TeamRole;
+  if (!TEAM_ROLES.includes(role)) throw new TeamError("invalid-argument", "Choose a role: office admin, office accounts or caretaker.");
+  const propertyIds = role === "caretaker" ? buildings(input.propertyIds, knownProperties) : [];
+  return { name, email: rawEmail || null, phone, role, propertyIds };
+}
+
+export function buildings(ids: unknown, knownProperties: string[]): string[] {
+  const list = Array.isArray(ids) ? [...new Set(ids.map(String))] : [];
+  if (!list.length) throw new TeamError("invalid-argument", "Pick the buildings this caretaker looks after.");
+  const unknown = list.filter((id) => !knownProperties.includes(id));
+  if (unknown.length) throw new TeamError("invalid-argument", `Unknown building: ${unknown.join(", ")}`);
+  return list.sort();
+}
+
+/**
+ * The invite the admin sends (and the mock email or SMS carries). It says how to
+ * sign in; it holds no password or one-time link, so it can go by WhatsApp.
+ */
+export function inviteText(o: { name: string; agencyName: string; role: TeamRole; email: string | null; phone: string | null; appUrl: string; buildings?: string[] }): string {
+  const first = o.name.trim().split(/\s+/)[0] || o.name.trim();
+  const where = o.role === "caretaker" && o.buildings?.length ? ` for ${listAnd(o.buildings)}` : "";
+  const how = o.email
+    ? `Open ${o.appUrl} and tap "First time? Set your password". Enter ${o.email} and we will email you a link to choose your password.`
+      + (o.phone ? ` Or tap "Sign in with your phone" and use ${localPhone(o.phone)}: we send a code by SMS.` : "")
+    : `Open ${o.appUrl}, tap "Sign in with your phone" and enter ${localPhone(o.phone!)}. We send you a code by SMS; no password needed.`;
+  return `Hello ${first}, you have been added to ${o.agencyName} on the rental manager as ${ROLE_LABEL[o.role].toLowerCase()}${where}.\n\n${how}`;
+}
+
+function listAnd(xs: string[]): string {
+  return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+}
+
+export interface Actor { uid: string }
+export interface Target { uid: string; owner?: boolean }
+
+/** Nobody changes their own access (no locking yourself out), and the owner's access is not changed here. */
+export function checkChange(actor: Actor, target: Target, what: "role" | "disable" | "remove" | "edit" | "resend") {
+  if (target.owner && what !== "resend" && what !== "edit") {
+    throw new TeamError("permission-denied", "The owner's access cannot be changed here.");
+  }
+  if (actor.uid === target.uid && (what === "role" || what === "disable" || what === "remove")) {
+    throw new TeamError("permission-denied", "You cannot change your own access. Ask another admin.");
+  }
+}
+
+/** Shown on the Users page. */
+export type MemberStatus = "invited" | "active" | "disabled";
+export function memberStatus(u: { disabled: boolean; lastSignIn: string | null }): MemberStatus {
+  return u.disabled ? "disabled" : u.lastSignIn ? "active" : "invited";
+}
