@@ -38,6 +38,8 @@ import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleD
 import { settlementText } from "./domain/deposit";
 import { firstName } from "./domain/reminders";
 import { getAuth } from "firebase-admin/auth";
+import { changeAccess, inviteMember, listTeam, updateMember } from "./team";
+import { TeamError } from "./domain/team";
 
 initializeApp();
 const db = getFirestore();
@@ -619,3 +621,39 @@ export const sweepDemoPasses = onSchedule(
   { region: SCHEDULE_REGION, schedule: "0 3 * * *", timeZone: "Africa/Nairobi", timeoutSeconds: 540 },
   async () => logger.info("demo passes swept", await sweepPasses(db)),
 );
+
+// Users: office staff and caretakers, added by an agency admin (team.ts).
+const appSiteUrl = defineString("APP_SITE_URL", { default: "" });
+const appSite = () => appSiteUrl.value() || `https://${process.env.GCLOUD_PROJECT}.web.app`;
+const teamError = (e: unknown) => (e instanceof TeamError ? new HttpsError(e.code, e.message) : e);
+/** Admins of the agency, signed in for real (a demo pass cannot add real accounts). */
+function requireTeamAdmin(req: CallableRequest, agencyId: string) {
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  if ((req.auth?.token as { demoPass?: string }).demoPass) throw new HttpsError("permission-denied", "Adding users is turned off in a demo");
+  return uid;
+}
+const teamSenders = () => ({ email: emailProvider(), sms: smsProvider() });
+
+export const listAgencyUsers = onCall({ region: REGION }, async (req) => {
+  const { agencyId } = req.data ?? {};
+  requireTeamAdmin(req, agencyId);
+  return { users: await listTeam(db, getAuth(), agencyId) };
+});
+
+export const inviteAgencyUser = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireTeamAdmin(req, agencyId);
+  try { return await inviteMember(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+});
+
+export const updateAgencyUser = onCall({ region: REGION }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireTeamAdmin(req, agencyId);
+  try { return await updateMember(db, getAuth(), uid, agencyId, input); } catch (e) { throw teamError(e); }
+});
+
+export const changeAgencyUserAccess = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireTeamAdmin(req, agencyId);
+  try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+});

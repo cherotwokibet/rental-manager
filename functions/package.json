@@ -11,7 +11,8 @@
     "e2e": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/emulator.e2e.js",
     "e2e:demo": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demo.e2e.js",
     "serve": "npm run build && firebase emulators:start --only functions",
-    "e2e:pass": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demoPass.e2e.js"
+    "e2e:pass": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demoPass.e2e.js",
+    "e2e:team": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/team.e2e.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",

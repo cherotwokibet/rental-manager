@@ -125,7 +125,10 @@ class _RoleHomeState extends State<RoleHome> {
   }
 
   Widget _home(Map<String, dynamic> c, String agency) => switch (c['role']) {
-          'admin' || 'accounts' => BoardScreen(agencyId: agency, passOwner: c['passOwner'] == true && !PassInfo.isPass(c)),
+          'admin' || 'accounts' => BoardScreen(
+              agencyId: agency,
+              passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
+              manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c)),
           'caretaker' when (c['propertyIds'] as List?)?.isNotEmpty == true =>
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when c['leaseId'] != null =>
@@ -209,6 +212,14 @@ class _SignInScreenState extends State<SignInScreen> {
             decoration: const InputDecoration(prefixIcon: Icon(Icons.lock_outline, size: 20), labelText: 'Password'),
             onSubmitted: (_) => _signIn(),
           ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              key: const Key('set-password'),
+              onPressed: () => showDialog(context: context, builder: (_) => SetPasswordDialog(email: _email.text.trim())),
+              child: const Text('First time? Set your password'),
+            ),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 14),
             DecoratedBox(
@@ -244,7 +255,7 @@ class _SignInScreenState extends State<SignInScreen> {
             height: 48,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.phone_iphone, size: 20),
-              label: const Text('Tenant? Sign in with your phone'),
+              label: const Text('Tenant or caretaker? Sign in with your phone'),
               onPressed: () => setState(() => _phoneMode = true),
             ),
           ),
@@ -333,6 +344,93 @@ class BrandPanel extends StatelessWidget {
           Text('© ${DateTime.now().year} Rental manager', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.7))),
         ]),
       ),
+    );
+  }
+}
+
+/// New users (added on the Users page) and anyone who forgot: Firebase emails a link to choose a password.
+class SetPasswordDialog extends StatefulWidget {
+  const SetPasswordDialog({super.key, this.email = ''});
+  final String email;
+  @override
+  State<SetPasswordDialog> createState() => _SetPasswordDialogState();
+}
+
+class _SetPasswordDialogState extends State<SetPasswordDialog> {
+  late final _email = TextEditingController(text: widget.email);
+  bool _busy = false, _sent = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final email = _email.text.trim();
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(email)) return setState(() => _error = 'Enter the email address the office added you with.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      setState(() => _sent = true);
+    } on FirebaseAuthException catch (e) {
+      // Do not say whether an account exists: the same answer either way.
+      if (e.code == 'user-not-found') {
+        setState(() => _sent = true);
+      } else {
+        setState(() => _error = e.code == 'too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message ?? e.code));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    if (_sent) {
+      return AlertDialog(
+        title: const Text('Check your email'),
+        content: SizedBox(
+          width: 420,
+          child: Text(
+            'If ${_email.text.trim()} has an account, we have emailed it a link to choose your password. '
+            'It can take a minute; look in Spam too. Then come back here and sign in.',
+            style: t.bodyMedium,
+          ),
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      );
+    }
+    return AlertDialog(
+      title: const Text('Set your password'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('For staff the office has added, and if you forgot your password. We email you a link to choose one.', style: t.bodyMedium),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('set-password-email'),
+            controller: _email,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline, size: 20)),
+            onSubmitted: (_) => _send(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(key: const Key('set-password-send'), onPressed: _busy ? null : _send, child: const Text('Email me a link')),
+      ],
     );
   }
 }

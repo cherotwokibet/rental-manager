@@ -75,6 +75,8 @@ service cloud.firestore {
       match /statementEmails/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /depositSettlements/{id} { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
+      // Users (office staff, caretakers): admins read; only functions write (inviteAgencyUser etc.).
+      match /members/{id}          { allow read: if isAdmin(agencyId); allow write: if false; }
 
       // Reference data: admins edit, but never the balance projection.
       match /units/{id} {
