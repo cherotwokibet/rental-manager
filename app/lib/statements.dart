@@ -161,18 +161,136 @@ class _StatementCard extends StatelessWidget {
             if ((tot['commissionVatCents'] ?? 0) != 0) kv('VAT on commission', kes(c('commissionVatCents'))),
             kv('Tax withheld', kes(c('taxWithheldCents'))),
             kv('Expenses', kes(c('expensesCents'))),
+            if ((tot['advanceRecoveredCents'] ?? 0) != 0) kv('Advance recovered', kes(c('advanceRecoveredCents'))),
             kv('Net due to landlord', kes(c('netPayoutCents')), strong: true),
           ]),
           for (final e in ((d['expenseItems'] as List?) ?? []).cast<Map>())
             Text('Expense: ${e['unitId'] != null ? '${e['unitId']} · ' : ''}${e['description']} · ${kes((e['amountCents'] as num).toInt())}',
+                style: t.bodySmall),
+          for (final a in ((d['advanceItems'] as List?) ?? []).cast<Map>())
+            Text('Advance: ${a['description']} · ${kes((a['amountCents'] as num).toInt())} taken back, ${kes((a['remainingAfterCents'] as num).toInt())} still owed',
                 style: t.bodySmall),
           for (final w in warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('Note: $w', style: t.bodySmall?.copyWith(color: b.warning)),
             ),
+          const Divider(height: 20),
+          PayoutSteps(statement: doc),
         ]),
       ),
+    );
+  }
+}
+
+/// Payout steps for the month: checked, approved (admin), paid with a reference.
+/// Shown on the latest statement version only; older versions say they were replaced.
+class PayoutSteps extends StatefulWidget {
+  final QueryDocumentSnapshot<Map<String, dynamic>> statement;
+  const PayoutSteps({super.key, required this.statement});
+  @override
+  State<PayoutSteps> createState() => _PayoutStepsState();
+}
+
+class _PayoutStepsState extends State<PayoutSteps> {
+  late final _agency = widget.statement.reference.parent.parent!;
+  late final _payout = _agency
+      .collection('payouts')
+      .doc('${widget.statement['landlordId']}-${widget.statement['period']}')
+      .snapshots();
+  bool _busy = false;
+
+  Future<void> _step(String action, [Map<String, dynamic> extra = const {}]) async {
+    setState(() => _busy = true);
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final r = await functions.httpsCallable('landlordPayoutStep').call({
+        'agencyId': _agency.id, 'landlordId': widget.statement['landlordId'], 'period': widget.statement['period'],
+        'action': action, ...extra,
+      });
+      m.showSnackBar(SnackBar(content: Text('Payout ${r.data['status']}')));
+    } on FirebaseFunctionsException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pay() async {
+    String method = 'mpesa';
+    final ref = TextEditingController();
+    final n = DateTime.now();
+    final paidOn = TextEditingController(text: '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: Text('Record payout to ${widget.statement['landlordName']}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(labelText: 'Paid by'),
+                items: const [
+                  DropdownMenuItem(value: 'mpesa', child: Text('M-Pesa')),
+                  DropdownMenuItem(value: 'bank', child: Text('Bank transfer')),
+                  DropdownMenuItem(value: 'cheque', child: Text('Cheque')),
+                  DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                ],
+                onChanged: (v) => set(() => method = v ?? method),
+              ),
+              TextField(controller: ref, decoration: const InputDecoration(labelText: 'M-Pesa code, bank ref or cheque no.')),
+              TextField(controller: paidOn, decoration: const InputDecoration(labelText: 'Paid on (YYYY-MM-DD)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mark paid')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _step('pay', {'method': method, 'reference': ref.text, 'paidOn': paidOn.text});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final b = context.brand;
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _payout,
+      builder: (context, snap) {
+        final p = snap.data?.data();
+        if (p == null) return const SizedBox.shrink();
+        if (p['statementId'] != widget.statement.id) {
+          return Text('Replaced by version ${p['version']}; payout steps are on that version.', style: t.bodySmall);
+        }
+        final status = (p['status'] as String?) ?? 'draft';
+        Widget dot(String label, bool done) => Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(done ? Icons.check_circle : Icons.radio_button_unchecked, size: 18, color: done ? b.success : b.textMuted),
+              const SizedBox(width: 4),
+              Text(label, style: t.bodySmall?.copyWith(fontWeight: done ? FontWeight.w600 : null)),
+            ]);
+        const order = ['draft', 'checked', 'approved', 'paid'];
+        final at = order.indexOf(status);
+        return Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Payout', style: t.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
+          dot('Checked', at >= 1),
+          dot('Approved', at >= 2),
+          dot(at >= 3 ? 'Paid ${p['paidOn']} · ${p['method']}${p['reference'] != null ? ' ${p['reference']}' : ''}' : 'Paid', at >= 3),
+          if (status == 'draft')
+            FilledButton.tonal(onPressed: _busy ? null : () => _step('check'), child: const Text('Mark checked')),
+          if (status == 'checked')
+            FilledButton.tonal(onPressed: _busy ? null : () => _step('approve'), child: const Text('Approve (admin)')),
+          if (status == 'approved')
+            FilledButton(onPressed: _busy ? null : _pay, child: const Text('Record payment')),
+          if (status == 'checked' || status == 'approved')
+            TextButton(onPressed: _busy ? null : () => _step('reopen'), child: const Text('Reopen')),
+          if (p['sameCheckerAndApprover'] == true && at >= 2)
+            Text('Checked and approved by the same person', style: t.bodySmall?.copyWith(color: b.warning)),
+        ]);
+      },
     );
   }
 }

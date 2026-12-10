@@ -1,0 +1,85 @@
+// Month-end checks: things to fix before statements and payouts go out.
+// Pure logic; functions/src/checks.ts gathers the inputs.
+
+export type Severity = "fix" | "look";
+
+export interface CheckItem { ref: string; label: string; detail: string }
+export interface Check {
+  id: string;
+  title: string;
+  why: string;
+  severity: Severity;
+  /** Office page that fixes it (matches the app's section names). */
+  page: "units" | "unmatched" | "landlords" | "statements" | "vacancies" | "messages";
+  items: CheckItem[];
+}
+
+export interface ChecksInputs {
+  period: string; // this month, YYYY-MM
+  today: string; // YYYY-MM-DD, Nairobi
+  leases: { leaseId: string; unitId: string; rentCents: number; billFrom: string | null; tenantName: string | null; hasPhone: boolean }[];
+  invoicedLeaseIds: string[];
+  openInbox: { id: string; amountCents: number; account: string | null; receivedAt: string }[];
+  landlords: { id: string; name: string; commission: "agreed" | "placeholder" | "none" }[];
+  /** Last month's latest statement and payout step per landlord. */
+  lastMonth: { landlordId: string; hasStatement: boolean; payout: string | null }[];
+  vacant: { unitId: string; since: string | null; advertised: boolean }[];
+  failedMessages: { id: string; unitId: string; kind: string; at: string }[];
+}
+
+const kes = (c: number) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 0 })}`;
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a.slice(0, 10))) / 86_400_000);
+
+export function monthChecks(i: ChecksInputs): Check[] {
+  const day = Number(i.today.slice(8, 10));
+  const invoiced = new Set(i.invoicedLeaseIds);
+  const names = new Map(i.landlords.map((l) => [l.id, l.name]));
+  const out: Check[] = [];
+
+  // Invoices go out on the 1st at 06:00; from the 2nd a missing one is a real gap.
+  if (day >= 2) {
+    out.push({
+      id: "no-invoice", title: "Rent due but no bill this month", severity: "fix", page: "units",
+      why: "These tenants have not been billed, so their balance and the landlord's statement will be short.",
+      items: i.leases.filter((l) => l.rentCents > 0 && !(l.billFrom && i.period < l.billFrom) && !invoiced.has(l.leaseId))
+        .map((l) => ({ ref: l.unitId, label: l.unitId, detail: `${l.tenantName ?? "Tenant"} · rent ${kes(l.rentCents)}` })),
+    });
+  }
+  out.push({
+    id: "unmatched", title: "Payments waiting to be matched", severity: "fix", page: "unmatched",
+    why: "Money received but not on any tenant's balance yet. Statements leave it out until it is matched.",
+    items: i.openInbox.map((p) => ({ ref: p.id, label: kes(p.amountCents), detail: `${p.account ? `Account typed "${p.account}"` : "No account number typed"} · ${p.receivedAt.slice(0, 10)}` })),
+  });
+  out.push({
+    id: "commission", title: "Landlords without an agreed commission", severity: "fix", page: "landlords",
+    why: "Statements use 0 or a placeholder rate until the agreed terms are entered.",
+    items: i.landlords.filter((l) => l.commission !== "agreed")
+      .map((l) => ({ ref: l.id, label: l.name, detail: l.commission === "none" ? "No rate set" : "Placeholder rate in use" })),
+  });
+  out.push({
+    id: "payouts", title: "Last month's landlord payouts not finished", severity: day >= 10 ? "fix" : "look", page: "statements",
+    why: "Each landlord's statement should be checked, approved and paid. Advances are only taken back once a payout is approved.",
+    items: i.lastMonth.filter((m) => m.payout !== "paid").map((m) => ({
+      ref: m.landlordId, label: names.get(m.landlordId) ?? m.landlordId,
+      detail: !m.hasStatement ? "No statement yet" : m.payout === "approved" ? "Approved, not marked paid" : m.payout === "checked" ? "Checked, waiting for approval" : "Not checked yet",
+    })),
+  });
+  out.push({
+    id: "no-phone", title: "Tenants with no phone number", severity: "look", page: "units",
+    why: "They get no receipts, bills or reminders by SMS, and cannot sign in to the tenant app.",
+    items: i.leases.filter((l) => !l.hasPhone).map((l) => ({ ref: l.unitId, label: l.unitId, detail: l.tenantName ?? "Tenant" })),
+  });
+  out.push({
+    id: "not-advertised", title: "Vacant for over two weeks and not advertised", severity: "look", page: "vacancies",
+    why: "Every empty month is lost rent for the landlord and lost commission for the agency.",
+    items: i.vacant.filter((v) => !v.advertised && v.since && daysBetween(v.since, i.today) > 14)
+      .map((v) => ({ ref: v.unitId, label: v.unitId, detail: `Vacant ${daysBetween(v.since!, i.today)} days` })),
+  });
+  out.push({
+    id: "sms-failed", title: "SMS that failed in the last 30 days", severity: "look", page: "messages",
+    why: "The tenant did not get this message; check the number or send again.",
+    items: i.failedMessages.filter((m) => daysBetween(m.at, i.today) <= 30)
+      .map((m) => ({ ref: m.id, label: m.unitId, detail: `${m.kind} · ${m.at.slice(0, 10)}` })),
+  });
+  return out;
+}

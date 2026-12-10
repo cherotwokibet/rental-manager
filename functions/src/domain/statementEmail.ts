@@ -28,6 +28,7 @@ export function statementEmail(s: Statement, version: number, agencyName: string
     t.commissionVatCents ? line("VAT on commission", -t.commissionVatCents) : null,
     t.taxWithheldCents ? line("Tax withheld", -t.taxWithheldCents) : null,
     t.expensesCents ? line("Expenses", -t.expensesCents) : null,
+    t.advanceRecoveredCents ? line("Advance recovered", -t.advanceRecoveredCents) : null,
     line("Net due to you", t.netPayoutCents),
     t.depositsReceivedCents ? line("Deposits received (held)", t.depositsReceivedCents) : null,
     line("Owed by tenants", t.arrearsCents),

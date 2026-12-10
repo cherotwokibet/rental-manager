@@ -40,6 +40,9 @@ import { firstName } from "./domain/reminders";
 import { getAuth } from "firebase-admin/auth";
 import { changeAccess, inviteMember, listTeam, updateMember } from "./team";
 import { TeamError } from "./domain/team";
+import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAdvance, recordExpense, stopRecurringExpense } from "./payouts";
+import { ExpenseError, PayoutError } from "./domain/payouts";
+import { agencyChecks } from "./checks";
 
 initializeApp();
 const db = getFirestore();
@@ -206,7 +209,7 @@ export const generateLandlordStatement = onCall({ region: REGION }, async (req) 
   const { agencyId, landlordId, period: p } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
-  const r = await generateStatement(db, getStorage().bucket(), agencyId, landlordId, p, uid);
+  const r = await generateStatement(db, getStorage().bucket(), agencyId, landlordId, p, uid).catch(moneyErr);
   return { id: r.id, pdfPath: r.pdfPath, netPayoutCents: r.statement.totals.netPayoutCents, warnings: r.statement.warnings };
 });
 
@@ -392,7 +395,11 @@ export const monthlyStatements = onSchedule(
     const p = period(last);
     for (const a of (await db.collection("agencies").get()).docs) {
       for (const l of (await a.ref.collection("landlords").get()).docs) {
-        const r = await generateStatement(db, getStorage().bucket(), a.id, l.id, p, "scheduler");
+        const r = await generateStatement(db, getStorage().bucket(), a.id, l.id, p, "scheduler").catch((e) => {
+          if (e instanceof PayoutError) return null; // already approved or paid: leave it
+          throw e;
+        });
+        if (!r) continue;
         if (l.get("emailStatements") === true) {
           const sent = await emailStatement(db, getStorage().bucket(), emailProvider(), a.id, r.id, "scheduler")
             .catch((e) => ({ status: "failed", error: String(e) }));
@@ -656,4 +663,63 @@ export const changeAgencyUserAccess = onCall({ region: REGION, secrets: [atApiKe
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireTeamAdmin(req, agencyId);
   try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+});
+
+// ---------------------------------------------------------------------------
+// Expenses, landlord advances, payout steps and month-end checks
+// ---------------------------------------------------------------------------
+function moneyErr(e: unknown): never {
+  if (e instanceof ExpenseError || e instanceof PayoutError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+}
+
+/** Office records a cost paid for a building (deducted on that month's statement). repeat: true makes it monthly. */
+export const addExpense = onCall({ region: REGION }, async (req) => {
+  const { agencyId, repeat, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return (repeat === true ? addRecurringExpense(db, agencyId, input, uid) : recordExpense(db, agencyId, input, uid)).catch(moneyErr);
+});
+
+export const removeExpense = onCall({ region: REGION }, async (req) => {
+  const { agencyId, expenseId, reason } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return cancelExpense(db, agencyId, String(expenseId), String(reason ?? ""), uid).catch(moneyErr);
+});
+
+export const stopMonthlyExpense = onCall({ region: REGION }, async (req) => {
+  const { agencyId, recurringId, fromPeriod } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return stopRecurringExpense(db, agencyId, String(recurringId), String(fromPeriod), uid).catch(moneyErr);
+});
+
+/** Admin: money the agency advanced a landlord, taken back from monthly payouts. */
+export const addLandlordAdvance = onCall({ region: REGION }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return recordAdvance(db, agencyId, input, uid).catch(moneyErr);
+});
+
+export const cancelLandlordAdvance = onCall({ region: REGION }, async (req) => {
+  const { agencyId, advanceId } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return cancelAdvance(db, agencyId, String(advanceId), uid).catch(moneyErr);
+});
+
+/** check / approve / pay / reopen a landlord's monthly payout. */
+export const landlordPayoutStep = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, period: p, action, method, reference, paidOn, note } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  if (!["check", "approve", "pay", "reopen"].includes(action)) throw new HttpsError("invalid-argument", "action");
+  const role = (req.auth?.token as { role?: string }).role ?? "";
+  return payoutStep(db, agencyId, String(landlordId), String(p), action, role, uid, { method, reference, paidOn, note }).catch(moneyErr);
+});
+
+/** Month-end checks for the office (default: this month, Nairobi). */
+export const getMonthChecks = onCall({ region: REGION }, async (req) => {
+  const { agencyId, period: p } = req.data ?? {};
+  requireStaff(req, agencyId);
+  const today = nairobiDate(new Date());
+  const month = p ? String(p) : today.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  return { period: month, today, checks: await agencyChecks(db, agencyId, month, today) };
 });

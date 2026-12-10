@@ -13,6 +13,8 @@ import 'vacancies.dart';
 import 'repairs.dart';
 import 'dashboard.dart';
 import 'users.dart';
+import 'expenses.dart';
+import 'checks.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -69,6 +71,8 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Users', Icons.manage_accounts_outlined, Icons.manage_accounts, 'Agency'),
     _Section('Demo controls', Icons.play_circle_outline, Icons.play_circle, 'Demo', short: 'Demo'),
     _Section('Demo passes', Icons.confirmation_number_outlined, Icons.confirmation_number, 'Demo', short: 'Passes'),
+    _Section('Month-end checks', Icons.rule_outlined, Icons.rule, 'Money', short: 'Checks'),
+    _Section('Expenses and advances', Icons.receipt_long_outlined, Icons.receipt_long, 'Landlords', short: 'Expenses'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
@@ -96,7 +100,9 @@ class _BoardScreenState extends State<BoardScreen> {
         8 => LandlordsScreen(agency: agency),
         9 => UsersScreen(agency: agency),
         10 => DemoScreen(agency: agency),
-        _ => const DemoPassesScreen(),
+        11 => const DemoPassesScreen(),
+        12 => ChecksScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
+        _ => ExpensesScreen(agency: agency),
       };
 
   @override

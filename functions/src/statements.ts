@@ -8,15 +8,18 @@ import { buildStatement, Statement, StatementInputs } from "./domain/statement";
 import { formatKes } from "./domain/ledger";
 import type { Account, UnitUse } from "./domain/types";
 import { commissionFor } from "./commission";
+import { advancesDue, recurringFor } from "./domain/payouts";
+import { assertStatementOpen, payoutForStatement, statementExtras } from "./payouts";
 
 export async function gatherInputs(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<StatementInputs> {
   const a = db.collection("agencies").doc(agencyId);
-  const [landlord, units, invoices, payments, expenses] = await Promise.all([
+  const [landlord, units, invoices, payments, expenses, extras] = await Promise.all([
     a.collection("landlords").doc(landlordId).get(),
     a.collection("units").where("landlordId", "==", landlordId).get(),
     a.collection("invoices").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     a.collection("payments").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     a.collection("expenses").where("landlordId", "==", landlordId).where("period", "==", period).get(),
+    statementExtras(db, agencyId, landlordId),
   ]);
   if (!landlord.exists) throw new Error(`no landlord ${landlordId}`);
   // Reversed payments are excluded: a reversal marker exists for their ledger entry.
@@ -35,13 +38,19 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
     // Payments split at posting (deposit first) carry an allocation; older ones a single account.
     collected: payments.docs.flatMap((d) => ((d.get("allocation") as { account: Account; amountCents: number }[] | undefined)
       ?? [{ account: d.get("account"), amountCents: d.get("amountCents") }]).map((a) => ({ unitId: d.get("unitId"), ...a }))),
-    expenses: expenses.docs.map((d) => ({ description: d.get("description"), unitId: d.get("unitId"), amountCents: d.get("amountCents") })),
+    expenses: [
+      ...expenses.docs.filter((d) => d.get("cancelled") !== true)
+        .map((d) => ({ description: d.get("description"), unitId: d.get("unitId") ?? undefined, amountCents: d.get("amountCents") })),
+      ...recurringFor(period, extras.recurring),
+    ],
+    advances: advancesDue(period, extras.advances),
   };
 }
 
 export async function generateStatement(
   db: Firestore, bucket: Bucket | null, agencyId: string, landlordId: string, period: string, by: string,
 ): Promise<{ id: string; statement: Statement; pdfPath: string | null }> {
+  await assertStatementOpen(db, agencyId, landlordId, period);
   const statement = buildStatement(await gatherInputs(db, agencyId, landlordId, period));
   const col = db.collection("agencies").doc(agencyId).collection("landlordStatements");
   const prior = await col.where("landlordId", "==", landlordId).where("period", "==", period).get();
@@ -53,6 +62,7 @@ export async function generateStatement(
     await bucket.file(pdfPath).save(await renderPdf(statement, version), { contentType: "application/pdf" });
   }
   await col.doc(id).create({ ...statement, version, pdfPath, generatedAt: new Date().toISOString(), generatedBy: by });
+  await payoutForStatement(db, agencyId, id, statement, version, by);
   return { id, statement, pdfPath };
 }
 
@@ -83,6 +93,7 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       ...(s.totals.commissionVatCents ? [[`VAT on commission (${s.commission!.vatBps / 100}%)`, less(s.totals.commissionVatCents)] as [string, string]] : []),
       [`Tax withheld${s.tax.rateBps ? ` (${s.tax.rateBps / 100}%)` : ""}`, less(s.totals.taxWithheldCents)],
       ["Expenses", less(s.totals.expensesCents)],
+      ...(s.totals.advanceRecoveredCents ? [["Advance recovered", less(s.totals.advanceRecoveredCents)] as [string, string]] : []),
     ];
     for (const [label, v] of rows) {
       const y = doc.y;
@@ -106,6 +117,16 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
         const yy = doc.y;
         doc.text(`${e.unitId ? `${e.unitId} · ` : ""}${e.description}`, 40, yy, { width: 400 });
         doc.text(k(e.amountCents), 450, yy, { width: 100, align: "right" });
+      }
+      doc.moveDown();
+    }
+
+    if (s.advanceItems?.length) {
+      doc.font("Helvetica-Bold").text("Advances recovered", 40).font("Helvetica");
+      for (const a of s.advanceItems) {
+        const yy = doc.y;
+        doc.text(`${a.description} · still owed after this month ${k(a.remainingAfterCents)}`, 40, yy, { width: 400 });
+        doc.text(k(a.amountCents), 450, yy, { width: 100, align: "right" });
       }
       doc.moveDown();
     }
