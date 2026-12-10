@@ -47,6 +47,19 @@ async function userBy(auth: Auth, by: { email?: string | null; phone?: string | 
     ?? (by.phone ? await get(() => auth.getUserByPhoneNumber(by.phone!)) : null);
 }
 
+/**
+ * When they last signed in, or null if they never have. lastRefreshTime is set by
+ * the first sign-in and stays null until then. lastSignInTime alone is not enough:
+ * the Auth emulator fills it in at creation, and both times are whole seconds, so a
+ * sign-in in the same second as the invite looks like none.
+ */
+export function signedInAt(m: { lastSignInTime?: string | null; lastRefreshTime?: string | null; creationTime: string }): string | null {
+  const signIn = m.lastSignInTime ? new Date(m.lastSignInTime) : null;
+  if (m.lastRefreshTime) return (signIn ?? new Date(m.lastRefreshTime)).toISOString();
+  // Older accounts may have no refresh time: count a sign-in clearly after creation.
+  return signIn && signIn.getTime() - new Date(m.creationTime).getTime() > 2000 ? signIn.toISOString() : null;
+}
+
 /** Everyone with office or caretaker access to the agency, newest first. */
 export async function listTeam(db: Firestore, auth: Auth, agencyId: string) {
   const users: UserRecord[] = [];
@@ -61,9 +74,7 @@ export async function listTeam(db: Firestore, auth: Auth, agencyId: string) {
   return users.map((u) => {
     const c = u.customClaims as Claims;
     const m = records.get(u.uid) ?? {};
-    // Never signed in: no time (the Auth emulator gives the creation time instead).
-    const signedIn = u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime) : null;
-    const lastSignIn = signedIn && Math.abs(signedIn.getTime() - new Date(u.metadata.creationTime).getTime()) > 2000 ? signedIn.toISOString() : null;
+    const lastSignIn = signedInAt(u.metadata);
     return {
       uid: u.uid,
       name: String(m.name ?? u.displayName ?? u.email ?? u.phoneNumber ?? "Unnamed"),
