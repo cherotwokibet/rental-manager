@@ -53,3 +53,12 @@ test("status: invited until the first sign-in", () => {
   assert.equal(memberStatus({ disabled: false, lastSignIn: "2026-12-10T08:00:00Z" }), "active");
   assert.equal(memberStatus({ disabled: true, lastSignIn: null }), "disabled");
 });
+
+test("signed in: the first sign-in counts even in the same second as the invite", async () => {
+  const { signedInAt } = await import("../src/team");
+  const t = "Thu, 10 Dec 2026 09:23:53 GMT";
+  assert.equal(signedInAt({ creationTime: t, lastSignInTime: t, lastRefreshTime: null }), null, "emulator: created, never signed in");
+  assert.equal(signedInAt({ creationTime: t, lastSignInTime: null, lastRefreshTime: null }), null, "production: never signed in");
+  assert.equal(signedInAt({ creationTime: t, lastSignInTime: t, lastRefreshTime: t }), "2026-12-10T09:23:53.000Z");
+  assert.equal(signedInAt({ creationTime: t, lastSignInTime: "Thu, 10 Dec 2026 10:00:00 GMT", lastRefreshTime: null }), "2026-12-10T10:00:00.000Z");
+});
