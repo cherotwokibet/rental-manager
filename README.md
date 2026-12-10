@@ -357,6 +357,31 @@ agency assesses the damage, takes it from the deposit and refunds the rest.
   line on the statement and in the payout, like rent but with no commission
   (GUESS, like service charge).
 
+## Expenses, advances and landlord payouts
+
+**Expenses and advances** (office sidebar, under Landlords):
+
+- **Add expense**: building, optional unit, category, what for, amount, statement month, paid to and a
+  receipt or M-Pesa reference. It comes off that landlord's statement for the month. **Repeat every month**
+  makes it a monthly cost (guard, caretaker wage) added to every statement until **Stop**.
+  Admins can remove an expense with a reason (it stays listed, struck through). Repair costs still come from the repair ticket.
+- **Advances to landlords** (admin): money the agency paid a landlord upfront, with a monthly amount to take
+  back. Each statement takes the instalment after commission, tax and expenses, never pushing the payout
+  below zero (a short month takes less and the rest waits). The statement and PDF show what was taken and what is still owed.
+
+**Payout steps** on the latest version of each statement: **Mark checked** (office) → **Approve** (admin
+only) → **Record payment** (M-Pesa, bank, cheque or cash, with a reference and date). An advance recovery
+counts only once the payout is approved. Approved and paid months are frozen: no new statement version, no
+new expense for that landlord and month, until an admin reopens it (a paid payout cannot be reopened).
+
+**Month-end checks** (under Money): rent due with no bill, payments waiting to be matched, landlords without
+agreed commission, last month's payouts not finished, tenants with no phone, units vacant over two weeks and
+not advertised, failed SMS. Each opens the page that fixes it.
+
+Code: `functions/src/domain/payouts.ts`, `functions/src/domain/checks.ts`, `functions/src/payouts.ts`,
+`functions/src/checks.ts`, `app/lib/expenses.dart`, `app/lib/checks.dart`. Check with `cd functions && npm run e2e:payouts`
+(on fresh emulator data from `scripts/demo.sh`).
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

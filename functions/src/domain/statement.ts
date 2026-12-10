@@ -1,6 +1,7 @@
 // Monthly landlord statement: pure calculation, no Firestore.
 import type { Account, Cents, UnitUse } from "./types";
 import { CommissionTerms, computeCommission, describeTerms } from "./commission";
+import { recoverAdvances } from "./payouts";
 
 export interface StatementInputs {
   landlord: {
@@ -19,6 +20,8 @@ export interface StatementInputs {
   /** Payments whose period is the statement period. */
   collected: { unitId: string; account: Account; amountCents: Cents }[];
   expenses: { description: string; unitId?: string; amountCents: Cents }[];
+  /** Agency advances to the landlord still being recovered (see domain/payouts). */
+  advances?: { id: string; description: string; remainingCents: Cents; installmentCents: Cents }[];
 }
 
 export interface StatementLine {
@@ -55,6 +58,8 @@ export interface Statement {
     commissionVatCents: Cents;
     taxWithheldCents: Cents;
     expensesCents: Cents;
+    /** Taken back this month towards money the agency advanced the landlord. */
+    advanceRecoveredCents: Cents;
     netPayoutCents: Cents;
     arrearsCents: Cents;
     creditCents: Cents;
@@ -65,6 +70,8 @@ export interface Statement {
   commission: (CommissionTerms & { label: string }) | null;
   /** Each expense deducted (repairs and others), so the landlord sees what was spent. */
   expenseItems: { description: string; unitId: string | null; amountCents: Cents }[];
+  /** Each advance recovered, and what is left on it after this month. */
+  advanceItems: { id: string; description: string; amountCents: Cents; remainingAfterCents: Cents }[];
   warnings: string[];
 }
 
@@ -139,7 +146,11 @@ export function buildStatement(i: StatementInputs): Statement {
   const expenses = i.expenses.reduce((s, e) => s + e.amountCents, 0);
   const water = sum((l) => l.waterCollectedCents);
   // GUESS: water collected passes to the landlord (who pays the water bill); commission is on rent only.
-  const net = rentCollected + water + service + penalties + damage - commission - commissionVat - taxWithheld - expenses;
+  const before = rentCollected + water + service + penalties + damage - commission - commissionVat - taxWithheld - expenses;
+  const adv = recoverAdvances(before, i.advances ?? []);
+  const net = before - adv.totalCents;
+  const short = (i.advances ?? []).some((a, n) => adv.items[n].amountCents < Math.min(a.installmentCents, a.remainingCents));
+  if (short) warnings.push("Payout too small to recover the full advance instalment this month; the rest carries on");
   if (net < 0) warnings.push("Net payout is negative: deductions exceed collections");
 
   return {
@@ -148,12 +159,13 @@ export function buildStatement(i: StatementInputs): Statement {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
       waterCollectedCents: water, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, damageCollectedCents: damage, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
-      expensesCents: expenses, netPayoutCents: net,
+      expensesCents: expenses, advanceRecoveredCents: adv.totalCents, netPayoutCents: net,
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },
     tax, commissionBps: terms?.rateBps ?? null,
     commission: terms ? { ...terms, label: describeTerms(terms) } : null,
     expenseItems: i.expenses.map((e) => ({ description: e.description, unitId: e.unitId ?? null, amountCents: e.amountCents })),
+    advanceItems: adv.items,
     warnings,
   };
 }
