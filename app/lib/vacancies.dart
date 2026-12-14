@@ -251,7 +251,8 @@ class _VacancyCardState extends State<_VacancyCard> {
                 label: const Text('Let this unit'),
                 onPressed: () => showDialog(
                     context: context,
-                    builder: (_) => LetUnitDialog(agency: widget.agency, unitId: widget.doc.id, baseRentCents: rent)),
+                    builder: (_) => LetUnitDialog(
+                        agency: widget.agency, unitId: widget.doc.id, baseRentCents: rent, depositCents: (d['depositCents'] as num?)?.toInt())),
               ),
             if (live)
               OutlinedButton.icon(
@@ -279,7 +280,9 @@ class LetUnitDialog extends StatefulWidget {
   final DocumentReference agency;
   final String unitId;
   final int baseRentCents;
-  const LetUnitDialog({super.key, required this.agency, required this.unitId, required this.baseRentCents});
+  /// The unit's usual deposit (set on Properties and units); one month's rent when not set.
+  final int? depositCents;
+  const LetUnitDialog({super.key, required this.agency, required this.unitId, required this.baseRentCents, this.depositCents});
   @override
   State<LetUnitDialog> createState() => _LetUnitDialogState();
 }
@@ -289,7 +292,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   final _phone = TextEditingController();
   final _id = TextEditingController();
   late final _rent = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
-  late final _deposit = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
+  late final _deposit = TextEditingController(text: ((widget.depositCents ?? widget.baseRentCents) ~/ 100).toString());
   final _service = TextEditingController(text: '0');
   final _garbage = TextEditingController(text: '0');
   DateTime _start = DateTime.now();

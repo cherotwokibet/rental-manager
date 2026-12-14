@@ -58,6 +58,7 @@ class Unit {
   final String code, label, landlordId, propertyId, propertyName, status, use;
   final String? floor, tenantName, leaseId, landlordName, moveOutDate, lastLeaseId;
   final int baseRentCents;
+  final int? depositCents;
   final Balance balance;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : code = d.id,
@@ -74,6 +75,7 @@ class Unit {
         leaseId = d.data()?['currentLeaseId'],
         lastLeaseId = d.data()?['lastLeaseId'],
         baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
+        depositCents = (d.data()?['depositCents'] as num?)?.toInt(),
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
 
   /// A tenant is in the unit (including one who has given notice).
@@ -84,6 +86,7 @@ class Unit {
         'notice' => 'Notice given',
         'repair' => 'Under repair',
         'not_rented' => 'Not rented',
+        'archived' => 'Out of use',
         _ => status,
       };
 }

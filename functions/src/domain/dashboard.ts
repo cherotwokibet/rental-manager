@@ -17,7 +17,7 @@ export function buildDashboard(i: DashboardInputs) {
     xs.filter((x) => !acct || x.account === acct).reduce((s, x) => s + x.amountCents, 0);
   const rentBilled = sum(i.billed, "rent");
   const rentCollected = sum(i.collected, "rent");
-  const rentable = i.units.filter((u) => u.status !== "not_rented");
+  const rentable = i.units.filter((u) => u.status !== "not_rented" && u.status !== "archived");
   const occupied = rentable.filter((u) => u.status === "occupied" || u.status === "notice").length;
   const asOf = new Date(`${i.today}T12:00:00Z`);
   const longVacant = i.units

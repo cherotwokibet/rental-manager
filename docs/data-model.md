@@ -31,8 +31,8 @@ Items marked **GUESS** are first-version assumptions to confirm.
 | `…/repairs/{id}` | functions | no | unitId, propertyId, leaseId (tenant's tickets), title, description, photoPaths, reportedBy, reportedByRole, status (`open`/`in_progress`/`done`/`cancelled`), history[], **office:** costs[{expenseId, amountCents, period, description, what}], totalCostCents |
 | `…/units/{u}/statusHistory/{id}` | functions only | no | from, to, at, by, note, moveOutDate, leaseEnded |
 | `…/landlords/{id}/commissionTerms/{YYYY-MM}` | functions only | no | rateBps, basis (`rent_collected`/`rent_billed`), flatMonthlyCents, vatBps (0 or 1600), effectiveFrom, placeholder, setBy, setAt |
-| `…/properties/{propertyId}` | admin | yes | landlordId, name, prefix (KP, MG…) |
-| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, status, currentLeaseId, moveOutDate, vacantSince, lastLeaseId, listing{live, externalId, availableFrom, …}, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
+| `…/properties/{propertyId}` | functions (saveAgencyProperty) + import | yes | landlordId, name, prefix (KP, MG…), location, waterRateCents, archived (no longer managed) |
+| `…/units/{unitCode}` | admin + functions | yes | propertyId, landlordId, code (= M-Pesa account), accountKey (code with only A–Z0–9, what validation matches), label, floor, unitType (bedsitter, 1 bedroom, shop…), use (`residential`/`commercial`/`staff`/`unknown`), baseRentCents, depositCents (usual deposit, prefills Let this unit), status, currentLeaseId, moveOutDate, vacantSince, lastLeaseId, listing{live, externalId, availableFrom, …}, **projection:** balance{totalCents, byAccount{rent, water}}, oldestUnpaidPeriod, lastPaymentAt |
 | `…/tenants/{tenantId}` | admin | yes | name, phones[], needsConfirm (several names in cell), notes |
 | `…/leases/{leaseId}` | admin + functions | yes (terms only) | unitId, tenantId, status (`active`/`ended`), rentCents, depositHeldCents, startDate, endDate, billFrom (first month of monthly invoices), charges[{kind `service`/`garbage`, amountCents}], agreement (`signed`/`unsigned`/`unknown`), agreementDate, **projection:** balance (same shape as unit) |
 | `…/invoices/{invoiceId}` | functions | **no** | leaseId, unitId, landlordId, period `YYYY-MM`, lines[{account, amountCents, description}], totalCents, dueDate, source |
@@ -51,7 +51,9 @@ Items marked **GUESS** are first-version assumptions to confirm.
 ### Unit status
 
 `occupied`, `vacant`, `notice` (notice given), `repair` (under repair),
-`not_rented` (store, washroom, meter space, staff room). The board's
+`not_rented` (store, washroom, meter space, staff room), `archived` (taken out of
+use on Properties and units; kept for its history, hidden from boards; a unit
+that was never let is deleted instead). The board's
 "arrears" colour is derived from the balance, not a status.
 
 ### Idempotency

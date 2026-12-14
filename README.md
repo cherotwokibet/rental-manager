@@ -69,6 +69,22 @@ To make one: sign in to the main demo as the owner (your own email, given to `de
 
 Only the owner (`passOwner` claim, set by `dev-user.js` for `OWNER_EMAIL`) sees **Demo passes**; the shared `admin@demo.test` login does not, since its password is public. The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
 
+## Properties and units
+
+**Properties and units** in the office app is where buildings and units are added after the
+first import. An office admin adds a **landlord** (name, their own M-Pesa paybill, which no other
+landlord may use, and the agreed commission or a flagged placeholder) and a **building** (name,
+landlord, unit code prefix such as KIL, location, water rate). Office admins and accounts then add
+**units**: one at a time, a numbered range (B1 to B10, optionally 01 to 10), or an **Excel/CSV sheet**
+(Download template, fill in, Upload sheet; columns code, label, floor, type, use, rent, deposit,
+status). Codes get the building's prefix (KIL-B4); a code is the M-Pesa account, so codes that
+clash, or that M-Pesa would read as the same account for one paybill (KIL-B4 and KILB4), are refused
+before anything is saved. New units start vacant or not rented; tenants are added with **Let this
+unit**, which now offers the unit's deposit. Units can be edited (not their code), and removed:
+deleted if never let, otherwise kept as out of use. A building can stop being managed once every
+unit is empty. Code: `functions/src/property.ts`, `app/lib/properties.dart`; check with
+`cd functions && npm run e2e:property`.
+
 ## Users (office staff and caretakers)
 
 An office admin opens **Users** to add people: name, email and/or mobile, and a role:

@@ -94,7 +94,7 @@ class _Units extends StatelessWidget {
       builder: (context, snap) {
         if (snap.hasError) return Center(child: Text('${snap.error}'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final units = snap.data!.docs.map(Unit.fromDoc).toList();
+        final units = snap.data!.docs.map(Unit.fromDoc).where((u) => u.status != 'archived').toList();
         final empty = units.where((u) => !u.occupied && u.status != 'not_rented').length;
         final b = context.brand;
         final owing = units.where((u) => u.occupied && u.balance.totalCents > 0).length;

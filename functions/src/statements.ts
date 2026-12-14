@@ -29,7 +29,8 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
       residency: landlord.get("residency") ?? "resident", mriWithholding: landlord.get("mriWithholding") === true,
     },
     period,
-    units: units.docs.map((u) => ({
+    // An archived unit stays on statements only while it still carries a balance.
+    units: units.docs.filter((u) => u.get("status") !== "archived" || (u.get("balance.totalCents") ?? 0) !== 0).map((u) => ({
       code: u.id, use: (u.get("use") ?? "unknown") as UnitUse, tenantName: u.get("tenantName") ?? null,
       balanceCents: u.get("balance.totalCents") ?? 0,
     })),

@@ -15,6 +15,7 @@ import 'dashboard.dart';
 import 'users.dart';
 import 'expenses.dart';
 import 'checks.dart';
+import 'properties.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -45,7 +46,9 @@ class BoardScreen extends StatefulWidget {
   final bool passOwner;
   /// May add and remove users (an office admin, not a demo pass).
   final bool manageUsers;
-  const BoardScreen({super.key, required this.agencyId, this.passOwner = false, this.manageUsers = false});
+  /// An office admin (adds landlords and buildings). Office accounts add and edit units.
+  final bool isAdmin;
+  const BoardScreen({super.key, required this.agencyId, this.passOwner = false, this.manageUsers = false, this.isAdmin = false});
   @override
   State<BoardScreen> createState() => _BoardScreenState();
 }
@@ -73,12 +76,16 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Demo passes', Icons.confirmation_number_outlined, Icons.confirmation_number, 'Demo', short: 'Passes'),
     _Section('Month-end checks', Icons.rule_outlined, Icons.rule, 'Money', short: 'Checks'),
     _Section('Expenses and advances', Icons.receipt_long_outlined, Icons.receipt_long, 'Landlords', short: 'Expenses'),
+    _Section('Properties and units', Icons.apartment_outlined, Icons.apartment, 'Properties', short: 'Properties'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
-  List<int> get _visible => [for (var i = 0; i < _sections.length; i++) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
+  /// Sidebar order (new pages are appended to [_sections], so their index stays put).
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 7, 9, 10, 11];
+
+  List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
   Widget _page(DocumentReference agency) => switch (_tab) {
         0 => DashboardScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
@@ -102,6 +109,7 @@ class _BoardScreenState extends State<BoardScreen> {
         10 => DemoScreen(agency: agency),
         11 => const DemoPassesScreen(),
         12 => ChecksScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
+        14 => PropertiesScreen(agency: agency, isAdmin: widget.isAdmin),
         _ => ExpensesScreen(agency: agency),
       };
 
@@ -336,7 +344,8 @@ class _UnitsBoardState extends State<UnitsBoard> {
       builder: (context, snap) {
         if (snap.hasError) return Center(child: Text('Could not load units: ${snap.error}'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final all = snap.data!.docs.map(Unit.fromDoc).toList()..sort(_byCode);
+        // Units taken out of use (Properties and units) are not on the board.
+        final all = snap.data!.docs.map(Unit.fromDoc).where((u) => u.status != 'archived').toList()..sort(_byCode);
         final shown = all.where(_matches).toList();
         final properties = <String, String>{
           for (final u in all) u.propertyId: '${u.propertyName} · ${u.landlordName ?? u.landlordId}'
@@ -635,7 +644,7 @@ class UnitDetailBody extends StatelessWidget {
                     Navigator.pop(context);
                     showDialog(
                         context: context,
-                        builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents));
+                        builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents, depositCents: unit.depositCents));
                   },
                 ),
               if (unit.leaseId != null)

@@ -482,7 +482,10 @@ class _NoticeDialogState extends State<_NoticeDialog> {
             builder: (context, s) => DropdownButtonFormField<String>(
               initialValue: _property,
               decoration: const InputDecoration(labelText: 'Building'),
-              items: [for (final d in s.data?.docs ?? []) DropdownMenuItem(value: d.id, child: Text(d['name'] ?? d.id))],
+              items: [
+                for (final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+                  if (d.data()['archived'] != true) DropdownMenuItem(value: d.id, child: Text(d['name'] ?? d.id))
+              ],
               onChanged: (v) => setState(() => _property = v),
             ),
           ),

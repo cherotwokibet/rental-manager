@@ -128,7 +128,8 @@ class _RoleHomeState extends State<RoleHome> {
           'admin' || 'accounts' => BoardScreen(
               agencyId: agency,
               passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
-              manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c)),
+              manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c),
+              isAdmin: c['role'] == 'admin'),
           'caretaker' when (c['propertyIds'] as List?)?.isNotEmpty == true =>
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when c['leaseId'] != null =>
