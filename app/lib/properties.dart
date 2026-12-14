@@ -190,6 +190,15 @@ class _PropertyCardState extends State<PropertyCard> {
   /// Codes in use anywhere in the agency (a code is a unit's id, and M-Pesa ignores dashes).
   Set<String> get _takenKeys => {for (final u in widget.allUnits) accountKey(u.id)};
 
+  /// The building's code prefix; for imported buildings without one, the part before
+  /// the dash that all its units share (JF in JF-101).
+  String? get _prefix {
+    final set = widget.property.data()['prefix'] as String?;
+    if (set != null && set.isNotEmpty) return set;
+    final heads = {for (final u in widget.units) u.id.contains('-') ? u.id.split('-').first : ''};
+    return heads.length == 1 && heads.first.isNotEmpty ? heads.first : null;
+  }
+
   Future<void> _archive(bool restore) async {
     final name = widget.property.data()['name'];
     final ok = restore ||
@@ -245,7 +254,7 @@ class _PropertyCardState extends State<PropertyCard> {
           label: const Text('Add units'),
           onPressed: () => showDialog(
               context: context,
-              builder: (_) => AddUnitsDialog(agency: widget.agency, property: widget.property, takenKeys: _takenKeys)),
+              builder: (_) => AddUnitsDialog(agency: widget.agency, property: widget.property, prefix: _prefix, takenKeys: _takenKeys)),
         ),
       if (!archived)
         OutlinedButton.icon(
@@ -254,7 +263,7 @@ class _PropertyCardState extends State<PropertyCard> {
           label: const Text('Upload sheet'),
           onPressed: () => showDialog(
               context: context,
-              builder: (_) => UploadUnitsDialog(agency: widget.agency, property: widget.property, takenKeys: _takenKeys)),
+              builder: (_) => UploadUnitsDialog(agency: widget.agency, property: widget.property, prefix: _prefix, takenKeys: _takenKeys)),
         ),
       if (widget.isAdmin)
         PopupMenuButton<String>(
@@ -377,7 +386,7 @@ class _UnitRow extends StatelessWidget {
       title: [
         if (u.label != u.code) u.label,
         if (d['unitType'] != null) d['unitType'],
-        if (u.floor != null) 'floor ${u.floor}',
+        if (u.floor != null) u.floor!.toLowerCase().contains('floor') ? u.floor! : 'floor ${u.floor}',
         if (u.label == u.code && d['unitType'] == null && u.floor == null) useLabels[u.use] ?? u.use,
       ].join(' · '),
       subtitle: [
@@ -784,16 +793,17 @@ class _UnitFields {
 
 /// Add one unit or a numbered range (B1 to B10) to a building.
 class AddUnitsDialog extends StatefulWidget {
-  const AddUnitsDialog({super.key, required this.agency, required this.property, required this.takenKeys});
+  const AddUnitsDialog({super.key, required this.agency, required this.property, required this.takenKeys, this.prefix});
   final DocumentReference agency;
   final Doc property;
+  final String? prefix;
   final Set<String> takenKeys;
   @override
   State<AddUnitsDialog> createState() => _AddUnitsDialogState();
 }
 
 class _AddUnitsDialogState extends State<AddUnitsDialog> {
-  late final String? _prefix = widget.property.data()['prefix'] as String?;
+  late final String? _prefix = widget.prefix;
   bool _range = true;
   bool _usePrefix = true;
   final _code = TextEditingController();
@@ -1065,16 +1075,17 @@ class _UnitFieldsForm extends StatelessWidget {
 
 /// Add units from an Excel or CSV sheet: download the template, choose the file, check, add.
 class UploadUnitsDialog extends StatefulWidget {
-  const UploadUnitsDialog({super.key, required this.agency, required this.property, required this.takenKeys});
+  const UploadUnitsDialog({super.key, required this.agency, required this.property, required this.takenKeys, this.prefix});
   final DocumentReference agency;
   final Doc property;
+  final String? prefix;
   final Set<String> takenKeys;
   @override
   State<UploadUnitsDialog> createState() => _UploadUnitsDialogState();
 }
 
 class _UploadUnitsDialogState extends State<UploadUnitsDialog> {
-  late final String? _prefix = widget.property.data()['prefix'] as String?;
+  late final String? _prefix = widget.prefix;
   bool _usePrefix = true;
   String? _file;
   SheetResult? _sheet;
