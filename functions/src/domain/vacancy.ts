@@ -9,6 +9,7 @@ const NEXT: Record<UnitStatus, UnitStatus[]> = {
   vacant: ["repair", "not_rented"],
   repair: ["vacant", "not_rented"],
   not_rented: ["vacant", "repair"],
+  archived: [], // back into use only through restoreUnit
 };
 
 export function canChange(from: UnitStatus, to: UnitStatus): boolean {

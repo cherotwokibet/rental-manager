@@ -43,6 +43,8 @@ import { TeamError } from "./domain/team";
 import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAdvance, recordExpense, stopRecurringExpense } from "./payouts";
 import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
+import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
+import { PropertyError } from "./domain/property";
 
 initializeApp();
 const db = getFirestore();
@@ -722,4 +724,54 @@ export const getMonthChecks = onCall({ region: REGION }, async (req) => {
   const month = p ? String(p) : today.slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
   return { period: month, today, checks: await agencyChecks(db, agencyId, month, today) };
+});
+
+// ---------------------------------------------------------------------------
+// Landlords, properties and units, from the office app (property.ts)
+// ---------------------------------------------------------------------------
+function propertyErr(e: unknown): never {
+  if (e instanceof PropertyError) throw new HttpsError(e.code, e.message);
+  throw e;
+}
+
+/** Admin: add or edit a landlord (name, paybill). */
+export const saveAgencyLandlord = onCall({ region: REGION }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return saveLandlord(db, agencyId, input, uid).catch(propertyErr);
+});
+
+/** Admin: add or edit a building. */
+export const saveAgencyProperty = onCall({ region: REGION }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return saveProperty(db, agencyId, input, uid).catch(propertyErr);
+});
+
+/** Admin: stop managing a building (all units empty), or bring it back. */
+export const archiveAgencyProperty = onCall({ region: REGION }, async (req) => {
+  const { agencyId, propertyId, restore } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return (restore === true ? restoreProperty : archiveProperty)(db, agencyId, String(propertyId), uid).catch(propertyErr);
+});
+
+/** Office: add units to a building (a list, a range or an uploaded sheet). */
+export const addPropertyUnits = onCall({ region: REGION }, async (req) => {
+  const { agencyId, propertyId, units } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return addUnits(db, agencyId, String(propertyId), units, uid).catch(propertyErr);
+});
+
+/** Office: edit a unit's label, floor, use, asking rent and deposit. */
+export const editUnit = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return updateUnit(db, agencyId, String(unitId), input, uid).catch(propertyErr);
+});
+
+/** Office: remove an empty unit (deleted if never used, otherwise archived), or restore an archived one. */
+export const removeAgencyUnit = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, restore } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return (restore === true ? restoreUnit : removeUnit)(db, agencyId, String(unitId), uid).catch(propertyErr);
 });

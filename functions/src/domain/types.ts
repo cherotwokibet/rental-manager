@@ -6,7 +6,8 @@ export type Cents = number;
 export type Account = "rent" | "water" | "service" | "deposit" | "penalty" | "damage";
 export const ACCOUNTS: Account[] = ["rent", "water", "service", "deposit", "penalty", "damage"];
 
-export type UnitStatus = "occupied" | "vacant" | "notice" | "repair" | "not_rented";
+/** archived: taken out of use from the office app (kept for its history; hidden from boards). */
+export type UnitStatus = "occupied" | "vacant" | "notice" | "repair" | "not_rented" | "archived";
 export type UnitUse = "residential" | "commercial" | "staff" | "unknown";
 
 export type EntryType = "opening_balance" | "invoice" | "payment" | "adjustment" | "reversal";

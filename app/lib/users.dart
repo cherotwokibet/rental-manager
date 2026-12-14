@@ -464,7 +464,7 @@ class _UserDialogState extends State<UserDialog> {
                 future: _properties,
                 builder: (context, snap) {
                   if (!snap.hasData) return const LinearProgressIndicator();
-                  final docs = [...snap.data!.docs]..sort((a, b) => '${(a.data() as Map)['name'] ?? a.id}'.compareTo('${(b.data() as Map)['name'] ?? b.id}'));
+                  final docs = [...snap.data!.docs.where((d) => (d.data() as Map)['archived'] != true || _props.contains(d.id))]..sort((a, b) => '${(a.data() as Map)['name'] ?? a.id}'.compareTo('${(b.data() as Map)['name'] ?? b.id}'));
                   if (docs.isEmpty) return Text('No buildings yet.', style: t.bodyMedium);
                   return Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final d in docs)
