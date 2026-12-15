@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'models.dart' show kes;
+import 'ui/date_picker.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 
@@ -263,7 +264,7 @@ class _CostDialogState extends State<_CostDialog> {
           const SizedBox(height: 12),
           TextField(controller: _what, decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)')),
           const SizedBox(height: 12),
-          TextField(controller: _period, decoration: const InputDecoration(labelText: 'Statement month (YYYY-MM)')),
+          MonthField(label: 'Statement month', value: _period.text, onChanged: (v) => setState(() => _period.text = v)),
           if (_error != null) Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

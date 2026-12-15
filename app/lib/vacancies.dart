@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
@@ -39,12 +40,19 @@ class StatusActions extends StatelessWidget {
   Future<void> _change(BuildContext context, String to, {bool askDate = false, String? confirm}) async {
     String? moveOut;
     if (askDate) {
-      final d = await showDatePicker(
-        context: context,
-        helpText: 'Move-out date',
-        initialDate: DateTime.now().add(const Duration(days: 30)),
-        firstDate: DateTime.now().subtract(const Duration(days: 7)),
-        lastDate: DateTime.now().add(const Duration(days: 365)),
+      final d = await pickDate(
+        context,
+        title: 'Move-out date',
+        initial: DateTime.now().add(const Duration(days: 30)),
+        first: DateTime.now().subtract(const Duration(days: 7)),
+        last: DateTime.now().add(const Duration(days: 365)),
+        shortcuts: [
+          DateShortcut.inDays(14, 'In 2 weeks'),
+          DateShortcut.inDays(30),
+          DateShortcut.endOfMonth(),
+          DateShortcut.endOfMonth(1),
+        ],
+        confirmLabel: 'Set move-out',
       );
       if (d == null) return;
       moveOut = d.toIso8601String().substring(0, 10);
@@ -335,8 +343,6 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    Future<DateTime?> pick(DateTime init) => showDatePicker(
-        context: context, initialDate: init, firstDate: DateTime(2020), lastDate: DateTime.now().add(const Duration(days: 3650)));
     return AlertDialog(
       title: Text('Let ${widget.unitId}'),
       content: SizedBox(
@@ -378,19 +384,34 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                       decoration: const InputDecoration(labelText: 'Garbage a month', prefixText: 'KES '))),
             ]),
             const SizedBox(height: 8),
-            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              OutlinedButton(
-                  onPressed: () async {
-                    final d = await pick(_start);
-                    if (d != null) setState(() => _start = d);
-                  },
-                  child: Text('Moves in ${_d(_start)}')),
-              OutlinedButton(
-                  onPressed: () async {
-                    final d = await pick(_end ?? _start.add(const Duration(days: 365)));
-                    if (d != null) setState(() => _end = d);
-                  },
-                  child: Text(_end == null ? 'No end date' : 'Ends ${_d(_end!)}')),
+            const SizedBox(height: 4),
+            Row(children: [
+              Expanded(
+                child: DateField(
+                  label: 'Moves in',
+                  pickerTitle: 'Move-in date',
+                  value: _d(_start),
+                  shortcuts: [DateShortcut.today(), DateShortcut.firstOfNextMonth()],
+                  onChanged: (v) => setState(() => _start = DateTime.parse(v)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DateField(
+                  label: 'Lease ends',
+                  pickerTitle: 'Lease end date',
+                  value: _end == null ? null : _d(_end!),
+                  emptyText: 'No end date',
+                  first: _start,
+                  shortcuts: [
+                    DateShortcut.monthsFrom(_start, 6, '6 months'),
+                    DateShortcut.monthsFrom(_start, 12, '1 year'),
+                    DateShortcut.monthsFrom(_start, 24, '2 years'),
+                  ],
+                  onClear: () => setState(() => _end = null),
+                  onChanged: (v) => setState(() => _end = DateTime.parse(v)),
+                ),
+              ),
             ]),
             const SizedBox(height: 8),
             Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',

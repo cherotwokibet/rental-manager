@@ -257,6 +257,43 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 4)),
       titleTextStyle: text.titleLarge,
     ),
+    // The calendar inside pickDate (ui/date_picker.dart), and any stray showDatePicker.
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: c(b.surface),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 4)),
+      headerBackgroundColor: c(b.surface),
+      headerForegroundColor: c(b.ink),
+      headerHeadlineStyle: text.titleLarge,
+      headerHelpStyle: text.labelSmall,
+      weekdayStyle: text.labelSmall?.copyWith(fontWeight: FontWeight.w600),
+      dayStyle: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+      dayShape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd - 2))),
+      dayForegroundColor: WidgetStateProperty.resolveWith((st) {
+        if (st.contains(WidgetState.disabled)) return c(b.borderStrong);
+        if (st.contains(WidgetState.selected)) return c(b.onPrimary);
+        return c(b.ink);
+      }),
+      dayBackgroundColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? c(b.primary) : Colors.transparent),
+      dayOverlayColor: WidgetStatePropertyAll(c(b.primary).withValues(alpha: 0.08)),
+      todayForegroundColor: WidgetStateProperty.resolveWith((st) {
+        if (st.contains(WidgetState.selected)) return c(b.onPrimary);
+        if (st.contains(WidgetState.disabled)) return c(b.borderStrong);
+        return c(b.primary);
+      }),
+      todayBackgroundColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? c(b.primary) : c(b.primarySoft)),
+      todayBorder: BorderSide.none,
+      yearStyle: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+      yearForegroundColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? c(b.onPrimary) : c(b.ink)),
+      yearBackgroundColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? c(b.primary) : Colors.transparent),
+      dividerColor: c(b.border),
+      confirmButtonStyle: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: sm)),
+      cancelButtonStyle: TextButton.styleFrom(foregroundColor: c(b.text)),
+    ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c(b.surface),
       surfaceTintColor: Colors.transparent,
