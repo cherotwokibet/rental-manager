@@ -1,15 +1,21 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
+import 'ui/date_picker.dart' show formatMonth, formatDay;
+import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
 import 'statements.dart' show functions;
 
-/// Phone screens for a tenant: what they owe, how to pay, their statement, repairs.
+/// Phone screens for a tenant: what they owe and by when, how to pay, their
+/// statement month by month with invoice PDFs, and repairs.
 class TenantHome extends StatefulWidget {
   final String agencyId, unitId, leaseId;
   const TenantHome({super.key, required this.agencyId, required this.unitId, required this.leaseId});
@@ -22,46 +28,76 @@ class _TenantHomeState extends State<TenantHome> {
   late final agency = FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
   late final Future<Map<String, dynamic>> _pay = functions
       .httpsCallable('tenantPaymentInfo')
-      .call({'agencyId': widget.agencyId}).then((r) => (r.data as Map).cast<String, dynamic>());
+      .call({'agencyId': widget.agencyId})
+      .then((r) => (r.data as Map).cast<String, dynamic>());
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _lease = agency.collection('leases').doc(widget.leaseId).snapshots();
+
+  void go(int tab) => setState(() => _tab = tab);
+
+  void reportRepair() => showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId),
+  );
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 12,
-        title: Row(children: [const AppMark(size: 28), const SizedBox(width: 10), Text('My home · ${widget.unitId}')]),
-        actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
-      ),
-      body: switch (_tab) {
-        0 => _Overview(home: this),
-        1 => _Statement(agency: agency, leaseId: widget.leaseId),
-        _ => ListView(padding: const EdgeInsets.all(16), children: [
-            RepairList(
-              agency: agency,
-              query: agency.collection('repairs').where('leaseId', isEqualTo: widget.leaseId).orderBy('createdAt', descending: true),
-              empty: 'Nothing reported yet.',
-            ),
-          ]),
-      },
-      floatingActionButton: _tab == 2
-          ? FloatingActionButton.extended(
-              icon: const Icon(Icons.build_outlined),
-              label: const Text('Report a repair'),
-              onPressed: () => showModalBottomSheet(
-                  context: context, isScrollControlled: true, builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId)),
-            )
-          : null,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(
-              icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Balance'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Statement'),
-          NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Repairs'),
-        ],
+    return PhoneColumn(
+      child: Scaffold(
+        appBar: AppBar(
+          titleSpacing: 12,
+          title: Row(
+            children: [
+              const AppMark(size: 28),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FutureBuilder<Map<String, dynamic>>(
+                  future: _pay,
+                  builder: (context, s) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('My home · ${widget.unitId}', overflow: TextOverflow.ellipsis),
+                      if (s.data?['agencyName'] != null)
+                        Text(
+                          '${s.data!['agencyName']}',
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: context.brand.textMuted),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
+        ),
+        body: switch (_tab) {
+          0 => _Overview(home: this),
+          1 => _Statement(home: this),
+          _ => _Repairs(home: this),
+        },
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: go,
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Statement'),
+            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Repairs'),
+          ],
+        ),
       ),
     );
+  }
+}
+
+/// Copies [value] and says so.
+Future<void> _copy(BuildContext context, String what, String value) async {
+  await Clipboard.setData(ClipboardData(text: value));
+  if (context.mounted) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('$what $value copied'), duration: const Duration(seconds: 2)));
   }
 }
 
@@ -71,204 +107,589 @@ class _Overview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: home.agency.collection('leases').doc(home.widget.leaseId).snapshots(),
+      stream: home._lease,
       builder: (context, snap) {
         if (snap.hasError) return Center(child: Text('${snap.error}'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final b = Balance.fromMap((snap.data!.data()?['balance'] as Map?)?.cast<String, dynamic>());
-        final owes = b.totalCents > 0;
-        final scheme = Theme.of(context).colorScheme;
-        final brand = context.brand;
-        final on = scheme.onPrimary;
-        return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(brand.radiusCard + 4),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: owes
-                    ? [scheme.primary, Color.lerp(scheme.primary, Colors.black, 0.4)!]
-                    : [brand.success, Color.lerp(brand.success, Colors.black, 0.35)!],
-              ),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Text(owes ? 'You owe' : (b.totalCents < 0 ? 'You are paid ahead by' : 'All paid up'),
-                    style: t.titleMedium?.copyWith(color: on.withValues(alpha: 0.9))),
-                const Spacer(),
-                Icon(owes ? Icons.account_balance_wallet_outlined : Icons.verified_outlined, color: brand.accent),
-              ]),
-              const SizedBox(height: 6),
-              Text(b.totalCents == 0 ? 'KES 0' : kes(b.totalCents.abs()),
-                  style: t.displaySmall?.copyWith(color: on, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
-              if (owes) ...[
-                const SizedBox(height: 14),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final (k, v) in [
-                    ('Rent', b.rentCents),
-                    ('Water', b.waterCents),
-                    if (b.totalCents - b.rentCents - b.waterCents != 0) ('Other', b.totalCents - b.rentCents - b.waterCents),
-                  ])
-                    DecoratedBox(
-                      decoration: BoxDecoration(color: on.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                        child: Text('$k ${kes(v)}', style: t.labelMedium?.copyWith(color: on)),
-                      ),
-                    ),
-                ]),
-                if (b.oldestUnpaidPeriod != null) ...[
-                  const SizedBox(height: 10),
-                  Text('Oldest unpaid month: ${b.oldestUnpaidPeriod}', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.8))),
-                ],
-              ],
-            ]),
-          ),
-          const SizedBox(height: 12),
-          FutureBuilder<Map<String, dynamic>>(
-            future: home._pay,
-            builder: (context, s) {
-              if (!s.hasData) return const SizedBox.shrink();
-              final p = s.data!;
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('How to pay', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 12),
-                    if (p['payInApp'] == true) ...[
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                        icon: const Icon(Icons.phone_iphone),
-                        label: const Text('Pay with M-Pesa'),
-                        onPressed: () => showModalBottomSheet(
+        final lease = snap.data!.data() ?? {};
+        final b = Balance.fromMap((lease['balance'] as Map?)?.cast<String, dynamic>());
+        final rentCents = (lease['rentCents'] as num?)?.toInt();
+        return FutureBuilder<Map<String, dynamic>>(
+          future: home._pay,
+          builder: (context, ps) {
+            final p = ps.data;
+            final dueDay = (p?['dueDay'] as num?)?.toInt() ?? 5;
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              children: [
+                _BalanceCard(
+                  balance: b,
+                  dueDay: dueDay,
+                  rentCents: rentCents,
+                  onPay: p?['payInApp'] == true
+                      ? () => showModalBottomSheet(
                           context: context,
                           isScrollControlled: true,
-                          builder: (_) => _PaySheet(
-                              agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text('You get a prompt on your phone: enter your M-Pesa PIN to pay. Or pay from M-Pesa yourself:',
-                          style: t.bodySmall),
-                      const SizedBox(height: 14),
-                    ],
-                    Text('M-Pesa › Lipa na M-Pesa › Pay Bill', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(color: context.brand.surfaceAlt, borderRadius: BorderRadius.circular(context.brand.radiusMd)),
-                      child: Column(children: [
-                        _row(t, 'Business number', p['paybill'] ?? 'Ask the office'),
-                        const Divider(height: 14),
-                        _row(t, 'Account number', p['account']),
-                      ]),
+                          builder: (_) => _PaySheet(agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
+                        )
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'Statement\n& invoices', onTap: () => home.go(1)),
                     ),
-                    const SizedBox(height: 8),
-                    Text('Rent is due by the ${p['dueDay']}th. Your payment shows here within a minute and you get an SMS receipt.',
-                        style: t.bodySmall),
-                  ]),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: home.agency
-                .collection('payments')
-                .where('leaseId', isEqualTo: home.widget.leaseId)
-                .orderBy('paidAt', descending: true)
-                .limit(5)
-                .snapshots(),
-            builder: (context, s) {
-              final docs = s.data?.docs ?? [];
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Recent payments', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    if (s.hasError) Text('${s.error}', style: t.bodySmall),
-                    if (!s.hasData && !s.hasError) const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: LinearProgressIndicator(minHeight: 2)),
-                    if (s.hasData && docs.isEmpty) Text('None yet.', style: t.bodySmall),
-                    for (final d in docs)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: context.brand.success.withValues(alpha: 0.12),
-                            child: Icon(Icons.check, size: 18, color: context.brand.success)),
-                        title: Text(kes((d['amountCents'] as num).toInt()), style: t.titleSmall),
-                        subtitle: Text('${(d['paidAt'] as String).substring(0, 10)} · ${switch (d['method']) {
-                              'mpesa' || 'import' => 'M-Pesa',
-                              'bank' => 'Bank',
-                              'cash' => 'Cash',
-                              _ => d['method'],
-                            }}'
-                            '${(d.data()['mpesaReceipts'] as List?)?.isNotEmpty == true ? ' · ${(d['mpesaReceipts'] as List).first}' : ''}'),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickAction(icon: Icons.build_outlined, label: 'Report\na repair', onTap: home.reportRepair),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickAction(
+                        icon: Icons.copy_rounded,
+                        label: 'Copy account\nnumber',
+                        onTap: () => _copy(context, 'Account number', home.widget.unitId),
                       ),
-                  ]),
+                    ),
+                  ],
                 ),
-              );
-            },
-          ),
-        ]);
+                const SizedBox(height: 12),
+                if (p != null) _HowToPay(info: p, owedCents: b.totalCents),
+                const SizedBox(height: 12),
+                _RecentPayments(home: home),
+              ],
+            );
+          },
+        );
       },
     );
   }
-
-  Widget _row(TextTheme t, String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Expanded(child: Text(k, style: t.bodyMedium)),
-          SelectableText(v, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
-        ]),
-      );
 }
 
-class _Statement extends StatelessWidget {
-  final DocumentReference agency;
-  final String leaseId;
-  const _Statement({required this.agency, required this.leaseId});
+class _BalanceCard extends StatelessWidget {
+  final Balance balance;
+  final int dueDay;
+  final int? rentCents;
+  final VoidCallback? onPay;
+  const _BalanceCard({required this.balance, required this.dueDay, required this.rentCents, required this.onPay});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final brand = context.brand;
+    final on = scheme.onPrimary;
+    final b = balance;
+    final owes = b.totalCents > 0;
+
+    // When it is (or was) due.
+    String? dueLine;
+    var overdue = false;
+    if (owes && b.oldestUnpaidPeriod != null) {
+      final due = dueDateOf(b.oldestUnpaidPeriod!, dueDay);
+      final n = daysFromToday(due);
+      overdue = n < 0;
+      final day = due.year == DateTime.now().year ? weekdayDay(due) : formatDay(due);
+      dueLine = overdue ? 'Overdue by ${-n} day${n == -1 ? '' : 's'} · was due $day' : 'Due $day · ${relativeDays(n)}';
+    } else if (!owes) {
+      final now = DateTime.now();
+      var next = DateTime(now.year, now.month + 1, 1);
+      next = dueDateOf('${next.year}-${next.month.toString().padLeft(2, '0')}', dueDay);
+      dueLine = 'Next rent${rentCents != null && rentCents! > 0 ? ' of ${kes(rentCents!)}' : ''} is due ${formatDay(next)}';
+    }
+
+    final parts = [
+      ('Rent', b.rentCents),
+      ('Water', b.waterCents),
+      ('Other', b.totalCents - b.rentCents - b.waterCents),
+    ].where((e) => e.$2 != 0).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(brand.radiusCard + 4),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: owes
+              ? [scheme.primary, Color.lerp(scheme.primary, Colors.black, 0.4)!]
+              : [brand.success, Color.lerp(brand.success, Colors.black, 0.35)!],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                owes ? 'Balance to pay' : (b.totalCents < 0 ? 'Paid ahead' : 'All paid up'),
+                style: t.titleSmall?.copyWith(color: on.withValues(alpha: 0.85)),
+              ),
+              const Spacer(),
+              Icon(owes ? Icons.account_balance_wallet_outlined : Icons.verified_outlined, color: brand.accent),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            b.totalCents == 0 ? 'KES 0' : kes(b.totalCents.abs()),
+            style: t.displaySmall?.copyWith(color: on, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          if (b.totalCents < 0) Text('This goes towards your next rent.', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.85))),
+          if (dueLine != null) ...[
+            const SizedBox(height: 10),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: overdue ? brand.accent : on.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(overdue ? Icons.error_outline : Icons.event_outlined, size: 16, color: overdue ? brand.onAccent : on),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        dueLine,
+                        style: t.labelMedium?.copyWith(color: overdue ? brand.onAccent : on, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (owes && parts.length > 1) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: on.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(brand.radiusMd)),
+              child: Column(
+                children: [
+                  for (final (k, v) in parts)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Text(k, style: t.bodyMedium?.copyWith(color: on.withValues(alpha: 0.85))),
+                          const Spacer(),
+                          Text(
+                            kes(v),
+                            style: t.bodyMedium?.copyWith(color: on, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          if (owes && b.oldestUnpaidPeriod != null) ...[
+            const SizedBox(height: 8),
+            Text('Unpaid since ${formatMonth(b.oldestUnpaidPeriod!)}', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.8))),
+          ],
+          if (owes && onPay != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: brand.accent,
+                foregroundColor: brand.onAccent,
+                minimumSize: const Size.fromHeight(50),
+                textStyle: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              icon: const Icon(Icons.phone_iphone),
+              label: Text('Pay ${kes(b.totalCents)} with M-Pesa'),
+              onPressed: onPay,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _QuickAction({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(context.brand.radiusMd),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+          child: Column(
+            children: [
+              Icon(icon, color: scheme.primary),
+              const SizedBox(height: 6),
+              Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HowToPay extends StatelessWidget {
+  final Map<String, dynamic> info;
+  final int owedCents;
+  const _HowToPay({required this.info, required this.owedCents});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final paybill = info['paybill'] as String?;
+    final account = '${info['account']}';
+    final dueDay = (info['dueDay'] as num?)?.toInt() ?? 5;
+    Widget step(int n, Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
+            child: Text(
+              '$n',
+              style: t.labelSmall?.copyWith(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: child),
+        ],
+      ),
+    );
+    Widget copyRow(String k, String v) => Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(k, style: t.bodySmall),
+              SelectableText(v, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
+            ],
+          ),
+        ),
+        IconButton.filledTonal(tooltip: 'Copy $k', icon: const Icon(Icons.copy_rounded, size: 18), onPressed: () => _copy(context, k, v)),
+      ],
+    );
+    return Panel(
+      title: info['payInApp'] == true ? 'Or pay from your M-Pesa menu' : 'How to pay with M-Pesa',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          step(1, Text('Open M-Pesa › Lipa na M-Pesa › Pay Bill', style: t.bodyMedium)),
+          step(2, paybill == null ? Text('Business number: ask the office', style: t.bodyMedium) : copyRow('Business number', paybill)),
+          step(3, copyRow('Account number', account)),
+          step(
+            4,
+            Text(owedCents > 0 ? 'Amount: ${kes(owedCents)}, then enter your PIN' : 'Enter the amount, then your PIN', style: t.bodyMedium),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Rent is due on the ${ordinal(dueDay)} of each month. Your payment shows here within a minute and you get an SMS receipt.',
+            style: t.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _method(Object? m) => switch (m) {
+  'mpesa' || 'import' => 'M-Pesa',
+  'bank' => 'Bank',
+  'cash' => 'Cash',
+  'deposit' => 'From deposit',
+  _ => '$m',
+};
+
+class _RecentPayments extends StatelessWidget {
+  final _TenantHomeState home;
+  const _RecentPayments({required this.home});
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: agency.collection('leases').doc(leaseId).collection('ledgerEntries').snapshots(),
-      builder: (context, snap) {
-        if (snap.hasError) return Center(child: Text('${snap.error}'));
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
-          ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
-        var running = 0;
-        final rows = [
-          for (final l in lines) (l, running += l.amountCents),
-        ].reversed.toList();
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          Text('Statement', style: t.titleLarge),
-          Text('Every bill and payment on your account, newest first.', style: t.bodySmall),
-          const SizedBox(height: 8),
-          for (final (l, bal) in rows)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(l.description ?? '${l.typeLabel} · ${l.account}'),
-              subtitle: Text('${l.effectiveAt.substring(0, 10)} · balance ${kes(bal)}'),
-              trailing: Text(l.amountCents < 0 ? '−${kes(-l.amountCents)}' : kes(l.amountCents),
-                  style: t.titleSmall?.copyWith(color: l.amountCents < 0 ? context.brand.success : null)),
-            ),
-        ]);
+      stream: home.agency
+          .collection('payments')
+          .where('leaseId', isEqualTo: home.widget.leaseId)
+          .orderBy('paidAt', descending: true)
+          .limit(3)
+          .snapshots(),
+      builder: (context, s) {
+        final docs = s.data?.docs ?? [];
+        return Panel(
+          title: 'Recent payments',
+          action: TextButton(onPressed: () => home.go(1), child: const Text('See all')),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (s.hasError) Text('${s.error}', style: t.bodySmall),
+              if (!s.hasData && !s.hasError)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: LinearProgressIndicator(minHeight: 2)),
+              if (s.hasData && docs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text('No payments yet. When you pay, it shows here with its M-Pesa code.', style: t.bodySmall),
+                ),
+              for (final d in docs)
+                ListRow(
+                  leading: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: context.brand.success.withValues(alpha: 0.12),
+                    child: Icon(Icons.check, size: 18, color: context.brand.success),
+                  ),
+                  title: kes((d['amountCents'] as num).toInt()),
+                  subtitle: [
+                    friendlyDay(d['paidAt'] as String),
+                    _method(d['method']),
+                    if ((d.data()['mpesaReceipts'] as List?)?.isNotEmpty == true) (d['mpesaReceipts'] as List).first as String,
+                  ].join(' · '),
+                ),
+            ],
+          ),
+        );
       },
     );
   }
 }
 
+/// The tenant's account month by month, newest first, with the invoice PDF for each month.
+class _Statement extends StatefulWidget {
+  final _TenantHomeState home;
+  const _Statement({required this.home});
+  @override
+  State<_Statement> createState() => _StatementState();
+}
+
+class _StatementState extends State<_Statement> {
+  late final _entries = widget.home.agency.collection('leases').doc(widget.home.widget.leaseId).collection('ledgerEntries').snapshots();
+  late final _invoices = widget.home.agency.collection('invoices').where('leaseId', isEqualTo: widget.home.widget.leaseId).snapshots();
+  String _show = 'all';
+
+  Future<void> _openInvoice(String invoiceId, String period) async {
+    final h = widget.home;
+    try {
+      final url = await FirebaseStorage.instance.ref('invoices/${h.agency.id}/${h.widget.leaseId}/$invoiceId.pdf').getDownloadURL();
+      await launchUrl(Uri.parse(url));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('The invoice PDF for ${formatMonth(period)} is not ready yet. It is sent by SMS on the invoice day.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final brand = context.brand;
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _invoices,
+      builder: (context, inv) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _entries,
+        builder: (context, snap) {
+          if (snap.hasError) return Center(child: Text('${snap.error}'));
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          // Monthly invoices (not damage or move-out bills) by period.
+          final invoiceByPeriod = <String, String>{
+            for (final d in inv.data?.docs ?? <QueryDocumentSnapshot<Map<String, dynamic>>>[])
+              if (d.id == '${widget.home.widget.leaseId}-${d.data()['period']}') d.data()['period'] as String: d.id,
+          };
+          final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
+            ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
+          var running = 0;
+          final rows = [for (final l in lines) (l, running += l.amountCents)];
+          final byMonth = <String, List<(LedgerLine, int)>>{};
+          for (final r in rows.reversed) {
+            (byMonth[r.$1.period] ??= []).add(r);
+          }
+          final paidTotal = lines.where((l) => l.type == 'payment').fold<int>(0, (s, l) => s - l.amountCents);
+          bool shown(LedgerLine l) => switch (_show) {
+            'bills' => l.amountCents > 0,
+            'payments' => l.amountCents < 0,
+            _ => true,
+          };
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              Text('Statement', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('Your bills and payments month by month, with each month\'s invoice.', style: t.bodySmall),
+              const SizedBox(height: 12),
+              StatGrid(
+                maxAcross: 2,
+                children: [
+                  StatCard(
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: running > 0 ? 'Balance to pay' : (running < 0 ? 'Paid ahead' : 'Balance'),
+                    value: kes(running.abs()),
+                    tone: running > 0 ? StatTone.bad : StatTone.good,
+                  ),
+                  StatCard(icon: Icons.payments_outlined, label: 'Paid so far', value: kes(paidTotal)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ChipRow<String>(
+                options: const {'all': 'Everything', 'bills': 'Bills', 'payments': 'Payments'},
+                selected: _show,
+                onSelected: (v) => setState(() => _show = v),
+              ),
+              const SizedBox(height: 4),
+              if (rows.isEmpty)
+                Panel(
+                  child: FriendlyEmpty(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Nothing here yet',
+                    line: 'Your first bill shows here when the month\'s rent is invoiced.',
+                  ),
+                ),
+              for (final e in byMonth.entries)
+                if (e.value.any((r) => shown(r.$1)))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Panel(
+                      title: formatMonth(e.key),
+                      subtitle: _monthSummary(e.value),
+                      action: invoiceByPeriod[e.key] == null
+                          ? null
+                          : TextButton.icon(
+                              icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                              label: const Text('Invoice'),
+                              onPressed: () => _openInvoice(invoiceByPeriod[e.key]!, e.key),
+                            ),
+                      child: Column(
+                        children: [
+                          for (final (l, bal) in e.value.where((r) => shown(r.$1)))
+                            ListRow(
+                              leading: _lineIcon(context, l),
+                              title: _lineTitle(l),
+                              subtitle: friendlyDay(l.effectiveAt),
+                              trailing: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    l.amountCents < 0 ? '−${kes(-l.amountCents)}' : kes(l.amountCents),
+                                    style: t.titleSmall?.copyWith(
+                                      color: l.amountCents < 0 ? brand.success : null,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                  Text(
+                                    bal < 0 ? '${kes(-bal)} ahead' : 'Balance ${kes(bal)}',
+                                    style: t.labelSmall?.copyWith(color: brand.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  String _monthSummary(List<(LedgerLine, int)> rows) {
+    final billed = rows.where((r) => r.$1.amountCents > 0 && r.$1.type != 'opening_balance').fold<int>(0, (s, r) => s + r.$1.amountCents);
+    final paid = rows.where((r) => r.$1.type == 'payment').fold<int>(0, (s, r) => s - r.$1.amountCents);
+    return [if (billed > 0) 'Billed ${kes(billed)}', if (paid > 0) 'Paid ${kes(paid)}'].join(' · ');
+  }
+}
+
+String _accountName(String a) => switch (a) {
+  'rent' => 'Rent',
+  'water' => 'Water',
+  'service' => 'Service charge',
+  'deposit' => 'Deposit',
+  'penalty' => 'Late payment penalty',
+  'damage' => 'Damage charge',
+  _ => a,
+};
+
+String _lineTitle(LedgerLine l) => switch (l.type) {
+  'opening_balance' => 'Balance brought forward',
+  'payment' => l.account == 'rent' ? 'Payment received' : 'Payment received · ${_accountName(l.account).toLowerCase()}',
+  // The month is the group heading, so the line just says what the bill is for.
+  'invoice' when l.account == 'rent' || l.account == 'water' || l.account == 'service' => '${_accountName(l.account)} bill',
+  'invoice' => l.description != null ? friendlyPeriods(l.description!) : _accountName(l.account),
+  _ => friendlyPeriods(l.description ?? '${l.typeLabel} · ${_accountName(l.account).toLowerCase()}'),
+};
+
+Widget _lineIcon(BuildContext context, LedgerLine l) {
+  final brand = context.brand;
+  final scheme = Theme.of(context).colorScheme;
+  final (IconData icon, Color color) = switch (l.type) {
+    'payment' => (Icons.south_west_rounded, brand.success),
+    'opening_balance' => (Icons.history_rounded, brand.textMuted),
+    'invoice' => (l.account == 'water' ? Icons.water_drop_outlined : Icons.receipt_outlined, scheme.primary),
+    _ => (Icons.swap_horiz_rounded, brand.info),
+  };
+  return CircleAvatar(
+    radius: 16,
+    backgroundColor: color.withValues(alpha: 0.1),
+    child: Icon(icon, size: 17, color: color),
+  );
+}
+
+class _Repairs extends StatelessWidget {
+  final _TenantHomeState home;
+  const _Repairs({required this.home});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      children: [
+        Text('Repairs', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text('Report anything broken in ${home.widget.unitId}. The caretaker sees it straight away.', style: t.bodySmall),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          icon: const Icon(Icons.add_a_photo_outlined),
+          label: const Text('Report a repair'),
+          onPressed: home.reportRepair,
+        ),
+        const SizedBox(height: 18),
+        Text('Your requests', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        RepairList(
+          agency: home.agency,
+          query: home.agency.collection('repairs').where('leaseId', isEqualTo: home.widget.leaseId).orderBy('createdAt', descending: true),
+          emptyWidget: const Panel(
+            child: FriendlyEmpty(
+              icon: Icons.handyman_outlined,
+              title: 'No repairs reported',
+              line: 'A leaking tap, a broken lock, no water? Report it with a photo and follow it here from reported to fixed.',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Asks M-Pesa to send a PIN prompt to the tenant's phone, then follows the result.
 class _PaySheet extends StatefulWidget {
@@ -312,51 +733,74 @@ class _PaySheetState extends State<_PaySheet> {
     final t = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Pay with M-Pesa', style: t.titleLarge),
-        const SizedBox(height: 12),
-        if (_requestId == null) ...[
-          TextField(
-            controller: _amount,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
-          ),
-          TextField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-                labelText: 'M-Pesa number (optional)', helperText: 'Leave empty to use the number the office has for you'),
-          ),
-          if (_error != null)
-            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: _busy ? null : _pay, child: Text(_busy ? 'Sending…' : 'Send the prompt to my phone')),
-        ] else
-          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: widget.agency.collection('stkRequests').doc(_requestId).snapshots(),
-            builder: (context, s) {
-              final d = s.data?.data();
-              final status = d?['status'] ?? 'pending';
-              final (IconData icon, Color color, String text) = switch (status) {
-                'paid' => (Icons.check_circle, context.brand.success, 'Paid ${kes((d!['paidCents'] as num).toInt())}. Receipt ${d['receipt']}. Your balance is updated.'),
-                'pending' => (Icons.phone_android, context.brand.info, 'Check your phone ($_sentTo) and enter your M-Pesa PIN.'),
-                _ => (Icons.error_outline, context.brand.warning, '${d?['resultText'] ?? 'Not paid'}. Nothing was taken from your M-Pesa.'),
-              };
-              return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Icon(icon, color: color, size: 32),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(text, style: t.bodyLarge)),
-                ]),
-                if (status == 'pending') const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
-                const SizedBox(height: 16),
-                if (status != 'pending' && status != 'paid')
-                  OutlinedButton(onPressed: () => setState(() => _requestId = null), child: const Text('Try again')),
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-              ]);
-            },
-          ),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Pay with M-Pesa', style: t.titleLarge),
+          const SizedBox(height: 12),
+          if (_requestId == null) ...[
+            TextField(
+              controller: _amount,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
+            ),
+            TextField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'M-Pesa number (optional)',
+                helperText: 'Leave empty to use the number the office has for you',
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _busy ? null : _pay, child: Text(_busy ? 'Sending…' : 'Send the prompt to my phone')),
+          ] else
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: widget.agency.collection('stkRequests').doc(_requestId).snapshots(),
+              builder: (context, s) {
+                final d = s.data?.data();
+                final status = d?['status'] ?? 'pending';
+                final (IconData icon, Color color, String text) = switch (status) {
+                  'paid' => (
+                    Icons.check_circle,
+                    context.brand.success,
+                    'Paid ${kes((d!['paidCents'] as num).toInt())}. Receipt ${d['receipt']}. Your balance is updated.',
+                  ),
+                  'pending' => (Icons.phone_android, context.brand.info, 'Check your phone ($_sentTo) and enter your M-Pesa PIN.'),
+                  _ => (
+                    Icons.error_outline,
+                    context.brand.warning,
+                    '${d?['resultText'] ?? 'Not paid'}. Nothing was taken from your M-Pesa.',
+                  ),
+                };
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(icon, color: color, size: 32),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(text, style: t.bodyLarge)),
+                      ],
+                    ),
+                    if (status == 'pending') const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
+                    const SizedBox(height: 16),
+                    if (status != 'pending' && status != 'paid')
+                      OutlinedButton(onPressed: () => setState(() => _requestId = null), child: const Text('Try again')),
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                  ],
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 }

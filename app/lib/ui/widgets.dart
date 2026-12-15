@@ -407,3 +407,66 @@ class FieldRow extends StatelessWidget {
     ]);
   }
 }
+
+/// The tenant and caretaker apps are phone apps. On a wide screen they sit in
+/// a centred phone-width column instead of stretching across the window, and
+/// everything inside lays out as it would on a phone.
+class PhoneColumn extends StatelessWidget {
+  const PhoneColumn({super.key, required this.child, this.maxWidth = 520});
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth <= maxWidth + 40) return child;
+      final b = context.brand;
+      final mq = MediaQuery.of(context);
+      return ColoredBox(
+        color: Color.lerp(b.surfaceAlt, Theme.of(context).colorScheme.primary, 0.04)!,
+        child: Center(
+          child: Container(
+            width: maxWidth,
+            decoration: BoxDecoration(
+              border: Border.symmetric(vertical: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+              boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 24, offset: Offset(0, 4))],
+            ),
+            clipBehavior: Clip.hardEdge,
+            child: MediaQuery(data: mq.copyWith(size: Size(maxWidth, mq.size.height)), child: child),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// A friendlier empty state: a tinted icon, a short heading, one line on what
+/// will show here, and an optional action.
+class FriendlyEmpty extends StatelessWidget {
+  const FriendlyEmpty({super.key, required this.icon, required this.title, required this.line, this.action});
+  final IconData icon;
+  final String title, line;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+      child: Column(children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.08), shape: BoxShape.circle),
+          child: Icon(icon, color: scheme.primary, size: 30),
+        ),
+        const SizedBox(height: 14),
+        Text(title, textAlign: TextAlign.center, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text(line, textAlign: TextAlign.center, style: t.bodyMedium?.copyWith(color: context.brand.textMuted)),
+        if (action != null) ...[const SizedBox(height: 16), action!],
+      ]),
+    );
+  }
+}
