@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'demo_sign_in.dart';
 import 'ui/date_picker.dart';
 import 'ui/widgets.dart';
 
@@ -154,6 +155,8 @@ class _DemoScreenState extends State<DemoScreen> {
         ),
       ]),
       const Text('4. Statements: use the Statements screen to generate a landlord statement and PDF.'),
+      const SizedBox(height: 16),
+      DemoSignInPanel(agency: widget.agency),
       const SizedBox(height: 16),
       if (_log.isNotEmpty) Text('Activity', style: t.titleSmall),
       for (final l in _log) Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $l')),

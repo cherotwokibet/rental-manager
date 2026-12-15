@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'board.dart';
 import 'demo_pass.dart';
+import 'demo_sign_in.dart';
 import 'caretaker.dart';
 import 'tenant.dart';
 import 'phone_sign_in.dart';
@@ -118,7 +119,14 @@ class _RoleHomeState extends State<RoleHome> {
         if (!snap.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final c = snap.data!.claims ?? {};
         final agency = (c['agencyId'] as String?) ?? agencyId;
-        final home = _home(c, agency);
+        var home = _home(c, agency);
+        // A tenant or caretaker app opened from the office's Demo controls: the way back.
+        if (c['demoAsBy'] is String) home = DemoAsFrame(
+            agencyId: agency,
+            whose: c['role'] == 'caretaker'
+                ? 'the caretaker app for ${c['demoAsName'] ?? 'their buildings'}'
+                : '${c['demoAsName'] ?? 'this tenant'}\'s tenant app',
+            child: home);
         return PassInfo.isPass(c) ? PassFrame(pass: PassInfo(c), child: home) : home;
       },
     );

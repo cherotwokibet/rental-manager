@@ -7,6 +7,7 @@ import 'models.dart';
 import 'demo.dart';
 import 'main.dart' show demoControls;
 import 'demo_pass.dart' show DemoPassesScreen;
+import 'demo_sign_in.dart' show demoSignIn;
 import 'landlords.dart';
 import 'statements.dart';
 import 'vacancies.dart';
@@ -580,17 +581,35 @@ class _UnitTile extends StatelessWidget {
 }
 
 /// The unit's page: a dialog on wide screens, full screen on phones.
+/// It follows the unit live, so a notice, move-out or payment shows the moment it is saved.
 Future<void> showUnitDetail(BuildContext context, {required Unit unit, required DocumentReference agency}) {
   if (isPhone(context)) {
     return Navigator.of(context).push(MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => Scaffold(
         appBar: AppBar(title: Text(unit.code)),
-        body: Padding(padding: const EdgeInsets.all(16), child: UnitDetailBody(unit: unit, agency: agency)),
+        body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: LiveUnit(unit: unit, agency: agency, builder: (u) => UnitDetailBody(unit: u, agency: agency))),
       ),
     ));
   }
-  return showDialog(context: context, builder: (_) => UnitDetail(unit: unit, agency: agency));
+  return showDialog(
+      context: context, builder: (_) => LiveUnit(unit: unit, agency: agency, builder: (u) => UnitDetail(unit: u, agency: agency)));
+}
+
+/// Rebuilds with the unit's latest saved state (starting from [unit] until the first read).
+class LiveUnit extends StatelessWidget {
+  final Unit unit;
+  final DocumentReference agency;
+  final Widget Function(Unit) builder;
+  const LiveUnit({super.key, required this.unit, required this.agency, required this.builder});
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: agency.collection('units').doc(unit.code).snapshots(),
+        builder: (context, snap) => builder(snap.data?.exists == true ? Unit.fromDoc(snap.data!) : unit),
+      );
 }
 
 class UnitDetail extends StatelessWidget {
@@ -691,6 +710,18 @@ class UnitDetailBody extends StatelessWidget {
                   child: const Text('Deposit at move-out'),
                 ),
               StatusActions(agency: agency, unitId: unit.code, status: unit.status),
+              if (demoControls && unit.leaseId != null)
+                TextButton.icon(
+                  key: const Key('unit-open-tenant-app'),
+                  icon: const Icon(Icons.phone_iphone, size: 18),
+                  label: const Text('Open their tenant app (demo)'),
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    if (await demoSignIn(context, agencyId: agency.id, as: 'tenant', leaseId: unit.leaseId)) {
+                      nav.popUntil((r) => r.isFirst);
+                    }
+                  },
+                ),
             ]),
             const SizedBox(height: 14),
             Container(

@@ -34,6 +34,7 @@ import { emailStatement, setLandlordContact, StatementEmailError } from "./state
 import { mockEmail, NO_EMAIL } from "./email";
 import { claimTenancy, TenancyError } from "./tenantLogin";
 import { changePass, createPass, openPass, PassError, sweepPasses } from "./demoPass";
+import { CallerToken, DemoAsError, demoSignInAs } from "./demoSignIn";
 import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
 import { settlementText } from "./domain/deposit";
 import { firstName } from "./domain/reminders";
@@ -607,6 +608,24 @@ function requireDemo(req: CallableRequest, agencyId: string) {
 }
 const nairobiTransTime = (d: Date) =>
   new Date(d.getTime() + 3 * 3_600_000).toISOString().replace(/[-:T]/g, "").slice(0, 14);
+
+/**
+ * Open the tenant app as any current tenant, or the caretaker app for any building,
+ * and come back to the office (demoSignIn.ts). Demo numbers get no SMS code, so this
+ * is how the demo reaches every tenant's screens.
+ */
+export const demoSignIn = onCall({ region: REGION }, async (req) => {
+  if (demoMode.value() !== "true") throw new HttpsError("failed-precondition", "Demo controls are off (DEMO_MODE)");
+  refuseEndedPass(req);
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first");
+  const { agencyId, ...input } = req.data ?? {};
+  try {
+    return await demoSignInAs(db, getAuth(), String(agencyId ?? ""), { ...(req.auth.token as object), uid: req.auth.uid } as CallerToken, input);
+  } catch (e) {
+    if (e instanceof DemoAsError) throw new HttpsError(e.code, e.message);
+    throw e;
+  }
+});
 
 /** Issue and send every landlord's rent invoices for a month now (normally each landlord's invoice day). */
 export const demoRunInvoicing = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
