@@ -6,7 +6,8 @@ import type { Invoice } from "./domain/types";
 import { LeaseCharge, monthlyLines } from "./domain/charges";
 
 export async function generateInvoices(
-  db: Firestore, period: string, opts: { agencyId?: string; now?: Date } = {},
+  db: Firestore, period: string,
+  opts: { agencyId?: string; landlordId?: string; dueDate?: string; now?: Date; made?: string[] } = {},
 ): Promise<Record<string, number>> {
   const now = opts.now ?? new Date();
   const agencies = opts.agencyId
@@ -15,7 +16,9 @@ export async function generateInvoices(
   const out: Record<string, number> = {};
   for (const a of agencies) {
     const dueDay = String(a.get("settings.dueDay") ?? 5).padStart(2, "0");
-    const leases = await a.ref.collection("leases").where("status", "==", "active").get();
+    let q = a.ref.collection("leases").where("status", "==", "active");
+    if (opts.landlordId) q = q.where("landlordId", "==", opts.landlordId);
+    const leases = await q.get();
     let made = 0;
     for (const l of leases.docs) {
       const rent = l.get("rentCents") as number;
@@ -25,9 +28,9 @@ export async function generateInvoices(
       const lines = monthlyLines(rent, l.get("charges") as LeaseCharge[] | undefined, period);
       const inv: Invoice = {
         id: `${l.id}-${period}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
-        period, lines, totalCents: lines.reduce((s, x) => s + x.amountCents, 0), issuedAt: now.toISOString(), dueDate: `${period}-${dueDay}`, source: "scheduler",
+        period, lines, totalCents: lines.reduce((s, x) => s + x.amountCents, 0), issuedAt: now.toISOString(), dueDate: opts.dueDate ?? `${period}-${dueDay}`, source: "scheduler",
       };
-      try { await postInvoice(db, a.id, inv); made++; } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
+      try { await postInvoice(db, a.id, inv); made++; opts.made?.push(inv.id); } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
     }
     out[a.id] = made;
   }

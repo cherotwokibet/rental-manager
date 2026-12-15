@@ -8,6 +8,7 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 import 'vacancies.dart' show PenaltyRuleCard;
+import 'invoices.dart' show InvoiceDayDialog, describeInvoiceDay;
 
 const _amber = Color(0xFFB45309);
 
@@ -111,6 +112,21 @@ class _LandlordCard extends StatelessWidget {
               child: Text(d['email'] == null ? 'Add email' : 'Change'),
             ),
           ]),
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: doc.reference.parent.parent!.snapshots(),
+            builder: (context, a) {
+              final dueDay = ((a.data?.data()?['settings'] as Map?)?['dueDay'] as num?)?.toInt() ?? 5;
+              return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Icon(Icons.request_quote_outlined, size: 16, color: t.bodySmall?.color),
+                const SizedBox(width: 6),
+                Text('Tenant invoices: ${describeInvoiceDay((d['invoiceDay'] as num?)?.toInt(), dueDay).replaceFirst('Sent', 'sent')}', style: t.bodySmall),
+                TextButton(
+                  onPressed: () => showDialog(context: context, builder: (_) => InvoiceDayDialog(landlord: doc, dueDay: dueDay)),
+                  child: const Text('Change'),
+                ),
+              ]);
+            },
+          ),
           const SizedBox(height: 6),
           Container(
             width: double.infinity,

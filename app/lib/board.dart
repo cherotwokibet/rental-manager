@@ -16,6 +16,7 @@ import 'users.dart';
 import 'expenses.dart';
 import 'checks.dart';
 import 'properties.dart';
+import 'invoices.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -77,13 +78,14 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Month-end checks', Icons.rule_outlined, Icons.rule, 'Money', short: 'Checks'),
     _Section('Expenses and advances', Icons.receipt_long_outlined, Icons.receipt_long, 'Landlords', short: 'Expenses'),
     _Section('Properties and units', Icons.apartment_outlined, Icons.apartment, 'Properties', short: 'Properties'),
+    _Section('Tenant invoices', Icons.request_quote_outlined, Icons.request_quote, 'Tenants', short: 'Invoices'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
   /// Sidebar order (new pages are appended to [_sections], so their index stays put).
-  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 7, 9, 10, 11];
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 7, 9, 10, 11];
 
   List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
@@ -110,6 +112,7 @@ class _BoardScreenState extends State<BoardScreen> {
         11 => const DemoPassesScreen(),
         12 => ChecksScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
         14 => PropertiesScreen(agency: agency, isAdmin: widget.isAdmin),
+        15 => InvoicesScreen(agency: agency, isAdmin: widget.isAdmin),
         _ => ExpensesScreen(agency: agency),
       };
 
@@ -646,6 +649,18 @@ class UnitDetailBody extends StatelessWidget {
                         context: context,
                         builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents, depositCents: unit.depositCents));
                   },
+                ),
+              if (unit.leaseId != null)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.sms_outlined, size: 18),
+                  label: const Text('Send SMS'),
+                  onPressed: () => openTenantSms(context, agency, leaseIds: [unit.leaseId!]),
+                ),
+              if (unit.leaseId != null)
+                OutlinedButton(
+                  onPressed: () => showDialog(
+                      context: context, builder: (_) => TenantContactDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
+                  child: const Text('Phone and email'),
                 ),
               if (unit.leaseId != null)
                 OutlinedButton(

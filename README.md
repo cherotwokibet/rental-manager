@@ -69,6 +69,26 @@ To make one: sign in to the main demo as the owner (your own email, given to `de
 
 Only the owner (`passOwner` claim, set by `dev-user.js` for `OWNER_EMAIL`) sees **Demo passes**; the shared `admin@demo.test` login does not, since its password is public. The private demo site shows nothing but "This is a private demo" without a pass's link. Code: `functions/src/demoPass.ts`, `app/lib/demo_pass.dart`; check with `cd functions && npm run e2e:pass`.
 
+## Tenant invoices and SMS to tenants
+
+Each landlord has an **invoice day** (1st to 28th, default the 1st; set under **Tenant invoices** or
+**Landlords**). At 06:00 Nairobi time that day, every current tenant of that landlord gets the month's
+invoice: rent and monthly charges, plus anything unpaid from before (or less their credit). An invoice
+day on or before the rent due day bills that month; a later one bills the next month in advance
+(the 25th bills next month, due on the 5th). Each invoice is rendered as a PDF, emailed with the PDF
+attached when the tenant has an email address, and sent by SMS with the total due and the paybill.
+Nothing is sent twice; **Send now** issues a landlord's month by hand, and each invoice can be sent
+again by SMS or email. Water is still billed on the 1st for last month's meter readings.
+
+**SMS to tenants** (on Tenant invoices, Messages, and each unit) sends one message to the tenants
+picked, filtered by building, owing or notice given, with `{name}`, `{unit}`, `{balance}` and
+`{paybill}` filled in for each. Tenants' phone and email are set when a unit is let, or with
+**Phone and email** on a unit. Every SMS and email is in **Messages**.
+
+Senders are mock in the demo (`AT_ENV=mock`, `EMAIL_ENV=mock`); with Africa's Talking keys the SMS
+go out for real. Code: `functions/src/tenantInvoices.ts`, `functions/src/domain/tenantInvoice.ts`,
+`app/lib/invoices.dart`; check with `cd functions && npm run e2e:invoices`.
+
 ## Properties and units
 
 **Properties and units** in the office app is where buildings and units are added after the

@@ -42,6 +42,8 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=$PROJECT AGENCY_NAME="Demo
   node tools/import-pilot/lib/tools/import-pilot/src/import.js "$MOCK" demo
 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=$PROJECT \
   node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=$PROJECT \
+  node tools/import-pilot/lib/tools/import-pilot/src/demo-emails.js demo
 
 echo "5/5 Ready."
 cat <<TXT

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
+import 'invoices.dart' show openTenantSms;
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -373,10 +374,15 @@ class MessagesScreen extends StatelessWidget {
         return ListView(padding: pagePadding(context), children: [
           PageHeader(
             title: 'Messages',
-            subtitle: 'SMS to tenants: receipts, new bills, reminders at D-3, D+1 and D+5, and building notices.'
+            subtitle: 'SMS and email to tenants: invoices, receipts, new bills, reminders at D-3, D+1 and D+5, notices and messages from the office.'
                 '${queued > 0 ? ' $queued queued until an SMS provider is connected.' : ''}',
             actions: [
               FilledButton.icon(
+                icon: const Icon(Icons.sms_outlined, size: 18),
+                label: const Text('SMS to tenants'),
+                onPressed: () => openTenantSms(context, agency),
+              ),
+              OutlinedButton.icon(
                 icon: const Icon(Icons.campaign_outlined, size: 18),
                 label: const Text('Notice to a building'),
                 onPressed: () => showDialog(context: context, builder: (_) => _NoticeDialog(agency: agency)),
@@ -396,7 +402,9 @@ class MessagesScreen extends StatelessWidget {
                       CircleAvatar(
                         radius: 18,
                         backgroundColor: b.primarySoft,
-                        child: Icon(switch (d['kind']) {
+                        child: Icon(d.data()['channel'] == 'email' ? Icons.mail_outline : switch (d['kind']) {
+                          'invoice' => Icons.request_quote_outlined,
+                          'direct' => Icons.sms_outlined,
                           'receipt' => Icons.receipt_long_outlined,
                           'bill' => Icons.request_quote_outlined,
                           'notice' => Icons.campaign_outlined,
@@ -415,14 +423,31 @@ class MessagesScreen extends StatelessWidget {
                               'receipt' => 'Receipt',
                               'bill' => 'New bill',
                               'notice' => 'Building notice',
+                              'invoice' => d.data()['channel'] == 'email' ? 'Invoice email' : 'Invoice SMS',
+                              'direct' => 'From the office',
                               _ => '${d['kind']}',
                             }, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                            if (d.data()['channel'] == 'email') Text('to ${d['to']}', style: t.bodySmall),
+                            if (d.data()['provider'] == 'mock') Text('(mock)', style: t.bodySmall),
                             StatusPill(
                                 label: '${d['status']}',
                                 color: switch (d['status']) { 'sent' || 'delivered' => b.success, 'failed' => b.danger, _ => b.textMuted }),
                           ]),
                           const SizedBox(height: 4),
-                          Text(d['text'], style: t.bodyMedium),
+                          if (d.data()['subject'] != null) Text('${d['subject']}', style: t.titleSmall),
+                          Text(d['text'], style: t.bodyMedium, maxLines: d.data()['channel'] == 'email' ? 4 : null, overflow: TextOverflow.fade),
+                          if (d.data()['attachment'] != null && d.data()['pdfPath'] != null)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                              icon: const Icon(Icons.attach_file, size: 16),
+                              label: Text('${d['attachment']}'),
+                              onPressed: () async {
+                                final url = await FirebaseStorage.instance.ref(d['pdfPath']).getDownloadURL();
+                                await launchUrl(Uri.parse(url));
+                              },
+                            ),
+                          if (d.data()['error'] != null && d['status'] == 'failed')
+                            Text('${d['error']}', style: t.bodySmall?.copyWith(color: b.danger)),
                         ]),
                       ),
                     ]),

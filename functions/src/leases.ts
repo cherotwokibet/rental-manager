@@ -47,6 +47,7 @@ export async function startLease(
     const tenantRef = a.collection("tenants").doc();
     tx.create(tenantRef, {
       name: input.tenantName.trim(), phones: [phone], idNumber: input.idNumber?.trim() || null,
+      email: input.email ? String(input.email).trim().toLowerCase() : null,
       createdAt: now.toISOString(), createdBy: by,
     });
     tx.create(a.collection("leases").doc(leaseId), {
