@@ -35,7 +35,13 @@ export async function changeUnitStatus(
       leaseEnded = u.get("currentLeaseId") ?? null;
       if (leaseEnded) {
         const lref = a.collection("leases").doc(leaseEnded);
-        tx.set(lref, { status: "ended", endedAt: today, endedBy: by }, { merge: true });
+        // The tenancy is closed, not removed: its ledger, balance and deposit stay on the lease,
+        // and the names are copied on so the past tenants list reads without extra lookups.
+        tx.set(lref, {
+          status: "ended", endedAt: today, endedBy: by, unitLabel: u.get("label") ?? unitId,
+          propertyName: u.get("propertyName") ?? null, tenantName: u.get("tenantName") ?? null,
+          balanceAtMoveOutCents: (u.get("balanceLeaseId") === leaseEnded ? u.get("balance.totalCents") : null) ?? null,
+        }, { merge: true });
       }
       Object.assign(update, {
         currentLeaseId: null, tenantName: null, moveOutDate: null, vacantSince: today,

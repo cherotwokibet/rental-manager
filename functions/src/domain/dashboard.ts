@@ -10,6 +10,8 @@ export interface DashboardInputs {
   units: { code: string; status: UnitStatus; baseRentCents: Cents; vacantSince?: string | null; propertyName?: string }[];
   leases: { leaseId: string; unitId: string; tenantName: string | null; balanceCents: Cents; oldestUnpaidPeriod: string | null }[];
   payouts: { landlordId: string; landlordName: string; netPayoutCents: Cents; placeholderCommission: boolean }[];
+  /** Balances of tenancies that have ended (moved-out tenants). Optional for older callers. */
+  formerBalancesCents?: Cents[];
 }
 
 export function buildDashboard(i: DashboardInputs) {
@@ -39,6 +41,11 @@ export function buildDashboard(i: DashboardInputs) {
       totalCents: debtors.reduce((t, d) => t + d.balanceCents, 0),
       tenants: debtors.length,
       top10: debtors.slice(0, 10),
+    },
+    /** Still owed by tenants who have moved out: kept apart from current arrears. */
+    formerArrears: {
+      totalCents: (i.formerBalancesCents ?? []).filter((c) => c > 0).reduce((t, c) => t + c, 0),
+      tenants: (i.formerBalancesCents ?? []).filter((c) => c > 0).length,
     },
     vacantOver30: longVacant,
     payouts: {

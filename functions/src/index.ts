@@ -202,21 +202,30 @@ export const payWithMpesa = onCall({ region: REGION }, async (req) => {
   return r;
 });
 
-/** Match an inbox payment to a unit: posts the payment and closes the inbox item. */
+/**
+ * Match an inbox payment to a unit's current tenancy, or (with leaseId) to a former
+ * tenancy of that unit: posts the payment and closes the inbox item.
+ */
 export const matchInboxPayment = onCall({ region: REGION }, async (req) => {
-  const { agencyId, inboxId, unitId, amountKes } = req.data ?? {};
+  const { agencyId, inboxId, unitId, amountKes, leaseId: formerLeaseId } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
   const a = db.collection("agencies").doc(agencyId);
   const [item, unit] = await Promise.all([a.collection("reconciliationInbox").doc(inboxId).get(), a.collection("units").doc(unitId).get()]);
   if (!item.exists || item.get("status") !== "open") throw new HttpsError("failed-precondition", "Inbox item is not open");
-  if (!unit.get("currentLeaseId")) throw new HttpsError("failed-precondition", "Unit has no active lease");
+  let leaseId = unit.get("currentLeaseId") as string | undefined;
+  if (formerLeaseId) {
+    const l = await a.collection("leases").doc(String(formerLeaseId)).get();
+    if (!l.exists || l.get("unitId") !== unitId) throw new HttpsError("failed-precondition", "That tenancy is not on this unit");
+    leaseId = l.id;
+  }
+  if (!leaseId) throw new HttpsError("failed-precondition", "Unit has no active lease");
   const cents = item.get("amountCents") ?? toCents(Number(amountKes));
   if (!cents) throw new HttpsError("invalid-argument", "Amount needed: the original amount is unknown");
   const receipts = (item.get("receipts") as string[]) ?? [];
   const when = item.get("createdAt") ?? new Date().toISOString();
   const p: Payment = {
     id: receipts[0] && MPESA_RECEIPT.test(receipts[0]) ? receipts[0] : `inbox-${inboxId}`,
-    leaseId: unit.get("currentLeaseId"), unitId, landlordId: unit.get("landlordId"), amountCents: cents, account: "rent",
+    leaseId, unitId, landlordId: unit.get("landlordId"), amountCents: cents, account: "rent",
     method: "mpesa", mpesaReceipts: receipts, period: nairobiPeriod(when), paidAt: when, source: "manual",
     flags: [`matched_from_inbox:${inboxId}`, `matched_by:${uid}`],
   };

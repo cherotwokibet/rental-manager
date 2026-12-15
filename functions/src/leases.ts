@@ -52,6 +52,7 @@ export async function startLease(
     });
     tx.create(a.collection("leases").doc(leaseId), {
       unitId, tenantId: tenantRef.id, landlordId: u.get("landlordId"), status: "active",
+      tenantName: input.tenantName.trim(), unitLabel: u.get("label") ?? unitId, propertyName: u.get("propertyName") ?? null,
       rentCents: input.rentCents, depositHeldCents: input.depositCents, charges: input.charges ?? [],
       startDate: input.startDate, endDate: input.endDate || null,
       // The move-in bill covers the start month; monthly invoices begin the month after.

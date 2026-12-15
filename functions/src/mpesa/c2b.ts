@@ -11,7 +11,12 @@ async function createOnce(ref: DocumentReference, data: object) {
   try { await ref.create(data); } catch (e) { if ((e as { code?: number }).code !== 6 /* ALREADY_EXISTS */) throw e; }
 }
 
-/** Landlord by paybill, then a let unit of that landlord by the account the tenant typed. */
+/**
+ * Landlord by paybill, then where the money goes by the account the tenant typed:
+ * a let unit's code pays its current tenancy; a tenancy's own number (e.g.
+ * KIL-B4-L1, sent to former tenants who still owe) pays that tenancy, even after
+ * the tenant has moved out and someone else lives in the unit.
+ */
 export async function findUnit(db: Firestore, b: C2BCallback) {
   const landlords = await db.collectionGroup("landlords")
     .where("paybill.shortcode", "==", String(b.BusinessShortCode)).limit(1).get();
@@ -23,7 +28,14 @@ export async function findUnit(db: Firestore, b: C2BCallback) {
     ? await agencyRef.collection("units").where("landlordId", "==", landlord.id).where("accountKey", "==", key).limit(1).get()
     : undefined;
   const unit = units?.docs[0];
-  return { landlord, agencyRef, unit: unit?.get("currentLeaseId") ? unit : undefined };
+  if (unit?.get("currentLeaseId")) return { landlord, agencyRef, unit, leaseId: unit.get("currentLeaseId") as string };
+  const byLease = /^(.+)L(\d{1,3})$/.exec(key);
+  if (byLease) {
+    const u = (await agencyRef.collection("units").where("landlordId", "==", landlord.id).where("accountKey", "==", byLease[1]).limit(1).get()).docs[0];
+    const lease = u ? await agencyRef.collection("leases").doc(`${u.id}-L${Number(byLease[2])}`).get() : undefined;
+    if (u && lease?.exists) return { landlord, agencyRef, unit: u, leaseId: lease.id };
+  }
+  return { landlord, agencyRef, unit: undefined, leaseId: undefined };
 }
 
 export async function validateC2B(db: Firestore, b: C2BCallback) {
@@ -39,12 +51,12 @@ export type ConfirmOutcome =
 
 /** Post a confirmed payment once; unmatched money goes to the inbox, unknown paybills to unroutedPayments. */
 export async function confirmC2B(db: Firestore, b: C2BCallback): Promise<ConfirmOutcome> {
-  const { landlord, agencyRef, unit } = await findUnit(db, b);
+  const { landlord, agencyRef, unit, leaseId } = await findUnit(db, b);
   const paidAt = parseTransTime(b.TransTime);
   const transId = String(b.TransID).toUpperCase();
-  if (agencyRef && landlord && unit) {
+  if (agencyRef && landlord && unit && leaseId) {
     const p: Payment = {
-      id: transId, leaseId: unit.get("currentLeaseId"), unitId: unit.id, landlordId: landlord.id,
+      id: transId, leaseId, unitId: unit.id, landlordId: landlord.id,
       amountCents: amountCents(b.TransAmount), account: "rent", method: "mpesa", mpesaReceipts: [transId],
       period: nairobiPeriod(paidAt), paidAt, source: "daraja", flags: [],
     };

@@ -11,6 +11,7 @@ import { generateInvoices } from "./invoicing";
 import { formatKes } from "./domain/ledger";
 import { isEmail, monthName } from "./domain/statementEmail";
 import { normalisePhone } from "./domain/lease";
+import { payAccount } from "./domain/formerTenants";
 import { lateFeeText, termsFromDocs } from "./domain/charges";
 import {
   checkSmsText, InvoiceSettingError, invoiceDue, invoiceEmail, invoiceSmsText, InvoiceView, invoiceTotal,
@@ -268,7 +269,7 @@ export async function setTenantContact(
   return { phone, email: raw || null };
 }
 
-/** Office staff send one message to the tenants they picked; {name}, {unit}, {balance} and {paybill} are filled in. */
+/** Office staff send one message to the tenants they picked (current or former); the placeholders are filled in. */
 export async function sendTenantSms(
   db: Firestore, provider: SmsProvider | null, agencyId: string, leaseIds: unknown, text: unknown, by: string,
 ) {
@@ -291,10 +292,12 @@ export async function sendTenantSms(
     const msg = personalise(body, {
       tenantName: tenant.get("name") ?? "", unitCode: lease.get("unitId"),
       balanceCents: lease.get("balance.totalCents") ?? 0, paybill: paybills.get(lid) ?? null,
+      account: payAccount(lease.id, lease.get("unitId"), lease.get("status")),
     });
     const ref = a.collection("messages").doc(`sms-${batch.id}-${leaseId}`);
     await ref.create({
-      leaseId, unitId: lease.get("unitId"), tenantId: tenant.id, to: phone, channel: "sms", kind: "direct",
+      leaseId, unitId: lease.get("unitId"), tenantId: tenant.id, to: phone, channel: "sms",
+      kind: lease.get("status") === "ended" ? "former_tenant" : "direct",
       batchId: batch.id, text: msg, status: "queued", createdAt: new Date().toISOString(), requestedBy: by,
     });
     queued++;
