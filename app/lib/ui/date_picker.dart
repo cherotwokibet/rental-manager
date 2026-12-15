@@ -110,13 +110,7 @@ Future<String?> pickMonth(
 
 Future<T?> _present<T>(BuildContext context, Widget body) {
   if (isPhone(context)) {
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (c) => SingleChildScrollView(child: body),
-    );
+    return showAppSheet<T>(context, builder: (c) => SingleChildScrollView(child: body));
   }
   return showDialog<T>(
     context: context,

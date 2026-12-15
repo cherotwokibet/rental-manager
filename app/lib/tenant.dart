@@ -34,9 +34,8 @@ class _TenantHomeState extends State<TenantHome> {
 
   void go(int tab) => setState(() => _tab = tab);
 
-  void reportRepair() => showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
+  void reportRepair() => showAppSheet(
+    context,
     builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId),
   );
 
@@ -128,9 +127,8 @@ class _Overview extends StatelessWidget {
                   dueDay: dueDay,
                   rentCents: rentCents,
                   onPay: p?['payInApp'] == true
-                      ? () => showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
+                      ? () => showAppSheet(
+                          context,
                           builder: (_) => _PaySheet(agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
                         )
                       : null,

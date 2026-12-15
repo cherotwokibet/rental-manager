@@ -470,3 +470,50 @@ class FriendlyEmpty extends StatelessWidget {
     );
   }
 }
+
+/// Every pop-up sheet in the app opens through this, so each one has a drag
+/// handle and a close (X) button in the top corner.
+Future<T?> showAppSheet<T>(BuildContext context, {required WidgetBuilder builder}) => showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      builder: (c) => SheetFrame(child: builder(c)),
+    );
+
+/// A bottom sheet's top bar (drag handle and close button) above its content.
+class SheetFrame extends StatelessWidget {
+  const SheetFrame({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 48,
+        child: Stack(children: [
+          Align(
+            alignment: const Alignment(0, -0.2),
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+          Positioned(
+            right: 6,
+            top: 4,
+            child: IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.close_rounded),
+              style: IconButton.styleFrom(backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.6)),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+          ),
+        ]),
+      ),
+      Flexible(child: child),
+    ]);
+  }
+}
