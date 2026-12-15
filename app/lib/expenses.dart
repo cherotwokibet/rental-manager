@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -474,7 +475,7 @@ class _AdvanceDialogState extends State<_AdvanceDialog> {
             Expanded(child: TextField(controller: _inst, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Take back each month'))),
           ]),
           Row(children: [
-            Expanded(child: TextFormField(initialValue: _start, decoration: const InputDecoration(labelText: 'First month (YYYY-MM)'), onChanged: (v) => _start = v.trim())),
+            Expanded(child: MonthField(label: 'First month', pickerTitle: 'First month to take back', value: _start, onChanged: (v) => setState(() => _start = v))),
             const SizedBox(width: 12),
             Expanded(child: TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Payment ref (optional)'))),
           ]),

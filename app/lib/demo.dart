@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'ui/date_picker.dart';
 import 'ui/widgets.dart';
 
 import 'statements.dart' show functions;
@@ -133,11 +134,13 @@ class _DemoScreenState extends State<DemoScreen> {
           ]),
       section('3. Run reminders', 'As if it were 08:00 on this date. Messages go through the mock SMS sender.', [
         SizedBox(
-          width: 140,
-          child: TextFormField(
-              initialValue: _date,
-              decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)', isDense: true),
-              onChanged: (v) => _date = v.trim()),
+          width: 220,
+          child: DateField(
+              label: 'Date',
+              pickerTitle: 'Run reminders as of',
+              value: _date,
+              shortcuts: [DateShortcut.today(), DateShortcut.inDays(1, 'Tomorrow'), DateShortcut.inDays(3, 'In 3 days')],
+              onChanged: (v) => setState(() => _date = v)),
         ),
         FilledButton(
           onPressed: _busy
