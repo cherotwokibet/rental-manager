@@ -291,6 +291,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _id = TextEditingController();
+  final _email = TextEditingController();
   late final _rent = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
   late final _deposit = TextEditingController(text: ((widget.depositCents ?? widget.baseRentCents) ~/ 100).toString());
   final _service = TextEditingController(text: '0');
@@ -314,6 +315,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'tenantName': _name.text.trim(),
         'phone': _phone.text.trim(),
         'idNumber': _id.text.trim(),
+        'email': _email.text.trim(),
         'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
         'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
         'serviceKes': num.tryParse(_service.text.replaceAll(',', '')) ?? 0,
@@ -349,6 +351,11 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
+            const SizedBox(height: 12),
+            TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email (optional, for invoice PDFs)')),
             const SizedBox(height: 12),
             TextField(controller: _id, decoration: const InputDecoration(labelText: 'ID number (optional)')),
             Row(children: [

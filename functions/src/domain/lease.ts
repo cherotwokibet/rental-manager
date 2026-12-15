@@ -29,6 +29,7 @@ export interface NewLeaseInput {
   tenantName: string;
   phone: string;
   idNumber?: string;
+  email?: string | null;
   rentCents: Cents;
   depositCents: Cents;
   startDate: string;
@@ -39,6 +40,7 @@ export function validateLease(i: Partial<NewLeaseInput>): string[] {
   const e: string[] = [];
   if (!String(i.tenantName ?? "").trim()) e.push("tenant name is required");
   if (!normalisePhone(String(i.phone ?? ""))) e.push("phone must be a Kenyan mobile number, e.g. 0712 345678");
+  if (i.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(i.email).trim())) e.push("email address does not look right");
   if (!Number.isInteger(i.rentCents) || i.rentCents! <= 0) e.push("rent must be more than zero");
   if (!Number.isInteger(i.depositCents) || i.depositCents! < 0) e.push("deposit must be zero or more");
   if (!DATE.test(String(i.startDate))) e.push("start date must be YYYY-MM-DD");

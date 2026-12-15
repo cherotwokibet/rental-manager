@@ -72,6 +72,8 @@ service cloud.firestore {
       match /landlordStatements/{id} { allow read: if staffOf(agencyId); allow write: if false; }
       match /messages/{id}         { allow read: if staffOf(agencyId); allow write: if false; }
       match /notices/{id}          { allow read: if staffOf(agencyId); allow write: if false; }
+      match /invoiceSends/{id}     { allow read: if staffOf(agencyId); allow write: if false; }
+      match /smsBatches/{id}       { allow read: if staffOf(agencyId); allow write: if false; }
       match /statementEmails/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
       match /depositSettlements/{id} { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }

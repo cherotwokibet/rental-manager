@@ -45,6 +45,7 @@ import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
 import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
+import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
 const db = getFirestore();
@@ -52,6 +53,21 @@ const REGION = "africa-south1"; // GUESS: nearest Firebase region to Kenya
 // Cloud Scheduler is not offered in africa-south1, so timed jobs run from Europe.
 // They still read and write the Firestore database in africa-south1.
 const SCHEDULE_REGION = "europe-west1";
+
+// Africa's Talking. Leave AT_USERNAME empty to queue without sending.
+const atUsername = defineString("AT_USERNAME", { default: "" });
+const atEnv = defineString("AT_ENV", { default: "sandbox", input: { select: { options: [{ value: "mock" }, { value: "sandbox" }, { value: "live" }] } } });
+const atSenderId = defineString("AT_SENDER_ID", { default: "" });
+const atApiKey = defineSecret("AT_API_KEY");
+
+function smsProvider() {
+  if (atEnv.value() === "mock") return mockSms;
+  if (!atUsername.value()) return NO_PROVIDER;
+  return africasTalking({
+    username: atUsername.value(), apiKey: atApiKey.value(), senderId: atSenderId.value() || undefined,
+    env: atEnv.value() === "live" ? "live" : "sandbox",
+  });
+}
 
 /** A demo pass's sign-in stops working when the pass ends (the end travels in its token). */
 function refuseEndedPass(req: CallableRequest) {
@@ -114,17 +130,22 @@ export const reverseLedgerEntry = onCall({ region: REGION }, async (req) => {
   return { ok: true };
 });
 
-/** 1st of each month, 06:00 Nairobi: one rent invoice per active lease. Safe to re-run. */
+/**
+ * Daily 06:00 Nairobi: each landlord's tenants get their monthly invoice (PDF, SMS and
+ * email) on that landlord's invoice day (default the 1st). Safe to re-run.
+ * On the 1st, water is billed for last month's meter readings first.
+ */
 export const generateMonthlyInvoices = onSchedule(
-  { region: SCHEDULE_REGION, schedule: "0 6 1 * *", timeZone: "Africa/Nairobi" },
+  { region: SCHEDULE_REGION, schedule: "0 6 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
   async () => {
-    const made = await generateInvoices(db, period(new Date()));
-    logger.info("invoices generated", made);
-    // Water for last month's meter readings.
-    const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
-    for (const a of (await db.collection("agencies").get()).docs) {
-      logger.info("water billed", a.id, await billWater(db, a.id, period(last)));
+    const today = nairobiDate(new Date());
+    if (today.endsWith("-01")) {
+      const last = new Date(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
+      for (const a of (await db.collection("agencies").get()).docs) {
+        logger.info("water billed", a.id, await billWater(db, a.id, period(last)));
+      }
     }
+    logger.info("invoice day", await runInvoiceDay(db, senders(), today));
   },
 );
 
@@ -276,14 +297,14 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, rentKes, depositKes, startDate, endDate, serviceKes, garbageKes } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, serviceKes, garbageKes } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
   try { charges = chargesFrom(serviceKes, garbageKes); } catch (e) { leaseErr(e); }
   return startLease(db, listingSink(), agencyId, String(unitId), {
     charges,
-    tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined,
+    tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
     rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
     startDate: String(startDate ?? ""), endDate: endDate ? String(endDate) : null,
   }, uid).catch((e) => {
@@ -412,21 +433,6 @@ export const monthlyStatements = onSchedule(
   },
 );
 
-// Africa's Talking. Leave AT_USERNAME empty to queue without sending.
-const atUsername = defineString("AT_USERNAME", { default: "" });
-const atEnv = defineString("AT_ENV", { default: "sandbox", input: { select: { options: [{ value: "mock" }, { value: "sandbox" }, { value: "live" }] } } });
-const atSenderId = defineString("AT_SENDER_ID", { default: "" });
-const atApiKey = defineSecret("AT_API_KEY");
-
-function smsProvider() {
-  if (atEnv.value() === "mock") return mockSms;
-  if (!atUsername.value()) return NO_PROVIDER;
-  return africasTalking({
-    username: atUsername.value(), apiKey: atApiKey.value(), senderId: atSenderId.value() || undefined,
-    env: atEnv.value() === "live" ? "live" : "sandbox",
-  });
-}
-
 // Receipts and new-bill alerts go out as soon as the payment or bill is posted.
 export const onPaymentPosted = onDocumentCreated(
   { region: REGION, document: "agencies/{agencyId}/payments/{paymentId}", secrets: [atApiKey] },
@@ -438,6 +444,9 @@ export const onPaymentPosted = onDocumentCreated(
 export const onInvoicePosted = onDocumentCreated(
   { region: REGION, document: "agencies/{agencyId}/invoices/{invoiceId}", secrets: [atApiKey] },
   async (ev) => {
+    // Monthly invoices are sent with their PDF by the invoice-day run (tenantInvoices.ts).
+    const inv = ev.data?.data();
+    if (inv && isMonthlyInvoice(ev.params.invoiceId, inv.leaseId, inv.period)) return;
     const ref = await queueBill(db, ev.params.agencyId, ev.params.invoiceId);
     if (ref) await sendNow(ref, smsProvider());
   },
@@ -460,6 +469,58 @@ export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async 
     if (e instanceof NoticeError) throw new HttpsError("invalid-argument", e.message);
     throw e;
   });
+});
+
+// ---------------------------------------------------------------------------
+// Monthly tenant invoices (PDF by SMS and email) and SMS to chosen tenants
+// ---------------------------------------------------------------------------
+function senders(): Senders {
+  return { bucket: getStorage().bucket(), sms: smsProvider(), email: emailProvider() };
+}
+const invoiceErr = (e: unknown): never => {
+  if (e instanceof InvoiceSettingError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Admin: the day of the month (1 to 28) a landlord's tenants get their invoice. */
+export const setLandlordInvoiceDay = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, invoiceDay } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return setInvoiceDay(db, agencyId, String(landlordId), invoiceDay, uid).catch(invoiceErr);
+});
+
+/** Office: issue and send one landlord's invoices for a month now (already sent ones are skipped). */
+export const issueInvoicesNow = onCall({ region: REGION, secrets: [atApiKey], timeoutSeconds: 300 }, async (req) => {
+  const { agencyId, landlordId, period: p } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  const landlord = await db.doc(`agencies/${agencyId}/landlords/${landlordId}`).get();
+  if (!landlord.exists) throw new HttpsError("not-found", "No such landlord");
+  return issueInvoices(db, senders(), agencyId, String(landlordId), String(p), uid).catch(invoiceErr);
+});
+
+/** Office: send one invoice again, by SMS, email or both. */
+export const resendInvoice = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, invoiceId, channels } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  const ch = (Array.isArray(channels) ? channels : ["sms", "email"]).filter((c) => c === "sms" || c === "email");
+  if (!ch.length) throw new HttpsError("invalid-argument", "channels: sms and/or email");
+  const r = await deliverInvoice(db, senders(), agencyId, String(invoiceId), uid, { resend: true, channels: ch }).catch(invoiceErr);
+  return { sms: r.sms, email: r.email };
+});
+
+/** Office: a tenant's phone number and email address. */
+export const updateTenantContact = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, phone, email } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid).catch(invoiceErr);
+});
+
+/** Office: one SMS to the tenants picked (by lease), with {name}, {unit}, {balance}, {paybill} filled in. */
+export const sendSmsToTenants = onCall({ region: REGION, secrets: [atApiKey], timeoutSeconds: 300 }, async (req) => {
+  const { agencyId, leaseIds, text } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return sendTenantSms(db, smsProvider(), agencyId, leaseIds, text, uid).catch(invoiceErr);
 });
 
 /** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
@@ -498,12 +559,24 @@ function requireDemo(req: CallableRequest, agencyId: string) {
 const nairobiTransTime = (d: Date) =>
   new Date(d.getTime() + 3 * 3_600_000).toISOString().replace(/[-:T]/g, "").slice(0, 14);
 
-/** Issue rent invoices for a month now (normally the scheduler does this on the 1st). */
-export const demoRunInvoicing = onCall({ region: REGION }, async (req) => {
+/** Issue and send every landlord's rent invoices for a month now (normally each landlord's invoice day). */
+export const demoRunInvoicing = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, period: p } = req.data ?? {};
-  requireDemo(req, agencyId);
+  const uid = requireDemo(req, agencyId);
   if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
-  return generateInvoices(db, p, { agencyId });
+  let issued = 0;
+  for (const l of (await db.collection(`agencies/${agencyId}/landlords`).get()).docs) {
+    issued += (await issueInvoices(db, senders(), agencyId, l.id, p, uid)).issued;
+  }
+  return { [agencyId]: issued };
+});
+
+/** Runs the invoice-day job as if it were the given day (only landlords whose day it is). */
+export const demoRunInvoiceDay = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, date } = req.data ?? {};
+  requireDemo(req, agencyId);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new HttpsError("invalid-argument", "date must be YYYY-MM-DD");
+  return { runs: await runInvoiceDay(db, senders(), String(date), { agencyId }) };
 });
 
 /** Runs the late-penalty check as if it were the given day. */

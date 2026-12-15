@@ -322,10 +322,12 @@ test("receipts and bills go out by SMS at once; a notice reaches a whole buildin
   assert.match(receipt.text, /received KES 9,000/);
   const lease = (await A.collection("leases").where("billFrom", "==", "2027-01").limit(1).get()).docs[0];
   const bill = await waitFor(async () => {
-    const m = await A.collection("messages").doc(`bill-${lease.id}-2027-01`).get();
+    // Monthly invoices go out with their PDF as an "invoice" SMS (and email when the tenant has one).
+    const m = await A.collection("messages").doc(`invoice-${lease.id}-2027-01`).get();
     return m.exists ? m.data() : undefined;
   });
-  assert.match(bill.text, /new bill for .*Rent 2027-01 KES 7,000/);
+  assert.match(bill.text, /January 2027 invoice for .*KES 7,000/);
+  assert.equal((await A.collection("messages").doc(`bill-${lease.id}-2027-01`).get()).exists, false);
   // Imported history never sends anything.
   assert.equal((await A.collection("messages").where("kind", "==", "receipt").get()).docs.every((d) => !String(d.id).includes("TKD")), true);
 
