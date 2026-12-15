@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'main.dart' show demoControls, useEmulators;
 import 'ui/widgets.dart';
 
 import 'statements.dart' show functions;
@@ -23,6 +24,11 @@ class PhoneSignIn extends StatefulWidget {
   State<PhoneSignIn> createState() => _PhoneSignInState();
 }
 
+/// The hosted demo (mock data): its sample numbers get no SMS code.
+const _demoSite = demoControls && !useEmulators;
+const _demoHint = 'This is the demo: sample numbers get no SMS code. Sign in to the office by email, '
+    'then open Demo controls and pick "Sign in as" any tenant or caretaker.';
+
 class _PhoneSignInState extends State<PhoneSignIn> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
@@ -41,6 +47,8 @@ class _PhoneSignInState extends State<PhoneSignIn> {
       setState(() => _error = switch (e.code) {
             'invalid-verification-code' => 'That code is not right. Check the SMS and try again.',
             'too-many-requests' => 'Too many tries. Wait a few minutes and try again.',
+            // Demo builds skip Google's picture check, which only Firebase test numbers pass: demo numbers get no SMS.
+            _ when _demoSite => _demoHint,
             _ => e.message ?? e.code,
           });
     } finally {
@@ -79,6 +87,11 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 Text('Sign in with your phone', style: t.headlineSmall),
                 const SizedBox(height: 4),
                 Text('Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
+                if (_demoSite) ...[
+                  const SizedBox(height: 8),
+                  Text('Demo: to see any tenant\'s or caretaker\'s app, sign in to the office and use Demo controls, "Sign in as".',
+                      style: t.bodySmall),
+                ],
                 const SizedBox(height: 20),
                 if (_pending == null)
                   TextField(

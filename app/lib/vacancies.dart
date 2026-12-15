@@ -31,11 +31,34 @@ Future<String?> _call(BuildContext context, String name, Map<String, dynamic> da
 }
 
 /// Buttons for the status changes allowed from the unit's current status.
-class StatusActions extends StatelessWidget {
+/// The page around them follows the unit live, so they change as soon as a change is saved.
+class StatusActions extends StatefulWidget {
   final DocumentReference agency;
   final String unitId;
   final String status;
   const StatusActions({super.key, required this.agency, required this.unitId, required this.status});
+  @override
+  State<StatusActions> createState() => _StatusActionsState();
+}
+
+class _StatusActionsState extends State<StatusActions> {
+  /// The change being saved: every button waits for it, so a second tap cannot send it twice.
+  String? _busy;
+
+  DocumentReference get agency => widget.agency;
+  String get unitId => widget.unitId;
+  String get status => widget.status;
+
+  String _done(String to, String? moveOut) => switch (to) {
+        'notice' => 'Notice recorded for $unitId: moves out ${moveOut ?? ''}.',
+        'occupied' => 'Notice withdrawn. The tenant stays in $unitId.',
+        'vacant' when status == 'occupied' || status == 'notice' =>
+          'Moved out. $unitId is vacant; anything they owe stays on their past tenancy.',
+        'vacant' => '$unitId is ready to let.',
+        'repair' => '$unitId is marked under repair.',
+        'not_rented' => '$unitId is marked not for rent.',
+        _ => 'Saved.',
+      };
 
   Future<void> _change(BuildContext context, String to, {bool askDate = false, String? confirm}) async {
     String? moveOut;
@@ -71,40 +94,56 @@ class StatusActions extends StatelessWidget {
       if (ok != true) return;
     }
     if (!context.mounted) return;
-    await _call(context, 'updateUnitStatus', {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = to);
+    final failed = await _call(context, 'updateUnitStatus', {
       'agencyId': agency.id,
       'unitId': unitId,
       'to': to,
       'moveOutDate': ?moveOut,
     });
+    if (mounted) setState(() => _busy = null);
+    if (failed == null) messenger.showSnackBar(SnackBar(content: Text(_done(to, moveOut))));
   }
+
+  /// Off while a change is being saved; a small spinner on the one being saved.
+  VoidCallback? _tap(BuildContext context, String to, {bool askDate = false, String? confirm}) =>
+      _busy != null ? null : () => _change(context, to, askDate: askDate, confirm: confirm);
+  Widget _icon(String to, IconData icon) =>
+      _busy == to ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(icon, size: 18);
 
   @override
   Widget build(BuildContext context) {
     final buttons = <Widget>[
       if (status == 'occupied')
         OutlinedButton.icon(
-            icon: const Icon(Icons.event_busy_outlined, size: 18),
+            icon: _icon('notice', Icons.event_busy_outlined),
             label: const Text('Notice given'),
-            onPressed: () => _change(context, 'notice', askDate: true)),
+            onPressed: _tap(context, 'notice', askDate: true)),
       if (status == 'notice')
-        OutlinedButton(onPressed: () => _change(context, 'occupied'), child: const Text('Notice withdrawn')),
+        OutlinedButton.icon(
+            icon: _icon('occupied', Icons.undo),
+            label: const Text('Notice withdrawn'),
+            onPressed: _tap(context, 'occupied')),
       if (status == 'occupied' || status == 'notice')
         OutlinedButton.icon(
-            icon: const Icon(Icons.logout, size: 18),
+            icon: _icon('vacant', Icons.logout),
             label: const Text('Moved out'),
-            onPressed: () => _change(context, 'vacant',
+            onPressed: _tap(context, 'vacant',
                 confirm: 'Record that the tenant has moved out of $unitId? The lease ends and the unit becomes vacant. '
                     'Anything they still owe stays on their lease.')),
       if (status == 'vacant' || status == 'not_rented')
         OutlinedButton.icon(
-            icon: const Icon(Icons.handyman_outlined, size: 18),
+            icon: _icon('repair', Icons.handyman_outlined),
             label: const Text('Under repair'),
-            onPressed: () => _change(context, 'repair')),
+            onPressed: _tap(context, 'repair')),
       if (status == 'repair' || status == 'not_rented')
-        OutlinedButton(onPressed: () => _change(context, 'vacant'), child: const Text('Ready to let')),
+        OutlinedButton.icon(
+            icon: _icon('vacant', Icons.check_circle_outline),
+            label: const Text('Ready to let'),
+            onPressed: _tap(context, 'vacant')),
       if (status == 'vacant' || status == 'repair')
-        TextButton(onPressed: () => _change(context, 'not_rented'), child: const Text('Not for rent')),
+        TextButton(onPressed: _tap(context, 'not_rented'), child: const Text('Not for rent')),
     ];
     return Wrap(spacing: 8, runSpacing: 8, children: buttons);
   }

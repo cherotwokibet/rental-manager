@@ -49,7 +49,8 @@ echo "5/5 Ready."
 cat <<TXT
   Admin app:   cd app && flutter run -d chrome
                sign in as admin@demo.test / pilot-dev-only, then open the Demo screen
-               or as caretaker@demo.test or tenant@demo.test (same password) for their phone screens
+               or as caretaker@demo.test or tenant@demo.test (same password) for their phone screens;
+               Demo controls > "Sign in as" opens any tenant's or caretaker's app
   Emulator UI: http://127.0.0.1:4000
   Check flow:  cd functions && npm run e2e:demo
   Stop:        kill the 'firebase emulators' process (or close this terminal)
