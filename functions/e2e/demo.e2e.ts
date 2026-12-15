@@ -359,10 +359,10 @@ test("service charge and garbage on the monthly bill; late penalty once, only wh
   assert.equal((await call("demoRunPenalties", { date: "2027-02-10" })).demo, 0);
   await assert.rejects(call("setPenaltyRule", { enabled: true, type: "percent", value: 5000, graceDays: 2 }), /20%/);
   await call("setPenaltyRule", { enabled: true, type: "percent", value: 1000, graceDays: 2 });
-  assert.equal((await call("demoRunPenalties", { date: "2027-02-06" })).demo, 0, "still in the grace period");
-  const r = await call("demoRunPenalties", { date: "2027-02-07" });
+  assert.equal((await call("demoRunPenalties", { date: "2027-02-07" })).demo, 0, "still in the grace period");
+  const r = await call("demoRunPenalties", { date: "2027-02-08" });
   assert.ok(r.demo > 0);
-  assert.equal((await call("demoRunPenalties", { date: "2027-02-08" })).demo, 0, "once a month");
+  assert.equal((await call("demoRunPenalties", { date: "2027-02-09" })).demo, 0, "once a month");
   const pen = (await A.collection("invoices").doc(`${lease.id}-2027-02-penalty`).get()).data()!;
   assert.equal(pen.totalCents, 70_000); // 10% of February's unpaid rent of 7,000
   await call("setPenaltyRule", { enabled: false, type: "percent", value: 0, graceDays: 0 });

@@ -1,6 +1,7 @@
 // Meter readings (written by caretakers, offline-capable) and water bills.
 import type { Firestore } from "firebase-admin/firestore";
 import { checkReading, waterChargeCents } from "./domain/water";
+import { termsFromDocs } from "./domain/charges";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
 
@@ -26,7 +27,9 @@ export async function processReading(db: Firestore, agencyId: string, readingId:
  */
 export async function billWater(db: Firestore, agencyId: string, period: string, now = new Date()) {
   const a = db.collection("agencies").doc(agencyId);
-  const dueDay = String((await a.get()).get("settings.dueDay") ?? 5).padStart(2, "0");
+  const agency = await a.get();
+  const landlords = new Map((await a.collection("landlords").get()).docs.map((d) => [d.id, d]));
+  const dueDayOf = (landlordId: string) => String(termsFromDocs(agency, landlords.get(landlordId) ?? null).dueDay).padStart(2, "0");
   const readings = await a.collection("meterReadings").where("period", "==", period).where("status", "==", "ok").get();
   const rates = new Map<string, number | null>();
   let billed = 0, skipped = 0;
@@ -44,7 +47,7 @@ export async function billWater(db: Firestore, agencyId: string, period: string,
     const inv: Invoice = {
       id: `${leaseId}-${period}-water`, leaseId, unitId: unit.id, landlordId: unit.get("landlordId"), period,
       lines: [{ account: "water", amountCents: amount, description: `Water ${period}: ${used} m³ at KES ${rate / 100}/m³` }],
-      totalCents: amount, issuedAt: now.toISOString(), dueDate: `${next}-${dueDay}`, source: "scheduler",
+      totalCents: amount, issuedAt: now.toISOString(), dueDate: `${next}-${dueDayOf(unit.get("landlordId"))}`, source: "scheduler",
     };
     try {
       await postInvoice(db, agencyId, inv);

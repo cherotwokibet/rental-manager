@@ -64,6 +64,8 @@ export interface InvoiceView {
   broughtForwardCents: Cents; // balance before this invoice: + arrears, - credit
   totalDueCents: Cents; // brought forward + this invoice
   paybill: string | null;
+  /** "A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Dec." or null. */
+  lateFee?: string | null;
 }
 
 export const invoiceTotal = (v: Pick<InvoiceView, "lines">) => v.lines.reduce((s, l) => s + l.amountCents, 0);
@@ -84,7 +86,8 @@ export function invoiceSmsText(v: InvoiceView, emailed: boolean): string {
     return `${head}${bf}. Your credit covers it, nothing to pay.${mail}`;
   }
   const pay = v.paybill ? ` Pay via M-Pesa Paybill ${v.paybill}, account ${v.unitCode}.` : ` Use account ${v.unitCode} when paying.`;
-  return `${head}${bf}. Total due ${formatKes(v.totalDueCents)} by ${shortDay(v.dueDate)}.${pay}${mail}`;
+  const fee = v.lateFee ? ` ${v.lateFee}` : "";
+  return `${head}${bf}. Total due ${formatKes(v.totalDueCents)} by ${shortDay(v.dueDate)}.${pay}${fee}${mail}`;
 }
 
 export function invoiceEmail(v: InvoiceView): { subject: string; text: string } {
@@ -106,7 +109,7 @@ export function invoiceEmail(v: InvoiceView): { subject: string; text: string } 
       `Dear ${firstOf(v.tenantName)},`, "",
       `Please find attached your invoice for ${month} for ${v.unitCode}, ${v.buildingName}.`, "",
       ...rows, "",
-      pay, "",
+      pay, ...(v.lateFee && v.totalDueCents > 0 ? [v.lateFee] : []), "",
       `If you have already paid, thank you; the payment will show on your next invoice.`, "",
       v.agencyName, `On behalf of ${v.landlordName}`,
     ].join("\n"),

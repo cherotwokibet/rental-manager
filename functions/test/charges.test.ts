@@ -12,7 +12,8 @@ test("monthly bill: rent then service charge and garbage", () => {
 
 test("penalty rule", () => {
   const on = { enabled: true, type: "percent" as const, value: 1000, graceDays: 2 };
-  assert.equal(penaltyDate("2027-01", 5, 2), "2027-01-07");
+  assert.equal(penaltyDate("2027-01", 5, 2), "2027-01-08");
+  assert.equal(penaltyDate("2027-01", 5, 0), "2027-01-06", "never on the last day to pay itself");
   assert.equal(penaltyCents(on, 750_000), 75_000);
   assert.equal(penaltyCents({ ...on, type: "flat", value: 50_000 }, 1), 50_000);
   assert.equal(penaltyCents(PENALTY_OFF, 750_000), 0);
@@ -30,4 +31,22 @@ test("statement: service charge and penalties go to the landlord without commiss
   });
   assert.equal(s.totals.commissionCents, 80_000);
   assert.equal(s.totals.netPayoutCents, 800_000 + 70_000 + 75_000 - 80_000);
+});
+
+test("payment terms: landlord's own day and fee win over the agency's; an exempt lease has no fee", async () => {
+  const { paymentTerms, lateFeeText, validateDueDay } = await import("../src/domain/charges");
+  const agency = { dueDay: 5, penalty: { enabled: true, type: "percent" as const, value: 1000, graceDays: 2 } };
+  assert.equal(paymentTerms(agency).dueDay, 5);
+  assert.equal(paymentTerms(undefined).dueDay, 5);
+  const own = paymentTerms(agency, { dueDay: 10, penalty: { enabled: true, type: "flat", value: 50_000, graceDays: 0 } });
+  assert.deepEqual([own.dueDay, own.penalty.type, own.source.penalty], [10, "flat", "landlord"]);
+  const noFee = paymentTerms(agency, { penalty: { enabled: false, type: "percent", value: 0, graceDays: 0 } });
+  assert.deepEqual([noFee.dueDay, noFee.penalty.enabled], [5, false]);
+  const exempt = paymentTerms(agency, null, { penaltyExempt: true });
+  assert.deepEqual([exempt.penalty.enabled, exempt.source.penalty], [false, "lease"]);
+  assert.equal(lateFeeText(agency.penalty, "2027-01", 5), "A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Jan.");
+  assert.equal(lateFeeText(own.penalty, "2027-01", 10), "A late fee of KES 500 is added if rent is still unpaid on 11 Jan.");
+  assert.equal(lateFeeText(noFee.penalty, "2027-01", 5), null);
+  assert.equal(validateDueDay(28), null);
+  assert.ok(validateDueDay(29));
 });

@@ -23,8 +23,8 @@ import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { chargesFrom, LeaseError, setLeaseCharges, startLease } from "./leases";
-import { applyPenalties } from "./penalties";
-import { PENALTY_OFF, validatePenalty } from "./domain/charges";
+import { applyPenalties, PenaltyError, setPenaltyExempt, waivePenalty } from "./penalties";
+import { PENALTY_OFF, termsFromDocs, validateDueDay, validatePenalty } from "./domain/charges";
 import { nairobiDate } from "./domain/reminders";
 import { agencyDashboard } from "./dashboard";
 import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
@@ -336,6 +336,46 @@ export const setPenaltyRule = onCall({ region: REGION }, async (req) => {
   return { rule };
 });
 
+/**
+ * Admin: a landlord's own payment terms. dueDay: 1-28, or null for the agency's.
+ * penalty: null for the agency's rule, or { enabled, type, value, graceDays } of their own
+ * (enabled false = no late fees for this landlord's tenants).
+ */
+export const setLandlordPaymentTerms = onCall({ region: REGION }, async (req) => {
+  const { agencyId, landlordId, dueDay, penalty } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  if (dueDay != null) { const err = validateDueDay(dueDay); if (err) throw new HttpsError("invalid-argument", err); }
+  let rule = null;
+  if (penalty != null) {
+    rule = { enabled: penalty.enabled === true, type: penalty.type, value: Number(penalty.value), graceDays: Number(penalty.graceDays) };
+    const errs = validatePenalty(rule);
+    if (errs.length) throw new HttpsError("invalid-argument", errs.join("; "));
+  }
+  const ref = db.doc(`agencies/${agencyId}/landlords/${landlordId}`);
+  if (!(await ref.get()).exists) throw new HttpsError("not-found", "No such landlord");
+  await ref.update({ dueDay: dueDay == null ? null : Number(dueDay), penalty: rule, termsSetBy: uid, termsSetAt: new Date().toISOString() });
+  return { dueDay: dueDay == null ? null : Number(dueDay), penalty: rule };
+});
+
+const penaltyErr = (e: unknown): never => {
+  if (e instanceof PenaltyError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Admin: a tenancy whose signed agreement has no late-fee clause never gets late fees. */
+export const setLeasePenaltyExempt = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, exempt } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return setPenaltyExempt(db, agencyId, String(leaseId), exempt === true, uid).catch(penaltyErr);
+});
+
+/** Admin: waive one late fee, with a reason. */
+export const waiveLateFee = onCall({ region: REGION }, async (req) => {
+  const { agencyId, invoiceId, reason } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return waivePenalty(db, agencyId, String(invoiceId), String(reason ?? ""), uid).catch(penaltyErr);
+});
+
 export const publishUnitListing = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, description } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
@@ -405,7 +445,7 @@ export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
   const agency = await db.doc(`agencies/${agencyId}`).get();
   return {
     paybill: landlord.get("paybill.shortcode") ?? null, account: unit.id,
-    dueDay: agency.get("settings.dueDay") ?? 5, agencyName: agency.get("name") ?? null,
+    dueDay: termsFromDocs(agency, landlord).dueDay, agencyName: agency.get("name") ?? null,
     payInApp: stkEnv.value() !== "none", balanceCents: unit.get("balance.totalCents") ?? 0,
   };
 });

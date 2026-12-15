@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'payment_terms.dart' show Terms;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -72,7 +73,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               ),
             ],
           ),
-          _InvoiceDays(agency: widget.agency, dueDay: dueDay, isAdmin: widget.isAdmin, month: _month),
+          _InvoiceDays(agency: widget.agency, agencyData: a.data?.data(), dueDay: dueDay, isAdmin: widget.isAdmin, month: _month),
           const SizedBox(height: 16),
           Row(children: [
             Expanded(
@@ -144,17 +145,19 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
 
 class _InvoiceDays extends StatelessWidget {
   final DocumentReference agency;
+  final Map<String, dynamic>? agencyData;
   final int dueDay;
   final bool isAdmin;
   final String month;
-  const _InvoiceDays({required this.agency, required this.dueDay, required this.isAdmin, required this.month});
+  const _InvoiceDays({required this.agency, this.agencyData, required this.dueDay, required this.isAdmin, required this.month});
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Panel(
       title: 'Invoice day for each landlord',
-      subtitle: 'Agreed with the landlord. Rent is due on the ${_ordinal(dueDay)}; an invoice day after that bills the next month in advance.',
+      subtitle: 'Agreed with the landlord. An invoice day after the last day to pay bills the next month in advance. '
+          'Last day to pay and late fees are set on Landlords.',
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: agency.collection('landlords').orderBy('name').snapshots(),
         builder: (context, s) {
@@ -174,7 +177,7 @@ class _InvoiceDays extends StatelessWidget {
                     OutlinedButton.icon(
                       icon: const Icon(Icons.event_outlined, size: 18),
                       label: Text('Day ${(l.data()['invoiceDay'] as num?)?.toInt() ?? 1}'),
-                      onPressed: () => showDialog(context: context, builder: (_) => InvoiceDayDialog(landlord: l, dueDay: dueDay)),
+                      onPressed: () => showDialog(context: context, builder: (_) => InvoiceDayDialog(landlord: l, dueDay: Terms.of(agencyData, l.data()).dueDay)),
                     ),
                     TextButton.icon(
                       icon: const Icon(Icons.send_outlined, size: 18),

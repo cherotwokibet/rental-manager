@@ -26,6 +26,15 @@ export function reminderDue(today: string, dueDay: number): { kind: ReminderKind
 
 export function reminderText(kind: ReminderKind, p: {
   tenantFirstName: string; unitCode: string; balanceCents: number; paybill: string | null; dueDate: string;
+  /** One sentence on the late fee, when there is one and it has not been charged yet. */
+  lateFee?: string | null;
+}): string {
+  const text = baseReminder(kind, p);
+  return p.lateFee ? `${text} ${p.lateFee}` : text;
+}
+
+function baseReminder(kind: ReminderKind, p: {
+  tenantFirstName: string; unitCode: string; balanceCents: number; paybill: string | null; dueDate: string;
 }): string {
   const pay = p.paybill
     ? `Pay via M-Pesa Paybill ${p.paybill}, account ${p.unitCode}.`
