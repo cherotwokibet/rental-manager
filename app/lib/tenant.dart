@@ -321,7 +321,6 @@ class _PaySheetState extends State<_PaySheet> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
           ),
-          const SizedBox(height: 12),
           TextField(
             controller: _phone,
             keyboardType: TextInputType.phone,

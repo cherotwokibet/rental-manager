@@ -388,3 +388,22 @@ class ChipRow<T> extends StatelessWidget {
     return SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips));
   }
 }
+
+/// Two or more form fields side by side; stacked on phones so none is cut short.
+class FieldRow extends StatelessWidget {
+  const FieldRow({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isPhone(context)) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0) const SizedBox(width: 12),
+        Expanded(child: children[i]),
+      ],
+    ]);
+  }
+}

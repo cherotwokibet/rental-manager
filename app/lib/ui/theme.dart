@@ -210,25 +210,10 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
         shape: RoundedRectangleBorder(borderRadius: sm),
       ),
     ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: c(b.surface),
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(borderRadius: sm, borderSide: border),
-      enabledBorder: OutlineInputBorder(borderRadius: sm, borderSide: BorderSide(color: c(b.borderStrong))),
-      focusedBorder: OutlineInputBorder(borderRadius: sm, borderSide: BorderSide(color: c(b.primary), width: 1.5)),
-      hintStyle: text.bodyMedium?.copyWith(color: c(b.textMuted)),
-      labelStyle: text.bodyMedium?.copyWith(color: c(b.textMuted)),
-    ),
-    dropdownMenuTheme: DropdownMenuThemeData(
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: c(b.surface),
-        isDense: true,
-        border: OutlineInputBorder(borderRadius: sm, borderSide: BorderSide(color: c(b.borderStrong))),
-      ),
-    ),
+    // Labels inside the top of the box (FieldBoxBorder), not cut by its edge,
+    // and an even gap between fields: text fields, dropdowns, date fields.
+    inputDecorationTheme: _inputTheme(b, text),
+    dropdownMenuTheme: DropdownMenuThemeData(inputDecorationTheme: _inputTheme(b, text)),
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusPill)),
       side: BorderSide(color: c(b.borderStrong)),
@@ -253,6 +238,8 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: c(b.surface),
+      // Narrow side margins so forms keep their width on phones.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 4)),
       titleTextStyle: text.titleLarge,
@@ -352,5 +339,144 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
         radiusMd: b.radiusMd,
       ),
     ],
+  );
+}
+
+InputDecorationTheme _inputTheme(BrandTokens b, TextTheme text) {
+  Color c(int v) => Color(v);
+  final r = BorderRadius.circular(b.radiusSm + 2);
+  FieldBoxBorder box(Color color, [double w = 1]) =>
+      FieldBoxBorder(borderRadius: r, borderSide: BorderSide(color: color, width: w));
+  return InputDecorationTheme(
+    filled: true,
+    fillColor: c(b.surface),
+    isDense: true,
+    floatingLabelBehavior: FloatingLabelBehavior.always,
+    // Top padding = gap above the box + room inside it.
+    contentPadding: const EdgeInsets.fromLTRB(14, fieldGap + 11, 14, 11),
+    border: box(c(b.borderStrong)),
+    enabledBorder: box(c(b.borderStrong)),
+    disabledBorder: box(c(b.border)),
+    focusedBorder: box(c(b.primary), 1.6),
+    errorBorder: box(c(b.error)),
+    focusedErrorBorder: box(c(b.error), 1.6),
+    hintStyle: text.bodyMedium?.copyWith(color: c(b.textMuted)),
+    labelStyle: text.bodyMedium?.copyWith(color: c(b.ink), fontWeight: FontWeight.w600),
+    // Flutter shrinks a floating label to 75%; 18 * 0.75 ≈ 13.5px on screen.
+    floatingLabelStyle: WidgetStateTextStyle.resolveWith((st) => TextStyle(
+          fontFamily: b.bodyFont,
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: st.contains(WidgetState.error)
+              ? c(b.error)
+              : st.contains(WidgetState.focused)
+                  ? c(b.primary)
+                  : c(b.ink),
+        )),
+    helperStyle: text.bodySmall,
+    helperMaxLines: 2,
+    errorMaxLines: 2,
+    prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+    suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+    errorStyle: text.bodySmall?.copyWith(color: c(b.error)),
+    counterStyle: text.bodySmall,
+    prefixIconColor: c(b.textMuted),
+    suffixIconColor: c(b.textMuted),
+  );
+}
+
+/// Input border for every field in the app. It is not an "outline" border to
+/// Flutter, so the label sits whole inside the top of the box (never cut by
+/// the border line), and it paints the box (and its fill) [topGap] below the
+/// field's top, so fields stacked in a Column get an even gap without each
+/// form adding spacers.
+class FieldBoxBorder extends InputBorder {
+  const FieldBoxBorder({
+    super.borderSide = const BorderSide(),
+    this.borderRadius = const BorderRadius.all(Radius.circular(6)),
+    this.topGap = fieldGap,
+  });
+
+  final BorderRadius borderRadius;
+  final double topGap;
+
+  @override
+  bool get isOutline => false;
+
+  @override
+  FieldBoxBorder copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? topGap}) =>
+      FieldBoxBorder(
+        borderSide: borderSide ?? this.borderSide,
+        borderRadius: borderRadius ?? this.borderRadius,
+        topGap: topGap ?? this.topGap,
+      );
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.all(borderSide.width);
+
+  @override
+  FieldBoxBorder scale(double t) => FieldBoxBorder(
+      borderSide: borderSide.scale(t), borderRadius: borderRadius * t, topGap: topGap * t);
+
+  Rect _box(Rect rect) => Rect.fromLTRB(rect.left, rect.top + topGap, rect.right, rect.bottom);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => Path()
+    ..addRRect(borderRadius.resolve(textDirection).toRRect(_box(rect)).deflate(borderSide.width));
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRRect(borderRadius.resolve(textDirection).toRRect(_box(rect)));
+
+  @override
+  void paint(Canvas canvas, Rect rect,
+      {double? gapStart, double gapExtent = 0.0, double gapPercentage = 0.0, TextDirection? textDirection}) {
+    final rrect = borderRadius.resolve(textDirection).toRRect(_box(rect));
+    canvas.drawRRect(rrect.deflate(borderSide.strokeInset), borderSide.toPaint());
+  }
+
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => a is FieldBoxBorder
+      ? FieldBoxBorder(
+          borderSide: BorderSide.lerp(a.borderSide, borderSide, t),
+          borderRadius: BorderRadius.lerp(a.borderRadius, borderRadius, t)!,
+          topGap: topGap)
+      : super.lerpFrom(a, t);
+
+  @override
+  ShapeBorder? lerpTo(ShapeBorder? b, double t) => b is FieldBoxBorder
+      ? FieldBoxBorder(
+          borderSide: BorderSide.lerp(borderSide, b.borderSide, t),
+          borderRadius: BorderRadius.lerp(borderRadius, b.borderRadius, t)!,
+          topGap: topGap)
+      : super.lerpTo(b, t);
+
+  @override
+  bool operator ==(Object other) =>
+      other is FieldBoxBorder &&
+      other.borderSide == borderSide &&
+      other.borderRadius == borderRadius &&
+      other.topGap == topGap;
+
+  @override
+  int get hashCode => Object.hash(borderSide, borderRadius, topGap);
+}
+
+/// Gap above each input box, so stacked fields never touch.
+const double fieldGap = 14;
+
+/// For an unlabelled field in a toolbar (search, filter): same box, but no
+/// gap above it, so it lines up with the buttons and chips beside it.
+InputDecoration toolbarInput(BuildContext context, {String? hint, IconData? icon}) {
+  final t = Theme.of(context).inputDecorationTheme;
+  FieldBoxBorder flat(InputBorder? b) => (b as FieldBoxBorder).copyWith(topGap: 0);
+  return InputDecoration(
+    hintText: hint,
+    prefixIcon: icon == null ? null : Icon(icon, size: 20),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    border: flat(t.border),
+    enabledBorder: flat(t.enabledBorder),
+    focusedBorder: flat(t.focusedBorder),
+    disabledBorder: flat(t.disabledBorder),
   );
 }

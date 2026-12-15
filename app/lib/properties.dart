@@ -125,7 +125,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
           SizedBox(
             width: phone ? double.infinity : 320,
             child: TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search building, landlord or unit'),
+              decoration: toolbarInput(context, icon: Icons.search, hint: 'Search building, landlord or unit'),
               onChanged: (v) => setState(() => _query = v),
             ),
           ),

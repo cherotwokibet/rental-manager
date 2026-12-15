@@ -181,9 +181,7 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Report a repair · ${widget.unitId}', style: t.titleLarge),
-        const SizedBox(height: 12),
         TextField(controller: _title, decoration: const InputDecoration(labelText: 'What needs fixing?', hintText: 'e.g. Kitchen tap leaking')),
-        const SizedBox(height: 12),
         TextField(controller: _desc, maxLines: 3, decoration: const InputDecoration(labelText: 'Details (optional)')),
         const SizedBox(height: 12),
         Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -255,15 +253,12 @@ class _CostDialogState extends State<_CostDialog> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Paid by the landlord: deducted on their statement for the month below.',
               style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 12),
           TextField(
             controller: _amount,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: 'Cost', prefixText: 'KES '),
           ),
-          const SizedBox(height: 12),
           TextField(controller: _what, decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)')),
-          const SizedBox(height: 12),
           MonthField(label: 'Statement month', value: _period.text, onChanged: (v) => setState(() => _period.text = v)),
           if (_error != null) Padding(
             padding: const EdgeInsets.only(top: 8),

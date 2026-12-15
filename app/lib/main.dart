@@ -205,7 +205,6 @@ class _SignInScreenState extends State<SignInScreen> {
             autofillHints: const [AutofillHints.email],
             decoration: const InputDecoration(hintText: 'you@agency.co.ke', prefixIcon: Icon(Icons.mail_outline, size: 20), labelText: 'Email'),
           ),
-          const SizedBox(height: 16),
           TextField(
             controller: _password,
             obscureText: true,
@@ -413,7 +412,6 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('For staff the office has added, and if you forgot your password. We email you a link to choose one.', style: t.bodyMedium),
-          const SizedBox(height: 16),
           TextField(
             key: const Key('set-password-email'),
             controller: _email,
