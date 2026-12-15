@@ -89,12 +89,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         .map((d) => '${d.year}-${d.month.toString().padLeft(2, '0')}')
         .toList();
     return SizedBox(
-      width: 160,
+      width: 190,
       child: DropdownButtonFormField<String>(
         initialValue: months.contains(_month) ? _month : null,
         isDense: true,
         decoration: const InputDecoration(labelText: 'Statement month', isDense: true),
-        items: [for (final m in months) DropdownMenuItem(value: m, child: Text(m))],
+        items: [for (final m in months) DropdownMenuItem(value: m, child: Text(formatMonth(m)))],
         onChanged: (v) => setState(() => _month = v ?? _month),
       ),
     );
@@ -383,15 +383,13 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
               onChanged: (v) => setState(() => _category = v),
             ),
             TextField(controller: _desc, maxLength: 120, decoration: const InputDecoration(labelText: 'What for', hintText: 'e.g. Replaced stairway bulbs')),
-            Row(children: [
-              Expanded(child: TextField(controller: _amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (KES)'))),
-              const SizedBox(width: 12),
-              Expanded(child: TextFormField(initialValue: _month, decoration: const InputDecoration(labelText: 'Statement month'), onChanged: (v) => _month = v.trim())),
+            FieldRow(children: [
+              TextField(controller: _amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (KES)')),
+              MonthField(label: 'Statement month', value: _month, onChanged: (v) => setState(() => _month = v)),
             ]),
-            Row(children: [
-              Expanded(child: TextField(controller: _paidTo, decoration: const InputDecoration(labelText: 'Paid to (optional)'))),
-              const SizedBox(width: 12),
-              Expanded(child: TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Receipt or M-Pesa ref'))),
+            FieldRow(children: [
+              TextField(controller: _paidTo, decoration: const InputDecoration(labelText: 'Paid to (optional)')),
+              TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Receipt or M-Pesa ref')),
             ]),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -469,15 +467,13 @@ class _AdvanceDialogState extends State<_AdvanceDialog> {
             ),
           ),
           TextField(controller: _desc, decoration: const InputDecoration(labelText: 'What for', hintText: 'e.g. School fees advance, roof repair paid upfront')),
-          Row(children: [
-            Expanded(child: TextField(controller: _amount, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Amount advanced (KES)'))),
-            const SizedBox(width: 12),
-            Expanded(child: TextField(controller: _inst, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Take back each month'))),
+          FieldRow(children: [
+            TextField(controller: _amount, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Amount advanced (KES)')),
+            TextField(controller: _inst, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Take back each month')),
           ]),
-          Row(children: [
-            Expanded(child: MonthField(label: 'First month', pickerTitle: 'First month to take back', value: _start, onChanged: (v) => setState(() => _start = v))),
-            const SizedBox(width: 12),
-            Expanded(child: TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Payment ref (optional)'))),
+          FieldRow(children: [
+            MonthField(label: 'First month', pickerTitle: 'First month to take back', value: _start, onChanged: (v) => setState(() => _start = v)),
+            TextField(controller: _ref, decoration: const InputDecoration(labelText: 'Payment ref (optional)')),
           ]),
           const SizedBox(height: 8),
           if (months > 0) Text('Recovered over about $months months, if payouts allow.', style: t.bodySmall),

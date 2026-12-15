@@ -239,7 +239,6 @@ class _PayoutStepsState extends State<PayoutSteps> {
                 onChanged: (v) => set(() => method = v ?? method),
               ),
               TextField(controller: ref, decoration: const InputDecoration(labelText: 'M-Pesa code, bank ref or cheque no.')),
-              const SizedBox(height: 12),
               DateField(
                 label: 'Paid on',
                 pickerTitle: 'Payout date',

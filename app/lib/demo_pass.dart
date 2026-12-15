@@ -856,7 +856,6 @@ class _NewPassDialogState extends State<NewPassDialog> {
                   hintText: 'Collins Otieno',
                 ),
               ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _agency,
                 decoration: const InputDecoration(
@@ -864,7 +863,6 @@ class _NewPassDialogState extends State<NewPassDialog> {
                   helperText: 'Shown as the sample agency\'s name',
                 ),
               ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
@@ -888,7 +886,6 @@ class _NewPassDialogState extends State<NewPassDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 16),
               TextField(
                 controller: _product,
                 decoration: const InputDecoration(

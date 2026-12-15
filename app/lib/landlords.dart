@@ -244,7 +244,6 @@ class _CommissionDialogState extends State<CommissionDialog> {
             selected: {_basis},
             onSelectionChanged: (s) => setState(() => _basis = s.first),
           ),
-          const SizedBox(height: 12),
           TextField(
             controller: _flat,
             keyboardType: TextInputType.number,
@@ -257,7 +256,6 @@ class _CommissionDialogState extends State<CommissionDialog> {
             value: _vat,
             onChanged: (v) => setState(() => _vat = v),
           ),
-          const SizedBox(height: 12),
           MonthField(label: 'Applies from month', value: _from.text, onChanged: (v) => setState(() => _from.text = v)),
           const SizedBox(height: 8),
           Text('Water is never included. Statements already generated stay as they are; regenerate to update them.',

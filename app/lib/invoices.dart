@@ -587,7 +587,6 @@ class _TenantSmsScreenState extends State<TenantSmsScreen> {
                 for (final (tok, label) in [('{name}', 'First name'), ('{unit}', 'Unit'), ('{balance}', 'Balance'), ('{paybill}', 'Paybill')])
                   ActionChip(label: Text(label), avatar: const Icon(Icons.add, size: 16), onPressed: () => _insert(tok)),
               ]),
-              const SizedBox(height: 10),
               TextField(
                 controller: _text,
                 maxLines: 5,
@@ -720,7 +719,6 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(labelText: 'Phone (for SMS)', prefixIcon: Icon(Icons.phone_outlined, size: 20)),
                 ),
-                const SizedBox(height: 12),
                 TextField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,

@@ -414,14 +414,12 @@ class _UserDialogState extends State<UserDialog> {
               decoration: const InputDecoration(labelText: 'Name', hintText: 'Jane Wanjiku'),
             ),
             if (!_editing) ...[
-              const SizedBox(height: 12),
               TextField(
                 key: const Key('user-email'),
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(labelText: 'Email', hintText: 'jane@agency.co.ke', helperText: 'Office staff usually sign in with email'),
               ),
-              const SizedBox(height: 12),
               TextField(
                 key: const Key('user-phone'),
                 controller: _phone,

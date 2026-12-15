@@ -352,59 +352,45 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             TextField(controller: _name, decoration: const InputDecoration(labelText: 'Tenant name')),
-            const SizedBox(height: 12),
             TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
-            const SizedBox(height: 12),
             TextField(
                 controller: _email,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(labelText: 'Email (optional, for invoice PDFs)')),
-            const SizedBox(height: 12),
             TextField(controller: _id, decoration: const InputDecoration(labelText: 'ID number (optional)')),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: _rent,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Rent a month', prefixText: 'KES '))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: TextField(
-                      controller: _deposit,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Deposit', prefixText: 'KES '))),
+            FieldRow(children: [
+              TextField(
+                controller: _rent,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Rent a month', prefixText: 'KES ')),
+              TextField(
+                controller: _deposit,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Deposit', prefixText: 'KES ')),
             ]),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: _service,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Service charge a month', prefixText: 'KES '))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: TextField(
-                      controller: _garbage,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Garbage a month', prefixText: 'KES '))),
+            FieldRow(children: [
+              TextField(
+                controller: _service,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Service charge a month', prefixText: 'KES ')),
+              TextField(
+                controller: _garbage,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Garbage a month', prefixText: 'KES ')),
             ]),
-            const SizedBox(height: 8),
             const SizedBox(height: 4),
-            Row(children: [
-              Expanded(
-                child: DateField(
+            FieldRow(children: [
+              DateField(
                   label: 'Moves in',
                   pickerTitle: 'Move-in date',
                   value: _d(_start),
                   shortcuts: [DateShortcut.today(), DateShortcut.firstOfNextMonth()],
                   onChanged: (v) => setState(() => _start = DateTime.parse(v)),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DateField(
+              DateField(
                   label: 'Lease ends',
                   pickerTitle: 'Lease end date',
                   value: _end == null ? null : _d(_end!),
@@ -418,7 +404,6 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                   onClear: () => setState(() => _end = null),
                   onChanged: (v) => setState(() => _end = DateTime.parse(v)),
                 ),
-              ),
             ]),
             const SizedBox(height: 8),
             Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',
@@ -536,7 +521,6 @@ class _ChargesDialogState extends State<ChargesDialog> {
                     controller: _service,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(labelText: 'Service charge', prefixText: 'KES ')),
-                const SizedBox(height: 12),
                 TextField(
                     controller: _garbage,
                     keyboardType: TextInputType.number,
@@ -636,12 +620,10 @@ class _PenaltyDialogState extends State<_PenaltyDialog> {
             selected: {_type},
             onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
-          const SizedBox(height: 12),
           TextField(
               controller: _value,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: _type == 'flat' ? 'Amount' : 'Percent', prefixText: _type == 'flat' ? 'KES ' : null, suffixText: _type == 'flat' ? null : '%')),
-          const SizedBox(height: 12),
           TextField(
               controller: _grace,
               keyboardType: TextInputType.number,
