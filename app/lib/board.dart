@@ -18,6 +18,7 @@ import 'checks.dart';
 import 'properties.dart';
 import 'invoices.dart';
 import 'payment_terms.dart' show LateFeesDialog;
+import 'past_tenants.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -80,13 +81,14 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Expenses and advances', Icons.receipt_long_outlined, Icons.receipt_long, 'Landlords', short: 'Expenses'),
     _Section('Properties and units', Icons.apartment_outlined, Icons.apartment, 'Properties', short: 'Properties'),
     _Section('Tenant invoices', Icons.request_quote_outlined, Icons.request_quote, 'Tenants', short: 'Invoices'),
+    _Section('Past tenants', Icons.history_outlined, Icons.history, 'Tenants', short: 'Past tenants'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
   /// Sidebar order (new pages are appended to [_sections], so their index stays put).
-  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 7, 9, 10, 11];
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 7, 9, 10, 11];
 
   List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
@@ -114,6 +116,7 @@ class _BoardScreenState extends State<BoardScreen> {
         12 => ChecksScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
         14 => PropertiesScreen(agency: agency, isAdmin: widget.isAdmin),
         15 => InvoicesScreen(agency: agency, isAdmin: widget.isAdmin),
+        16 => PastTenantsScreen(agency: agency),
         _ => ExpensesScreen(agency: agency),
       };
 
@@ -705,49 +708,14 @@ class UnitDetailBody extends StatelessWidget {
             const SizedBox(height: 6),
             Expanded(
               child: unit.leaseId == null
-                  ? const Text('No active lease.')
-                  : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: agency
-                          .collection('leases')
-                          .doc(unit.leaseId)
-                          .collection('ledgerEntries')
-                          .orderBy('effectiveAt')
-                          .snapshots(),
-                      builder: (context, snap) {
-                        if (snap.hasError) return Text('${snap.error}');
-                        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                        final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
-                          ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
-                        var running = 0;
-                        return SingleChildScrollView(
-                          child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: DataTable(
-                            headingRowHeight: 32,
-                            columnSpacing: 28,
-                            dataRowMinHeight: 30,
-                            dataRowMaxHeight: 36,
-                            columns: const [
-                              DataColumn(label: Text('Period')),
-                              DataColumn(label: Text('Entry')),
-                              DataColumn(label: Text('Account')),
-                              DataColumn(label: Text('Amount'), numeric: true),
-                              DataColumn(label: Text('Balance'), numeric: true),
-                            ],
-                            rows: [
-                              for (final l in lines)
-                                DataRow(cells: [
-                                  DataCell(Text(l.period)),
-                                  DataCell(Text(l.typeLabel)),
-                                  DataCell(Text(l.account)),
-                                  DataCell(Text(kes(l.amountCents))),
-                                  DataCell(Text(kes(running += l.amountCents))),
-                                ]),
-                            ],
-                          ),
-                        ));
-                      },
-                    ),
+                  ? ListView(children: [
+                      Text(unit.lastLeaseId == null ? 'No tenant at the moment.' : 'No tenant at the moment. Past tenants and what they owe are below.'),
+                      UnitPastTenants(agency: agency, unitId: unit.code),
+                    ])
+                  : ListView(children: [
+                      LeaseLedger(agency: agency, leaseId: unit.leaseId!, scroll: false),
+                      UnitPastTenants(agency: agency, unitId: unit.code),
+                    ]),
             ),
           ]);
   }
@@ -756,6 +724,56 @@ class UnitDetailBody extends StatelessWidget {
         Text(k, style: Theme.of(context).textTheme.labelSmall),
         Text(v, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: color)),
       ]);
+}
+
+/// A tenancy's ledger with a running balance: current tenants on the unit page,
+/// former tenants on their past tenancy page.
+class LeaseLedger extends StatelessWidget {
+  final DocumentReference agency;
+  final String leaseId;
+  /// Scrolls by itself (true) or sits inside a list that scrolls (false).
+  final bool scroll;
+  const LeaseLedger({super.key, required this.agency, required this.leaseId, this.scroll = true});
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: agency.collection('leases').doc(leaseId).collection('ledgerEntries').orderBy('effectiveAt').snapshots(),
+        builder: (context, snap) {
+          if (snap.hasError) return Text('${snap.error}');
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
+            ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
+          if (lines.isEmpty) return const Text('Nothing on this ledger yet.');
+          var running = 0;
+          final table = SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              headingRowHeight: 32,
+              columnSpacing: 28,
+              dataRowMinHeight: 30,
+              dataRowMaxHeight: 36,
+              columns: const [
+                DataColumn(label: Text('Period')),
+                DataColumn(label: Text('Entry')),
+                DataColumn(label: Text('Account')),
+                DataColumn(label: Text('Amount'), numeric: true),
+                DataColumn(label: Text('Balance'), numeric: true),
+              ],
+              rows: [
+                for (final l in lines)
+                  DataRow(cells: [
+                    DataCell(Text(l.period)),
+                    DataCell(Text(l.typeLabel)),
+                    DataCell(Text(l.account)),
+                    DataCell(Text(kes(l.amountCents))),
+                    DataCell(Text(kes(running += l.amountCents))),
+                  ]),
+              ],
+            ),
+          );
+          return scroll ? SingleChildScrollView(child: table) : table;
+        },
+      );
 }
 
 class InboxList extends StatelessWidget {

@@ -584,7 +584,7 @@ class _TenantSmsScreenState extends State<TenantSmsScreen> {
             subtitle: 'Placeholders are filled in for each tenant.',
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final (tok, label) in [('{name}', 'First name'), ('{unit}', 'Unit'), ('{balance}', 'Balance'), ('{paybill}', 'Paybill')])
+                for (final (tok, label) in [('{name}', 'First name'), ('{unit}', 'Unit'), ('{balance}', 'Balance'), ('{paybill}', 'Paybill'), ('{account}', 'Account to pay')])
                   ActionChip(label: Text(label), avatar: const Icon(Icons.add, size: 16), onPressed: () => _insert(tok)),
               ]),
               TextField(
@@ -609,7 +609,8 @@ class _TenantSmsScreenState extends State<TenantSmsScreen> {
                           .replaceAll('{name}', _first(example.tenantName))
                           .replaceAll('{unit}', example.code)
                           .replaceAll('{balance}', kes(example.balance.totalCents < 0 ? 0 : example.balance.totalCents))
-                          .replaceAll('{paybill}', '(their paybill)'),
+                          .replaceAll('{paybill}', '(their paybill)')
+                          .replaceAll('{account}', example.code),
                       style: t.bodyMedium),
                 ),
               ],

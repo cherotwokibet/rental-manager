@@ -115,7 +115,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: Icons.account_balance_wallet_outlined,
             label: 'Owed by tenants',
             value: kes(owed),
-            caption: '${arrears['tenants']} tenants in arrears',
+            caption: '${arrears['tenants']} tenants in arrears'
+                '${c((d['formerArrears'] as Map?)?['totalCents']) > 0 ? ' · past tenants owe ${kes(c((d['formerArrears'] as Map)['totalCents']))}' : ''}',
             tone: owed > 0 ? StatTone.bad : StatTone.normal,
             onTap: () => open(1),
           ),

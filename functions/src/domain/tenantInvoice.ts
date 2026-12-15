@@ -120,7 +120,7 @@ export function invoiceEmail(v: InvoiceView): { subject: string; text: string } 
 // SMS to chosen tenants
 // ---------------------------------------------------------------------------
 export const SMS_MAX = 459; // three SMS
-export const SMS_TOKENS = ["{name}", "{unit}", "{balance}", "{paybill}"] as const;
+export const SMS_TOKENS = ["{name}", "{unit}", "{balance}", "{paybill}", "{account}"] as const;
 
 export function checkSmsText(text: unknown): string {
   const t = String(text ?? "").trim();
@@ -131,9 +131,14 @@ export function checkSmsText(text: unknown): string {
   return t;
 }
 
-/** Fills {name}, {unit}, {balance} and {paybill} for one tenant. */
-export function personalise(text: string, p: { tenantName: string; unitCode: string; balanceCents: Cents; paybill: string | null }): string {
+/**
+ * Fills {name}, {unit}, {balance}, {paybill} and {account} for one tenant. The
+ * account to pay to is the unit code for a current tenant, and the tenancy's own
+ * number for a former tenant (so their money does not land on the new tenant).
+ */
+export function personalise(text: string, p: { tenantName: string; unitCode: string; balanceCents: Cents; paybill: string | null; account?: string }): string {
   return text
+    .replaceAll("{account}", p.account ?? p.unitCode)
     .replaceAll("{name}", firstOf(p.tenantName))
     .replaceAll("{unit}", p.unitCode)
     .replaceAll("{balance}", formatKes(Math.max(0, p.balanceCents)))
