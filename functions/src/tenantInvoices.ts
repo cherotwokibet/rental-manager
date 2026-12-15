@@ -11,6 +11,7 @@ import { generateInvoices } from "./invoicing";
 import { formatKes } from "./domain/ledger";
 import { isEmail, monthName } from "./domain/statementEmail";
 import { normalisePhone } from "./domain/lease";
+import { lateFeeText, termsFromDocs } from "./domain/charges";
 import {
   checkSmsText, InvoiceSettingError, invoiceDue, invoiceEmail, invoiceSmsText, InvoiceView, invoiceTotal,
   personalise, validateInvoiceDay,
@@ -26,7 +27,6 @@ export interface Senders { bucket: Bucket | null; sms: SmsProvider | null; email
 /** A monthly rent invoice (not water, move-in or move-out): id {leaseId}-{YYYY-MM}. */
 export const isMonthlyInvoice = (id: string, leaseId: string, period: string) => id === `${leaseId}-${period}`;
 
-const dueDayOf = (agency: FirebaseFirestore.DocumentSnapshot) => Number(agency.get("settings.dueDay") ?? 5);
 
 /** Daily: for each landlord whose invoice day is today, issue and send the month's invoices. */
 export async function runInvoiceDay(db: Firestore, s: Senders, today: string, opts: { agencyId?: string } = {}) {
@@ -36,7 +36,7 @@ export async function runInvoiceDay(db: Firestore, s: Senders, today: string, op
   const out: { agencyId: string; landlordId: string; period: string; issued: number; sent: number }[] = [];
   for (const a of agencies) {
     for (const l of (await a.ref.collection("landlords").get()).docs) {
-      const due = invoiceDue(today, l.get("invoiceDay"), dueDayOf(a));
+      const due = invoiceDue(today, l.get("invoiceDay"), termsFromDocs(a, l).dueDay);
       if (!due) continue;
       const r = await issueInvoices(db, s, a.id, l.id, due.period, "scheduler", { dueDate: due.dueDate });
       out.push({ agencyId: a.id, landlordId: l.id, period: due.period, ...r });
@@ -107,6 +107,10 @@ export async function deliverInvoice(
       period: inv.get("period"), issuedOn: String(inv.get("issuedAt")).slice(0, 10), dueDate: inv.get("dueDate"),
       lines: inv.get("lines"), broughtForwardCents: balanceNow - total, totalDueCents: balanceNow,
       paybill: landlord.get("paybill.shortcode") ?? null,
+      lateFee: (() => {
+        const terms = termsFromDocs(agency, landlord, lease);
+        return lateFeeText(terms.penalty, inv.get("period"), Number(String(inv.get("dueDate")).slice(8, 10)) || terms.dueDay);
+      })(),
     };
   }
   if (!pdfPath && s.bucket) {
@@ -224,8 +228,10 @@ export function renderInvoicePdf(v: InvoiceView): Promise<Buffer> {
     } else if (v.paybill) {
       doc.text(`M-Pesa: Lipa na M-Pesa > Paybill. Business number ${v.paybill}, account number ${v.unitCode}.`, 48, y + 16, { width: 499 })
         .text(`Please pay by ${day(v.dueDate)}. Use the account number exactly so the payment reaches your unit.`, { width: 499 });
+      if (v.lateFee) doc.moveDown(0.4).fillColor("#B91C1C").text(v.lateFee, { width: 499 }).fillColor("#333");
     } else {
       doc.text(`Quote account ${v.unitCode} when paying. Please pay by ${day(v.dueDate)}.`, 48, y + 16, { width: 499 });
+      if (v.lateFee) doc.moveDown(0.4).fillColor("#B91C1C").text(v.lateFee, { width: 499 }).fillColor("#333");
     }
     doc.fontSize(8).fillColor("#888").text(
       "Payments received after this invoice was issued will show on your next invoice. Questions: contact the agency office.",

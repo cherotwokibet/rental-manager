@@ -118,6 +118,26 @@ test("SMS to chosen tenants, with placeholders filled in", async () => {
   await assert.rejects(call("sendSmsToTenants", { leaseIds: [lease(1)], text: "Hi" }, await signIn("caretaker@demo.test")), /Not allowed/);
 });
 
+test("landlord's own last day to pay and late fee; an exempt tenancy; waiving a fee", async () => {
+  await assert.rejects(call("setLandlordPaymentTerms", { landlordId, dueDay: 31, penalty: null }, admin), /1 to 28/);
+  await assert.rejects(call("setLandlordPaymentTerms", { landlordId, dueDay: 10, penalty: { enabled: true, type: "percent", value: 5000, graceDays: 1 } }, admin), /20%/);
+  await call("setLandlordPaymentTerms", { landlordId, dueDay: 10, penalty: { enabled: true, type: "flat", value: 50_000, graceDays: 1 } }, admin);
+  await call("setLeasePenaltyExempt", { leaseId: lease(2), exempt: true }, admin);
+  const fee = (n: number) => db.doc(`agencies/demo/invoices/${lease(n)}-2026-12-penalty`).get();
+  await call("demoRunPenalties", { date: "2026-12-11" }, admin);
+  assert.equal((await fee(1)).exists, false, "grace day");
+  await call("demoRunPenalties", { date: "2026-12-12" }, admin);
+  assert.equal((await fee(1)).get("totalCents"), 50_000);
+  assert.equal((await fee(2)).exists, false, "exempt tenancy");
+  const before = (await db.doc(`agencies/demo/leases/${lease(1)}`).get()).get("balance.totalCents");
+  await assert.rejects(call("waiveLateFee", { invoiceId: `${lease(1)}-2026-12-penalty`, reason: "" }, admin), /why/);
+  await assert.rejects(call("waiveLateFee", { invoiceId: `${lease(1)}-2026-12`, reason: "goodwill" }, admin), /not a late fee/);
+  assert.deepEqual(await call("waiveLateFee", { invoiceId: `${lease(1)}-2026-12-penalty`, reason: "Paid at the bank on the 9th" }, admin), { waivedCents: 50_000 });
+  assert.equal((await db.doc(`agencies/demo/leases/${lease(1)}`).get()).get("balance.totalCents"), before - 50_000);
+  await assert.rejects(call("waiveLateFee", { invoiceId: `${lease(1)}-2026-12-penalty`, reason: "again" }, admin), /already waived/);
+  assert.equal((await db.doc(`agencies/demo/penaltyWaivers/${lease(1)}-2026-12-penalty`).get()).get("reason"), "Paid at the bank on the 9th");
+});
+
 test("clean up: the test landlord, building, units and messages leave the demo agency", async () => {
   const a = db.collection("agencies").doc("demo");
   for (const u of (await a.collection("units").where("propertyId", "==", propertyId).get()).docs) await db.recursiveDelete(u.ref);
@@ -127,7 +147,7 @@ test("clean up: the test landlord, building, units and messages leave the demo a
     await db.doc(`agencies/demo/tenants/${l.get("tenantId")}`).delete();
     await db.recursiveDelete(l.ref);
   }
-  for (const coll of ["invoices", "payments", "invoiceSends"]) {
+  for (const coll of ["invoices", "payments", "invoiceSends", "penaltyWaivers"]) {
     for (const d of (await a.collection(coll).where("landlordId", "==", landlordId).get()).docs) await d.ref.delete();
   }
   await a.collection("properties").doc(propertyId).delete();

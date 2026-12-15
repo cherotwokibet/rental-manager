@@ -30,3 +30,9 @@ test("reminder text names the unit, balance and paybill", () => {
   assert.match(t, /KES 9,500/);
   assert.match(t, /Paybill 600000, account KP-A4/);
 });
+
+test("reminder carries the late-fee warning when given", () => {
+  const t = reminderText("due_soon", { tenantFirstName: "Betsy", unitCode: "KP-A4", balanceCents: 950_000, paybill: "600000", dueDate: "5 Dec",
+    lateFee: "A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Dec." });
+  assert.match(t, /due on 5 Dec\..*Paybill 600000.* A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Dec\.$/);
+});

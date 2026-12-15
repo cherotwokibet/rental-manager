@@ -17,6 +17,7 @@ import 'expenses.dart';
 import 'checks.dart';
 import 'properties.dart';
 import 'invoices.dart';
+import 'payment_terms.dart' show LateFeesDialog;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -661,6 +662,12 @@ class UnitDetailBody extends StatelessWidget {
                   onPressed: () => showDialog(
                       context: context, builder: (_) => TenantContactDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
                   child: const Text('Phone and email'),
+                ),
+              if (unit.leaseId != null)
+                OutlinedButton(
+                  onPressed: () => showDialog(
+                      context: context, builder: (_) => LateFeesDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
+                  child: const Text('Late fees'),
                 ),
               if (unit.leaseId != null)
                 OutlinedButton(
