@@ -9,6 +9,7 @@ import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 import 'vacancies.dart' show PenaltyRuleCard;
 import 'invoices.dart' show InvoiceDayDialog, describeInvoiceDay;
+import 'payment_terms.dart';
 
 const _amber = Color(0xFFB45309);
 
@@ -113,17 +114,28 @@ class _LandlordCard extends StatelessWidget {
             ),
           ]),
           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: doc.reference.parent.parent!.snapshots(),
+            stream: doc.reference.parent.parent!.snapshots() as Stream<DocumentSnapshot<Map<String, dynamic>>>,
             builder: (context, a) {
-              final dueDay = ((a.data?.data()?['settings'] as Map?)?['dueDay'] as num?)?.toInt() ?? 5;
-              return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Icon(Icons.request_quote_outlined, size: 16, color: t.bodySmall?.color),
-                const SizedBox(width: 6),
-                Text('Tenant invoices: ${describeInvoiceDay((d['invoiceDay'] as num?)?.toInt(), dueDay).replaceFirst('Sent', 'sent')}', style: t.bodySmall),
-                TextButton(
-                  onPressed: () => showDialog(context: context, builder: (_) => InvoiceDayDialog(landlord: doc, dueDay: dueDay)),
-                  child: const Text('Change'),
-                ),
+              final terms = Terms.of(a.data?.data(), d);
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Icon(Icons.event_available_outlined, size: 16, color: t.bodySmall?.color),
+                  const SizedBox(width: 6),
+                  Text(terms.describe, style: t.bodySmall),
+                  TextButton(
+                    onPressed: () => showDialog(context: context, builder: (_) => PaymentTermsDialog(landlord: doc, agency: a.data?.data())),
+                    child: const Text('Change'),
+                  ),
+                ]),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Icon(Icons.request_quote_outlined, size: 16, color: t.bodySmall?.color),
+                  const SizedBox(width: 6),
+                  Text('Tenant invoices: ${describeInvoiceDay((d['invoiceDay'] as num?)?.toInt(), terms.dueDay).replaceFirst('Sent', 'sent')}', style: t.bodySmall),
+                  TextButton(
+                    onPressed: () => showDialog(context: context, builder: (_) => InvoiceDayDialog(landlord: doc, dueDay: terms.dueDay)),
+                    child: const Text('Change'),
+                  ),
+                ]),
               ]);
             },
           ),

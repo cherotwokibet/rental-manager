@@ -89,6 +89,20 @@ Senders are mock in the demo (`AT_ENV=mock`, `EMAIL_ENV=mock`); with Africa's Ta
 go out for real. Code: `functions/src/tenantInvoices.ts`, `functions/src/domain/tenantInvoice.ts`,
 `app/lib/invoices.dart`; check with `cd functions && npm run e2e:invoices`.
 
+## Last day to pay and late fees
+
+The agency has a default last day to pay (`settings.dueDay`, the 5th) and a default late fee (off
+until switched on, on **Landlords**). Each landlord can have their own (**Payment terms** on the
+landlord: last day 1st to 28th; late fee agency default, none, or their own % of the month's unpaid
+rent or fixed amount, with grace days, up to 20%). A tenancy whose signed agreement has no late-fee
+clause is exempted under **Late fees** on its unit, where an admin can also waive a fee with a reason
+(the bill is reversed in the ledger; `penaltyWaivers/{invoiceId}` keeps why). The fee is charged once
+a month, on the day after the last day to pay plus the grace days, as its own `penalty` account (not
+rent, so no commission). Invoices (SMS, email, PDF) and the D-3 and D+1 reminders say the fee and
+the date it is added. Only charge a fee written in the tenancy agreement; tenancies at KES 2,500 a
+month or less fall under the Rent Restriction Act. Code: `functions/src/penalties.ts`,
+`paymentTerms` in `functions/src/domain/charges.ts`, `app/lib/payment_terms.dart`.
+
 ## Properties and units
 
 **Properties and units** in the office app is where buildings and units are added after the

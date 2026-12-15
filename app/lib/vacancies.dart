@@ -553,13 +553,13 @@ class PenaltyRuleCard extends StatelessWidget {
         final desc = !on
             ? 'Off. No penalties are charged.'
             : '${rule['type'] == 'flat' ? kes((rule['value'] as num).toInt()) : '${(rule['value'] as num) / 100}% of the month\'s unpaid rent'}'
-                ', charged ${rule['graceDays']} days after the due day.';
+                ', if rent is still unpaid ${(rule['graceDays'] as num? ?? 0) + 1} days after the last day to pay.';
         return Card(
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
             leading: Icon(Icons.gavel_outlined, color: on ? const Color(0xFFB45309) : null),
-            title: const Text('Late payment penalty'),
-            subtitle: Text('$desc Only use a penalty that is written in the tenancy agreements.', style: t.bodySmall),
+            title: const Text('Late fee: agency default'),
+            subtitle: Text('$desc Landlords can have their own (Payment terms on each landlord). Only use a late fee that is written in the tenancy agreements.', style: t.bodySmall),
             trailing: TextButton(
               child: const Text('Change'),
               onPressed: () => showDialog(context: context, builder: (_) => _PenaltyDialog(agency: agency, rule: rule)),
@@ -627,7 +627,7 @@ class _PenaltyDialogState extends State<_PenaltyDialog> {
           TextField(
               controller: _grace,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Days after the due day')),
+              decoration: const InputDecoration(labelText: 'Grace days after the last day to pay')),
           if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ]),
         actions: [

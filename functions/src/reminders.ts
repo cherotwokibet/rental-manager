@@ -2,6 +2,7 @@
 // D-3, D+1 and D+5. Messages go to an outbox; a provider adapter sends them.
 import type { Firestore } from "firebase-admin/firestore";
 import { firstName, nairobiDate, reminderDue, reminderText } from "./domain/reminders";
+import { lateFeeText, penaltyDate, termsFromDocs } from "./domain/charges";
 
 export interface SmsProvider {
   name: string;
@@ -15,15 +16,16 @@ export async function queueReminders(db: Firestore, now = new Date()): Promise<R
   const today = nairobiDate(now);
   const out: Record<string, number> = {};
   for (const agency of (await db.collection("agencies").get()).docs) {
-    const dueDay = agency.get("settings.dueDay") ?? 5;
-    const due = reminderDue(today, dueDay);
-    if (!due) continue;
-    const dueDate = new Date(`${due.period}-${String(dueDay).padStart(2, "0")}T00:00:00Z`)
-      .toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
     const landlords = new Map((await agency.ref.collection("landlords").get()).docs.map((d) => [d.id, d]));
     const leases = await agency.ref.collection("leases").where("status", "==", "active").get();
     let queued = 0;
     for (const lease of leases.docs) {
+      // Each landlord may have their own last day to pay and late fee.
+      const terms = termsFromDocs(agency, landlords.get(lease.get("landlordId")) ?? null, lease);
+      const due = reminderDue(today, terms.dueDay);
+      if (!due) continue;
+      const dueDate = new Date(`${due.period}-${String(terms.dueDay).padStart(2, "0")}T00:00:00Z`)
+        .toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
       const balance = lease.get("balance.totalCents") ?? 0;
       if (balance <= 0) continue;
       const tenant = await agency.ref.collection("tenants").doc(lease.get("tenantId")).get();
@@ -33,6 +35,8 @@ export async function queueReminders(db: Firestore, now = new Date()): Promise<R
       const text = reminderText(due.kind, {
         tenantFirstName: firstName(tenant.get("name")), unitCode, balanceCents: balance,
         paybill: landlords.get(lease.get("landlordId"))?.get("paybill.shortcode") ?? null, dueDate,
+        // Warn about the late fee only before it is charged.
+        lateFee: today < penaltyDate(due.period, terms.dueDay, terms.penalty.graceDays) ? lateFeeText(terms.penalty, due.period, terms.dueDay) : null,
       });
       // Doc id makes the run idempotent: one message per lease, period and kind.
       const ref = agency.ref.collection("messages").doc(`${lease.id}-${due.period}-${due.kind}`);

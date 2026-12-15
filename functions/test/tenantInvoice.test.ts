@@ -38,6 +38,9 @@ test("invoice SMS: month total, arrears, total due, how to pay", () => {
   assert.match(t, /^Hello John, your January 2027 invoice for KIL-B4: KES 15,300 plus KES 2,000 unpaid before\. Total due KES 17,300 by 5 Jan\./);
   assert.match(t, /Paybill 600100, account KIL-B4\. Invoice PDF sent to your email\.$/);
   assert.ok(smsParts(t) <= 2);
+  const fee = invoiceSmsText({ ...view, lateFee: "A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Jan." }, false);
+  assert.match(fee, /account KIL-B4\. A late fee of 10% of unpaid rent is added if rent is still unpaid on 8 Jan\.$/);
+  assert.ok(smsParts(fee) <= 3);
   const covered = invoiceSmsText({ ...view, broughtForwardCents: -2_000_000, totalDueCents: -470_000 }, false);
   assert.match(covered, /less your credit of KES 20,000\. Your credit covers it, nothing to pay\.$/);
 });

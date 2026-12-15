@@ -3,7 +3,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
-import { LeaseCharge, monthlyLines } from "./domain/charges";
+import { LeaseCharge, monthlyLines, termsFromDocs } from "./domain/charges";
 
 export async function generateInvoices(
   db: Firestore, period: string,
@@ -15,7 +15,9 @@ export async function generateInvoices(
     : (await db.collection("agencies").get()).docs;
   const out: Record<string, number> = {};
   for (const a of agencies) {
-    const dueDay = String(a.get("settings.dueDay") ?? 5).padStart(2, "0");
+    const landlords = new Map((await a.ref.collection("landlords").get()).docs.map((d) => [d.id, d]));
+    // The landlord's own last day to pay, else the agency's.
+    const dueDayOf = (landlordId: string) => String(termsFromDocs(a, landlords.get(landlordId) ?? null).dueDay).padStart(2, "0");
     let q = a.ref.collection("leases").where("status", "==", "active");
     if (opts.landlordId) q = q.where("landlordId", "==", opts.landlordId);
     const leases = await q.get();
@@ -28,7 +30,7 @@ export async function generateInvoices(
       const lines = monthlyLines(rent, l.get("charges") as LeaseCharge[] | undefined, period);
       const inv: Invoice = {
         id: `${l.id}-${period}`, leaseId: l.id, unitId: l.get("unitId"), landlordId: l.get("landlordId"),
-        period, lines, totalCents: lines.reduce((s, x) => s + x.amountCents, 0), issuedAt: now.toISOString(), dueDate: opts.dueDate ?? `${period}-${dueDay}`, source: "scheduler",
+        period, lines, totalCents: lines.reduce((s, x) => s + x.amountCents, 0), issuedAt: now.toISOString(), dueDate: opts.dueDate ?? `${period}-${dueDayOf(l.get("landlordId"))}`, source: "scheduler",
       };
       try { await postInvoice(db, a.id, inv); made++; opts.made?.push(inv.id); } catch (e) { if (!(e instanceof AlreadyPosted)) throw e; }
     }
