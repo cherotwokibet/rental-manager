@@ -431,10 +431,9 @@ class _PickerField extends StatelessWidget {
         decoration: InputDecoration(
           labelText: label,
           enabled: enabled,
-          prefixIcon: Icon(icon, size: 20, color: scheme.primary),
           suffixIcon: onClear != null
               ? IconButton(tooltip: 'Clear', icon: const Icon(Icons.close, size: 18), onPressed: onClear)
-              : null,
+              : Icon(icon, size: 20, color: scheme.primary),
         ),
         child: Text(text ?? emptyText ?? '',
             maxLines: 1,

@@ -374,7 +374,7 @@ class _UnitsBoardState extends State<UnitsBoard> {
                       SizedBox(
                         width: phone ? double.infinity : 280,
                         child: TextField(
-                          decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search unit or tenant'),
+                          decoration: toolbarInput(context, icon: Icons.search, hint: 'Search unit or tenant'),
                           onChanged: (v) => setState(() => _query = v),
                         ),
                       ),
@@ -383,7 +383,7 @@ class _UnitsBoardState extends State<UnitsBoard> {
                         child: DropdownButtonFormField<String?>(
                           initialValue: _property,
                           isExpanded: true,
-                          decoration: const InputDecoration(prefixIcon: Icon(Icons.apartment_outlined, size: 20)),
+                          decoration: toolbarInput(context, icon: Icons.apartment_outlined),
                           items: [
                             const DropdownMenuItem(value: null, child: Text('All properties')),
                             for (final e in properties.entries)

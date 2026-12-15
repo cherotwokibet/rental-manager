@@ -170,7 +170,6 @@ class _Readings extends StatelessWidget {
         title: Text('${u.code} water meter'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (last != null) Text('Last reading: $last m³'),
-          const SizedBox(height: 12),
           TextField(
             controller: c,
             autofocus: true,
