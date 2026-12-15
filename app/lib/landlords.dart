@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
@@ -245,10 +246,7 @@ class _CommissionDialogState extends State<CommissionDialog> {
             onChanged: (v) => setState(() => _vat = v),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _from,
-            decoration: const InputDecoration(labelText: 'Applies from month (YYYY-MM)'),
-          ),
+          MonthField(label: 'Applies from month', value: _from.text, onChanged: (v) => setState(() => _from.text = v)),
           const SizedBox(height: 8),
           Text('Water is never included. Statements already generated stay as they are; regenerate to update them.',
               style: t.bodySmall),

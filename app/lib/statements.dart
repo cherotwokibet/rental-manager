@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 import 'invoices.dart' show openTenantSms;
+import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -79,11 +80,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
               ),
               SizedBox(
                 width: phone ? double.infinity : 170,
-                child: TextFormField(
-                  initialValue: _period,
-                  decoration: const InputDecoration(labelText: 'Month (YYYY-MM)', prefixIcon: Icon(Icons.calendar_month_outlined, size: 20)),
-                  onChanged: (v) => _period = v.trim(),
-                ),
+                child: MonthField(label: 'Month', pickerTitle: 'Statement month', value: _period, onChanged: (v) => setState(() => _period = v)),
               ),
               FilledButton.icon(
                 onPressed: _busy || _landlord == null ? null : _generate,
@@ -242,7 +239,15 @@ class _PayoutStepsState extends State<PayoutSteps> {
                 onChanged: (v) => set(() => method = v ?? method),
               ),
               TextField(controller: ref, decoration: const InputDecoration(labelText: 'M-Pesa code, bank ref or cheque no.')),
-              TextField(controller: paidOn, decoration: const InputDecoration(labelText: 'Paid on (YYYY-MM-DD)')),
+              const SizedBox(height: 12),
+              DateField(
+                label: 'Paid on',
+                pickerTitle: 'Payout date',
+                value: paidOn.text,
+                last: DateTime.now(),
+                shortcuts: [DateShortcut.today(), DateShortcut.yesterday()],
+                onChanged: (v) => set(() => paidOn.text = v),
+              ),
             ]),
           ),
           actions: [
