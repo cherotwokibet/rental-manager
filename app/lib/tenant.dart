@@ -623,7 +623,7 @@ String _accountName(String a) => switch (a) {
   'water' => 'Water',
   'service' => 'Service charge',
   'deposit' => 'Deposit',
-  'penalty' => 'Late payment penalty',
+  'penalty' => 'Late fee',
   'damage' => 'Damage charge',
   _ => a,
 };
