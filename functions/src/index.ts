@@ -44,6 +44,7 @@ import { TeamError } from "./domain/team";
 import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAdvance, recordExpense, stopRecurringExpense } from "./payouts";
 import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
+import { ignorePayment, InboxError, inboxSuggestions, matchPayment, reopenPayment } from "./inbox";
 import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
@@ -203,36 +204,49 @@ export const payWithMpesa = onCall({ region: REGION }, async (req) => {
   return r;
 });
 
+// ---------------------------------------------------------------------------
+// Unmatched payments inbox
+// ---------------------------------------------------------------------------
+/** Who did it, as the office will recognise them on the history line. */
+const staffName = (req: CallableRequest): string | null =>
+  (req.auth?.token.name as string | undefined) ?? (req.auth?.token.email as string | undefined) ?? (req.auth?.token.phone_number as string | undefined) ?? null;
+const inboxErr = (e: unknown): never => {
+  if (e instanceof InboxError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** The best few units for every payment waiting in the inbox, with the reasons. */
+export const getInboxSuggestions = onCall({ region: REGION }, async (req) => {
+  const { agencyId } = req.data ?? {};
+  requireStaff(req, agencyId);
+  return { suggestions: await inboxSuggestions(db, agencyId) };
+});
+
 /**
- * Match an inbox payment to a unit's current tenancy, or (with leaseId) to a former
- * tenancy of that unit: posts the payment and closes the inbox item.
+ * Match an inbox payment to a unit's current tenancy, a former tenancy of that unit
+ * (leaseId), or split it across several (parts). Posts the payment(s), closes the item,
+ * remembers the payer and, if asked, the typed account.
  */
 export const matchInboxPayment = onCall({ region: REGION }, async (req) => {
-  const { agencyId, inboxId, unitId, amountKes, leaseId: formerLeaseId } = req.data ?? {};
+  const { agencyId, inboxId, unitId, leaseId, amountKes, parts, rememberAccount } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  const a = db.collection("agencies").doc(agencyId);
-  const [item, unit] = await Promise.all([a.collection("reconciliationInbox").doc(inboxId).get(), a.collection("units").doc(unitId).get()]);
-  if (!item.exists || item.get("status") !== "open") throw new HttpsError("failed-precondition", "Inbox item is not open");
-  let leaseId = unit.get("currentLeaseId") as string | undefined;
-  if (formerLeaseId) {
-    const l = await a.collection("leases").doc(String(formerLeaseId)).get();
-    if (!l.exists || l.get("unitId") !== unitId) throw new HttpsError("failed-precondition", "That tenancy is not on this unit");
-    leaseId = l.id;
-  }
-  if (!leaseId) throw new HttpsError("failed-precondition", "Unit has no active lease");
-  const cents = item.get("amountCents") ?? toCents(Number(amountKes));
-  if (!cents) throw new HttpsError("invalid-argument", "Amount needed: the original amount is unknown");
-  const receipts = (item.get("receipts") as string[]) ?? [];
-  const when = item.get("createdAt") ?? new Date().toISOString();
-  const p: Payment = {
-    id: receipts[0] && MPESA_RECEIPT.test(receipts[0]) ? receipts[0] : `inbox-${inboxId}`,
-    leaseId, unitId, landlordId: unit.get("landlordId"), amountCents: cents, account: "rent",
-    method: "mpesa", mpesaReceipts: receipts, period: nairobiPeriod(when), paidAt: when, source: "manual",
-    flags: [`matched_from_inbox:${inboxId}`, `matched_by:${uid}`],
-  };
-  await postPayment(db, agencyId, p);
-  await item.ref.update({ status: "matched", matchedPaymentId: p.id, resolvedBy: uid, resolvedAt: new Date().toISOString() });
-  return { paymentId: p.id };
+  const list = Array.isArray(parts) && parts.length ? parts : [{ unitId, leaseId }];
+  return matchPayment(db, agencyId, uid, { inboxId, parts: list, amountKes, rememberAccount: rememberAccount === true }, staffName(req)).catch(inboxErr);
+});
+
+/** Set a payment aside with a reason (refunded, wrong paybill, duplicate...). It can be reopened. */
+export const ignoreInboxPayment = onCall({ region: REGION }, async (req) => {
+  const { agencyId, inboxId, reason, note } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  await ignorePayment(db, agencyId, uid, inboxId, reason, note, staffName(req)).catch(inboxErr);
+  return { ok: true };
+});
+
+export const reopenInboxPayment = onCall({ region: REGION }, async (req) => {
+  const { agencyId, inboxId } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  await reopenPayment(db, agencyId, uid, inboxId).catch(inboxErr);
+  return { ok: true };
 });
 
 // ---------------------------------------------------------------------------

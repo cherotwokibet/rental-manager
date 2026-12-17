@@ -122,5 +122,5 @@ test("the dashboard counts what past tenants owe separately", async () => {
 test("an inbox payment can be matched to a former tenancy of the unit", async () => {
   await call("matchInboxPayment", { inboxId: `PT${stamp}D`, unitId: UNIT, leaseId: `${UNIT}-L1` });
   assert.equal((await lease(`${UNIT}-L1`)).get("balance.totalCents"), -50_000);
-  await assert.rejects(call("matchInboxPayment", { inboxId: `PT${stamp}D`, unitId: UNIT, leaseId: "nope" }), /not open|not on this unit/);
+  await assert.rejects(call("matchInboxPayment", { inboxId: `PT${stamp}D`, unitId: UNIT, leaseId: "nope" }), /not open|already dealt|not on this unit/);
 });

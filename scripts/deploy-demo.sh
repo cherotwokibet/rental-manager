@@ -87,6 +87,7 @@ fi
 # OWNER_EMAIL: your own login, the owner and root admin (the only one who sees Demo passes).
 OWNER_EMAIL="${OWNER_EMAIL:-}" node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
 node tools/import-pilot/lib/tools/import-pilot/src/demo-emails.js demo
+node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js demo
 # The sample data each personal demo pass gets a copy of (never signed in to directly).
 TEMPLATE="$(cd tools/import-pilot && node -e '
   const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");
@@ -99,6 +100,7 @@ if [ "$TEMPLATE" = no ]; then
   rm -f "$MOCK"
 fi
 node tools/import-pilot/lib/tools/import-pilot/src/demo-emails.js template
+node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js template
 # This month's rent on the sample data (the daily invoice-day job keeps it current after that), so a new pass opens on a live month.
 (cd functions && node -e '
   const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");
