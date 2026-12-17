@@ -7,17 +7,11 @@ import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
+import 'board.dart' show showUnitDetail;
+import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
+import 'vacancies_view.dart';
 
-/// Same rules as functions/src/domain/vacancy.ts.
-int? daysVacant(String? since, DateTime asOf) {
-  if (since == null) return null;
-  final d = asOf.difference(DateTime.parse(since)).inDays;
-  return d < 0 ? 0 : d;
-}
-
-/// Whole shillings.
-int rentLostCents(int baseRentCents, int? days) => days == null ? 0 : (baseRentCents * days / 3000).round() * 100;
-
+export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
 Future<String?> _call(BuildContext context, String name, Map<String, dynamic> data) async {
   try {
@@ -28,6 +22,67 @@ Future<String?> _call(BuildContext context, String name, Map<String, dynamic> da
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     return msg;
   }
+}
+
+/// Moves a unit to another status, asking first where it matters: the move-out
+/// date for a notice, a confirmation for a move-out. Returns whether it was saved.
+Future<bool> changeUnitStatus(BuildContext context,
+    {required DocumentReference agency, required String unitId, required String from, required String to, VoidCallback? onSaving}) async {
+  String? moveOut;
+  if (to == 'notice') {
+    final d = await pickDate(
+      context,
+      title: 'Move-out date',
+      initial: DateTime.now().add(const Duration(days: 30)),
+      first: DateTime.now().subtract(const Duration(days: 7)),
+      last: DateTime.now().add(const Duration(days: 365)),
+      shortcuts: [
+        DateShortcut.inDays(14, 'In 2 weeks'),
+        DateShortcut.inDays(30),
+        DateShortcut.endOfMonth(),
+        DateShortcut.endOfMonth(1),
+      ],
+      confirmLabel: 'Set move-out',
+    );
+    if (d == null) return false;
+    moveOut = d.toIso8601String().substring(0, 10);
+  }
+  final movingOut = to == 'vacant' && (from == 'occupied' || from == 'notice');
+  if (movingOut && context.mounted) {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        content: Text('Record that the tenant has moved out of $unitId? The lease ends and the unit becomes vacant. '
+            'Anything they still owe stays on their lease.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+  }
+  if (!context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context);
+  onSaving?.call();
+  final failed = await _call(context, 'updateUnitStatus', {
+    'agencyId': agency.id,
+    'unitId': unitId,
+    'to': to,
+    'moveOutDate': ?moveOut,
+  });
+  if (failed != null) return false;
+  final done = switch (to) {
+    'notice' => 'Notice recorded for $unitId: moves out ${friendlyDay(moveOut!)}.',
+    'occupied' => 'Notice withdrawn. The tenant stays in $unitId.',
+    'vacant' when movingOut => 'Moved out. $unitId is vacant; anything they owe stays on their past tenancy.',
+    'vacant' => '$unitId is ready to let.',
+    'repair' => '$unitId is marked under repair.',
+    'not_rented' => '$unitId is marked not for rent.',
+    _ => 'Saved.',
+  };
+  messenger.showSnackBar(SnackBar(content: Text(done)));
+  return true;
 }
 
 /// Buttons for the status changes allowed from the unit's current status.
@@ -49,66 +104,16 @@ class _StatusActionsState extends State<StatusActions> {
   String get unitId => widget.unitId;
   String get status => widget.status;
 
-  String _done(String to, String? moveOut) => switch (to) {
-        'notice' => 'Notice recorded for $unitId: moves out ${moveOut ?? ''}.',
-        'occupied' => 'Notice withdrawn. The tenant stays in $unitId.',
-        'vacant' when status == 'occupied' || status == 'notice' =>
-          'Moved out. $unitId is vacant; anything they owe stays on their past tenancy.',
-        'vacant' => '$unitId is ready to let.',
-        'repair' => '$unitId is marked under repair.',
-        'not_rented' => '$unitId is marked not for rent.',
-        _ => 'Saved.',
-      };
-
-  Future<void> _change(BuildContext context, String to, {bool askDate = false, String? confirm}) async {
-    String? moveOut;
-    if (askDate) {
-      final d = await pickDate(
-        context,
-        title: 'Move-out date',
-        initial: DateTime.now().add(const Duration(days: 30)),
-        first: DateTime.now().subtract(const Duration(days: 7)),
-        last: DateTime.now().add(const Duration(days: 365)),
-        shortcuts: [
-          DateShortcut.inDays(14, 'In 2 weeks'),
-          DateShortcut.inDays(30),
-          DateShortcut.endOfMonth(),
-          DateShortcut.endOfMonth(1),
-        ],
-        confirmLabel: 'Set move-out',
-      );
-      if (d == null) return;
-      moveOut = d.toIso8601String().substring(0, 10);
-    }
-    if (confirm != null && context.mounted) {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          content: Text(confirm),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirm')),
-          ],
-        ),
-      );
-      if (ok != true) return;
-    }
-    if (!context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = to);
-    final failed = await _call(context, 'updateUnitStatus', {
-      'agencyId': agency.id,
-      'unitId': unitId,
-      'to': to,
-      'moveOutDate': ?moveOut,
+  Future<void> _change(BuildContext context, String to) async {
+    await changeUnitStatus(context, agency: agency, unitId: unitId, from: status, to: to, onSaving: () {
+      if (mounted) setState(() => _busy = to);
     });
     if (mounted) setState(() => _busy = null);
-    if (failed == null) messenger.showSnackBar(SnackBar(content: Text(_done(to, moveOut))));
   }
 
   /// Off while a change is being saved; a small spinner on the one being saved.
-  VoidCallback? _tap(BuildContext context, String to, {bool askDate = false, String? confirm}) =>
-      _busy != null ? null : () => _change(context, to, askDate: askDate, confirm: confirm);
+  VoidCallback? _tap(BuildContext context, String to) =>
+      _busy != null ? null : () => _change(context, to);
   Widget _icon(String to, IconData icon) =>
       _busy == to ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(icon, size: 18);
 
@@ -119,7 +124,7 @@ class _StatusActionsState extends State<StatusActions> {
         OutlinedButton.icon(
             icon: _icon('notice', Icons.event_busy_outlined),
             label: const Text('Notice given'),
-            onPressed: _tap(context, 'notice', askDate: true)),
+            onPressed: _tap(context, 'notice')),
       if (status == 'notice')
         OutlinedButton.icon(
             icon: _icon('occupied', Icons.undo),
@@ -129,9 +134,7 @@ class _StatusActionsState extends State<StatusActions> {
         OutlinedButton.icon(
             icon: _icon('vacant', Icons.logout),
             label: const Text('Moved out'),
-            onPressed: _tap(context, 'vacant',
-                confirm: 'Record that the tenant has moved out of $unitId? The lease ends and the unit becomes vacant. '
-                    'Anything they still owe stays on their lease.')),
+            onPressed: _tap(context, 'vacant')),
       if (status == 'vacant' || status == 'not_rented')
         OutlinedButton.icon(
             icon: _icon('repair', Icons.handyman_outlined),
@@ -149,174 +152,50 @@ class _StatusActionsState extends State<StatusActions> {
   }
 }
 
-class VacanciesScreen extends StatelessWidget {
+class VacanciesScreen extends StatefulWidget {
   final DocumentReference agency;
   const VacanciesScreen({super.key, required this.agency});
+  @override
+  State<VacanciesScreen> createState() => _VacanciesScreenState();
+}
+
+class _VacanciesScreenState extends State<VacanciesScreen> {
+  // Kept in state: a new stream on every build would resubscribe in a loop.
+  late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).snapshots();
+
+  DocumentReference get agency => widget.agency;
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).snapshots(),
+      stream: _units,
       builder: (context, snap) {
-        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        if (snap.hasError) return Center(child: Text('Could not load vacancies: ${snap.error}'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        final docs = [...snap.data!.docs];
-        int? days(QueryDocumentSnapshot<Map<String, dynamic>> d) =>
-            d['status'] == 'notice' ? null : daysVacant(d.data()['vacantSince'], now);
-        docs.sort((a, b) {
-          // Notices first (act before the unit empties), then the longest empty.
-          if ((a['status'] == 'notice') != (b['status'] == 'notice')) return a['status'] == 'notice' ? -1 : 1;
-          return (days(b) ?? -1).compareTo(days(a) ?? -1);
-        });
-        final empty = docs.where((d) => d['status'] != 'notice').toList();
-        final lost = empty.fold<int>(
-            0, (s, d) => s + rentLostCents(((d.data()['baseRentCents'] ?? 0) as num).toInt(), days(d)));
-        final over30 = empty.where((d) => (days(d) ?? 0) > 30).length;
-        final live = docs.where((d) => (d.data()['listing'] as Map?)?['live'] == true).length;
-        final underRepair = empty.where((d) => d['status'] == 'repair').length;
-        return ListView(padding: pagePadding(context), children: [
-          const PageHeader(
-            title: 'Vacancies',
-            subtitle: 'Empty units, repairs and tenants on notice. Advertised units go on the agency listing app.',
+        final list = snap.data!.docs.map(Vacancy.fromDoc).toList();
+        return VacanciesView(
+          vacancies: list,
+          top: LeasesEnding(agency: agency),
+          actions: VacancyActions(
+            open: (v) => showUnitDetail(context, unit: v.unit, agency: agency),
+            let: (v) => showDialog(
+                context: context,
+                builder: (_) => LetUnitDialog(agency: agency, unitId: v.code, baseRentCents: v.unit.baseRentCents, depositCents: v.unit.depositCents)),
+            advertise: (v) async {
+              if (await _call(context, 'publishUnitListing', {'agencyId': agency.id, 'unitId': v.code, 'description': ''}) == null &&
+                  context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${v.code} is on the listing app.')));
+              }
+            },
+            takeDown: (v) async {
+              if (await _call(context, 'withdrawUnitListing', {'agencyId': agency.id, 'unitId': v.code}) == null && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${v.code} is off the listing app.')));
+              }
+            },
+            setStatus: (v, to) => changeUnitStatus(context, agency: agency, unitId: v.code, from: v.status, to: to),
           ),
-          StatGrid(maxAcross: 5, children: [
-            StatCard(icon: Icons.meeting_room_outlined, label: 'Empty now', value: '${empty.length}', caption: '$underRepair under repair'),
-            StatCard(
-                icon: Icons.logout,
-                label: 'Notice given',
-                value: '${docs.length - empty.length}',
-                caption: 'moving out soon',
-                tone: docs.length > empty.length ? StatTone.attention : StatTone.normal),
-            StatCard(
-                icon: Icons.hourglass_bottom,
-                label: 'Empty over 30 days',
-                value: '$over30',
-                caption: 'units',
-                tone: over30 > 0 ? StatTone.attention : StatTone.normal),
-            StatCard(
-                icon: Icons.trending_down,
-                label: 'Rent lost so far',
-                value: kes(lost),
-                caption: 'while these units sat empty',
-                tone: lost > 0 ? StatTone.bad : StatTone.normal),
-            StatCard(icon: Icons.campaign_outlined, label: 'Advertised', value: '$live', caption: 'on the listing app', tone: StatTone.good),
-          ]),
-          const SizedBox(height: 16),
-          LeasesEnding(agency: agency),
-          if (docs.isEmpty)
-            const Panel(child: EmptyState(icon: Icons.check_circle_outline, line: 'No vacancies. Every unit is let.')),
-          for (final d in docs) _VacancyCard(agency: agency, doc: d, days: days(d)),
-        ]);
+        );
       },
-    );
-  }
-}
-
-class _VacancyCard extends StatefulWidget {
-  final DocumentReference agency;
-  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
-  final int? days;
-  const _VacancyCard({required this.agency, required this.doc, required this.days});
-  @override
-  State<_VacancyCard> createState() => _VacancyCardState();
-}
-
-class _VacancyCardState extends State<_VacancyCard> {
-  bool _busy = false;
-
-  Future<void> _run(String fn, [Map<String, dynamic> extra = const {}]) async {
-    setState(() => _busy = true);
-    await _call(context, fn, {'agencyId': widget.agency.id, 'unitId': widget.doc.id, ...extra});
-    if (mounted) setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = widget.doc.data();
-    final t = Theme.of(context).textTheme;
-    final status = d['status'] as String;
-    final listing = (d['listing'] as Map?)?.cast<String, dynamic>();
-    final live = listing?['live'] == true;
-    final rent = ((d['baseRentCents'] ?? 0) as num).toInt();
-    final statusText = switch (status) {
-      'notice' => 'Notice given · moves out ${d['moveOutDate'] ?? '?'}',
-      'repair' => 'Under repair${widget.days != null ? ' · empty ${widget.days} days' : ''}',
-      _ => widget.days != null ? 'Empty ${widget.days} days (since ${d['vacantSince']})' : 'Empty · date not recorded',
-    };
-    final b = context.brand;
-    final long = (widget.days ?? 0) > 30;
-    final (pillText, pillColor) = switch (status) {
-      'notice' => ('On notice', b.warning),
-      'repair' => ('Under repair', b.info),
-      _ => (widget.days != null ? 'Empty ${widget.days} days' : 'Empty', long ? b.danger : b.textMuted),
-    };
-    final phone = isPhone(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Panel(
-        padding: EdgeInsets.all(phone ? 14 : 18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            CodeBadge(widget.doc.id, width: 72),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text([d['propertyName'], d['floor']].whereType<String>().join(' · '),
-                    style: t.titleSmall, overflow: TextOverflow.ellipsis),
-                Text([d['use'], statusText].whereType<String>().join(' · '), style: t.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('${kes(rent)}', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-              Text('per month', style: t.bodySmall),
-            ]),
-          ]),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 6, children: [
-            StatusPill(label: pillText, color: pillColor),
-            if (status != 'notice' && widget.days != null && rentLostCents(rent, widget.days) > 0)
-              StatusPill(label: '${kes(rentLostCents(rent, widget.days))} lost', color: b.danger, icon: Icons.trending_down),
-            if (live)
-              StatusPill(
-                  label: 'Advertised since ${(listing!['publishedAt'] as String).substring(0, 10)}',
-                  color: b.success,
-                  icon: Icons.campaign_outlined),
-          ]),
-          if (status == 'notice' && d['tenantName'] != null) ...[
-            const SizedBox(height: 6),
-            Text('Current tenant: ${d['tenantName']}', style: t.bodySmall),
-          ],
-          const SizedBox(height: 12),
-          const Divider(),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (status == 'vacant')
-              FilledButton.icon(
-                icon: const Icon(Icons.key_outlined, size: 18),
-                label: const Text('Let this unit'),
-                onPressed: () => showDialog(
-                    context: context,
-                    builder: (_) => LetUnitDialog(
-                        agency: widget.agency, unitId: widget.doc.id, baseRentCents: rent, depositCents: (d['depositCents'] as num?)?.toInt())),
-              ),
-            if (live)
-              OutlinedButton.icon(
-                icon: const Icon(Icons.unpublished_outlined, size: 18),
-                onPressed: _busy ? null : () => _run('withdrawUnitListing'),
-                label: const Text('Take down'),
-              )
-            else if (status != 'repair')
-              OutlinedButton.icon(
-                icon: const Icon(Icons.campaign_outlined, size: 18),
-                label: const Text('Advertise'),
-                onPressed: _busy ? null : () => _run('publishUnitListing', {'description': ''}),
-              ),
-            StatusActions(agency: widget.agency, unitId: widget.doc.id, status: status),
-          ]),
-        ]),
-      ),
     );
   }
 }
@@ -461,42 +340,55 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
 }
 
 /// Active leases whose end date is within 60 days (or past): renew, or plan the move-out.
-class LeasesEnding extends StatelessWidget {
+/// Shows the five soonest; the rest open on request, so a big portfolio doesn't push the vacancies off the page.
+class LeasesEnding extends StatefulWidget {
   final DocumentReference agency;
   const LeasesEnding({super.key, required this.agency});
+  @override
+  State<LeasesEnding> createState() => _LeasesEndingState();
+}
+
+class _LeasesEndingState extends State<LeasesEnding> {
+  static const _first = 5;
+  late final _leases = widget.agency
+      .collection('leases')
+      .where('status', isEqualTo: 'active')
+      .where('endDate', isLessThanOrEqualTo: DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10))
+      .snapshots();
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final limit = DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: agency.collection('leases').where('status', isEqualTo: 'active').where('endDate', isLessThanOrEqualTo: limit).snapshots(),
+      stream: _leases,
       builder: (context, snap) {
         final docs = [...?snap.data?.docs]..sort((a, b) => (a['endDate'] as String).compareTo(b['endDate']));
         if (docs.isEmpty) return const SizedBox.shrink();
-        final now = DateTime.now();
         final b = context.brand;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Panel(
-            color: const Color(0xFFFFFAEE),
-            title: 'Leases ending soon',
-            subtitle: '${docs.length} in the next 60 days: renew, or plan the move-out',
-            action: Icon(Icons.event_note_outlined, color: b.accentText),
-            child: Column(children: [
-              for (final (i, d) in docs.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                () {
-                  final left = DateTime.parse(d['endDate']).difference(now).inDays;
-                  return ListRow(
-                    leading: CodeBadge(d['unitId']),
-                    title: 'Ends ${d['endDate']}',
-                    trailing: StatusPill(
-                        label: left < 0 ? '${-left} days ago' : 'in $left days', color: left < 14 ? b.danger : b.warning),
-                  );
-                }(),
-              ],
-            ]),
-          ),
+        final shown = _all ? docs : docs.take(_first).toList();
+        return Panel(
+          color: const Color(0xFFFFFAEE),
+          title: 'Leases ending soon',
+          subtitle: '${docs.length} in the next 60 days: renew, or plan the move-out',
+          action: docs.length > _first
+              ? TextButton(
+                  onPressed: () => setState(() => _all = !_all), child: Text(_all ? 'Show fewer' : 'Show all ${docs.length}'))
+              : Icon(Icons.event_note_outlined, color: b.accentText),
+          child: Column(children: [
+            for (final (i, d) in shown.indexed) ...[
+              if (i > 0) const Divider(height: 1),
+              () {
+                final end = d['endDate'] as String;
+                final left = daysFromToday(DateTime.parse(end));
+                return ListRow(
+                  leading: CodeBadge(d['unitId']),
+                  title: 'Ends ${friendlyDay(end)}',
+                  subtitle: [d.data()['tenantName'], d.data()['propertyName']].whereType<String>().join(' · '),
+                  trailing: StatusPill(label: relativeDays(left), color: left < 14 ? b.danger : b.warning),
+                );
+              }(),
+            ],
+          ]),
         );
       },
     );

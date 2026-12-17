@@ -161,10 +161,7 @@ class StatCard extends StatelessWidget {
       StatTone.normal => (b.primarySoft, scheme.primary, scheme.onSurface),
     };
     final r = BorderRadius.circular(b.radiusCard);
-    return LayoutBuilder(builder: (context, box) {
-    // Narrow tiles drop the icon so the label and number keep their room.
-    final showIcon = !phone && box.maxWidth >= 250;
-    return Material(
+    Widget card(bool showIcon) => Material(
       color: scheme.surface,
       borderRadius: r,
       child: InkWell(
@@ -206,7 +203,11 @@ class StatCard extends StatelessWidget {
         ),
       ),
     );
-    });
+    // Phones lay the cards out in a sideways row sized by IntrinsicHeight, which a
+    // LayoutBuilder cannot answer (the cards used to vanish there); phones never show the icon anyway.
+    if (phone) return card(false);
+    // Narrow tiles drop the icon so the label and number keep their room.
+    return LayoutBuilder(builder: (context, box) => card(box.maxWidth >= 250));
   }
 }
 

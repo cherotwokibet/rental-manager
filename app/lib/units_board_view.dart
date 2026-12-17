@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/building_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -131,7 +132,15 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
       onQuery: (v) => setState(() => _query = v),
       building: _property == null ? null : buildings[_property]?.label,
       onPickBuilding: () async {
-        final picked = await _pickBuilding(context, buildings.values.toList(), _property);
+        final picked = await pickBuilding(
+            context,
+            [
+              for (final x in buildings.values)
+                BuildingChoice(
+                    id: x.id, name: x.name, landlord: x.landlord, detail: '${x.units.length} units', trailing: x.owed > 0 ? kes(x.owed) : null),
+            ],
+            _property,
+            allDetail: '${buildings.length} buildings · ${all.length} units');
         if (picked != null) setState(() => _property = picked.isEmpty ? null : picked);
       },
       filter: _filter,
@@ -183,7 +192,7 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
       if (phone)
         SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(pad.left, 8, pad.right, 0), child: toolbar))
       else
-        SliverPersistentHeader(pinned: true, delegate: _PinnedToolbar(toolbar, pad.left)),
+        SliverPersistentHeader(pinned: true, delegate: PinnedToolbar(toolbar, pad.left)),
       if (shown.isEmpty)
         SliverToBoxAdapter(
           child: FriendlyEmpty(
@@ -453,29 +462,6 @@ class _Toolbar extends StatelessWidget {
           ]);
     return Panel(padding: EdgeInsets.all(phone ? 12 : 14), child: content);
   }
-}
-
-class _PinnedToolbar extends SliverPersistentHeaderDelegate {
-  _PinnedToolbar(this.child, this.side);
-  final Widget child;
-  final double side;
-  static const height = 140.0;
-
-  @override
-  double get minExtent => height;
-  @override
-  double get maxExtent => height;
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => Container(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        padding: EdgeInsets.fromLTRB(side, 8, side, 8),
-        alignment: Alignment.topCenter,
-        child: child,
-      );
-
-  @override
-  bool shouldRebuild(_PinnedToolbar old) => true;
 }
 
 /// A building's line: fold arrow, name and landlord, what is let and owed,
@@ -814,95 +800,6 @@ class _UnitList extends StatelessWidget {
     return SliverList.builder(
       itemCount: units.length + offset,
       itemBuilder: (_, i) => !phone && i == 0 ? header() : row(i - offset),
-    );
-  }
-}
-
-/// Picks one building, with a search, so it still works with hundreds of buildings.
-/// Returns the building's id, '' for all buildings, or null when dismissed.
-Future<String?> _pickBuilding(BuildContext context, List<_Building> buildings, String? current) {
-  final sorted = [...buildings]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  final body = _BuildingPicker(buildings: sorted, current: current);
-  if (isPhone(context)) {
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.8, child: body),
-    );
-  }
-  return showDialog<String>(
-    context: context,
-    builder: (_) => Dialog(
-      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620), child: body),
-    ),
-  );
-}
-
-class _BuildingPicker extends StatefulWidget {
-  const _BuildingPicker({required this.buildings, required this.current});
-  final List<_Building> buildings;
-  final String? current;
-  @override
-  State<_BuildingPicker> createState() => _BuildingPickerState();
-}
-
-class _BuildingPickerState extends State<_BuildingPicker> {
-  String _q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final b = context.brand;
-    final scheme = Theme.of(context).colorScheme;
-    final q = _q.trim().toLowerCase();
-    final list = widget.buildings.where((x) => q.isEmpty || x.label.toLowerCase().contains(q)).toList();
-    Widget tile({required String? id, required String title, String? subtitle, String? trailing}) {
-      final on = id == widget.current;
-      return ListTile(
-        selected: on,
-        selectedTileColor: b.primarySoft,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd)),
-        leading: Icon(id == null ? Icons.domain : Icons.apartment_outlined, color: on ? scheme.primary : b.textMuted),
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-        subtitle: subtitle == null ? null : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: trailing == null
-            ? null
-            : Text(trailing, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
-        onTap: () => Navigator.pop(context, id ?? ''),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Choose a building', style: t.titleLarge),
-        const SizedBox(height: 12),
-        TextField(
-          autofocus: !isPhone(context),
-          decoration: toolbarInput(context, icon: Icons.search, hint: 'Building or landlord'),
-          onChanged: (v) => setState(() => _q = v),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: ListView.builder(
-            itemCount: list.length + 1,
-            itemBuilder: (_, i) {
-              if (i == 0) {
-                final units = widget.buildings.fold<int>(0, (s, x) => s + x.units.length);
-                return tile(id: null, title: 'All buildings', subtitle: '${widget.buildings.length} buildings · $units units');
-              }
-              final x = list[i - 1];
-              return tile(
-                id: x.id,
-                title: x.name,
-                subtitle: [x.landlord, '${x.units.length} units'].where((s) => s.isNotEmpty).join(' · '),
-                trailing: x.owed > 0 ? kes(x.owed) : null,
-              );
-            },
-          ),
-        ),
-      ]),
     );
   }
 }
