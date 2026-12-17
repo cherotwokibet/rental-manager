@@ -21,6 +21,7 @@ import 'invoices.dart';
 import 'inbox.dart';
 import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
+import 'tenant_message.dart' show openTenantMessage;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'units_board.dart';
@@ -465,9 +466,10 @@ class UnitDetailBody extends StatelessWidget {
           ),
         if (lease != null)
           FilledButton.tonalIcon(
+            key: const Key('unit-message'),
             icon: const Icon(Icons.sms_outlined, size: 18),
-            label: const Text('Send SMS'),
-            onPressed: () => openTenantSms(context, agency, leaseIds: [lease]),
+            label: const Text('Message tenant'),
+            onPressed: () => openTenantMessage(context, agency, unit),
           ),
         if (lease != null)
           OutlinedButton.icon(

@@ -145,5 +145,25 @@ export function personalise(text: string, p: { tenantName: string; unitCode: str
     .replaceAll("{paybill}", p.paybill ?? "your paybill");
 }
 
-/** SMS parts a message takes (GSM-7: 160 for one, 153 each when split). */
-export const smsParts = (text: string) => (text.length <= 160 ? 1 : Math.ceil(text.length / 153));
+// GSM-7: the plain alphabet phones send 160 to an SMS. Any other character
+// (an emoji, curly quotes) turns the whole message into Unicode: 70 to an SMS.
+const GSM7 = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+const GSM7_EXT = "^{}\\[~]|€"; // these count as two
+
+/** How an SMS is counted: characters as the network counts them, parts, and whether it went Unicode. */
+export function smsCount(text: string): { chars: number; parts: number; unicode: boolean } {
+  let units = 0, unicode = false;
+  for (const ch of text) {
+    if (GSM7.includes(ch)) units += 1;
+    else if (GSM7_EXT.includes(ch)) units += 2;
+    else { unicode = true; break; }
+  }
+  if (unicode) {
+    const n = [...text].reduce((k, c) => k + (c.codePointAt(0)! > 0xffff ? 2 : 1), 0);
+    return { chars: n, unicode, parts: n <= 70 ? 1 : Math.ceil(n / 67) };
+  }
+  return { chars: units, unicode, parts: units <= 160 ? 1 : Math.ceil(units / 153) };
+}
+
+/** SMS parts a message takes (GSM-7: 160 for one, 153 each when split; Unicode: 70, then 67). */
+export const smsParts = (text: string) => smsCount(text).parts;

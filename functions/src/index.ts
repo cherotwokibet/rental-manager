@@ -47,7 +47,7 @@ import { agencyChecks } from "./checks";
 import { ignorePayment, InboxError, inboxSuggestions, matchPayment, reopenPayment } from "./inbox";
 import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
-import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
+import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
 const db = getFirestore();
@@ -585,6 +585,13 @@ export const sendSmsToTenants = onCall({ region: REGION, secrets: [atApiKey], ti
   const { agencyId, leaseIds, text } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
   return sendTenantSms(db, smsProvider(), agencyId, leaseIds, text, uid).catch(invoiceErr);
+});
+
+/** Office: a message to one tenant, by SMS and/or email; logged against their tenancy. */
+export const sendTenantDirectMessage = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, leaseId, text, channels, subject } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return sendTenantMessage(db, senders(), agencyId, { leaseId, text, channels, subject }, uid).catch(invoiceErr);
 });
 
 /** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
