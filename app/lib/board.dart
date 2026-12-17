@@ -18,6 +18,7 @@ import 'expenses.dart';
 import 'checks.dart';
 import 'properties.dart';
 import 'invoices.dart';
+import 'inbox.dart';
 import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
 import 'ui/theme.dart';
@@ -93,7 +94,7 @@ class _BoardScreenState extends State<BoardScreen> {
   Widget _page(DocumentReference agency) => switch (_tab) {
         0 => DashboardScreen(agency: agency, onOpen: (i) => setState(() => _tab = i)),
         1 => UnitsBoard(agency: agency),
-        2 => InboxList(agency: agency),
+        2 => InboxScreen(agency: agency),
         3 => IssuesList(agency: agency),
         4 => VacanciesScreen(agency: agency),
         5 => ListView(padding: pagePadding(context), children: [
@@ -543,29 +544,6 @@ class LeaseLedger extends StatelessWidget {
           if (!snap.hasData) return const LedgerLoading();
           final view = LedgerView(lines: snap.data!.docs.map(LedgerLine.fromDoc).toList());
           return scroll ? SingleChildScrollView(child: view) : view;
-        },
-      );
-}
-
-class InboxList extends StatelessWidget {
-  final DocumentReference agency;
-  const InboxList({super.key, required this.agency});
-  @override
-  Widget build(BuildContext context) => _SimpleList(
-        title: 'Unmatched payments',
-        subtitle: 'Payments with no unit. Match each one to a unit, or mark it ignored.',
-        stream: agency.collection('reconciliationInbox').where('status', isEqualTo: 'open').snapshots(),
-        tile: (d) {
-          final amt = d['amountCents'] as num?;
-          final flags = (d.data()['flags'] as List?)?.cast<String>() ?? [];
-          return ListTile(
-            leading: const Icon(Icons.payments_outlined),
-            title: Text(d['nameAsWritten'] ?? '(no name)'),
-            subtitle: Text('${d['source']}  ·  receipts: ${(d['receipts'] as List).join(', ')}'
-                '${flags.contains('amount_looks_like_phone') ? '\nAmount column held ${d['amountAsRead']}, which looks like a phone number: check the original sheet' : ''}'),
-            trailing: Text(amt == null ? 'Amount unknown' : kes(amt.toInt())),
-            isThreeLine: flags.isNotEmpty,
-          );
         },
       );
 }

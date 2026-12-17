@@ -5,6 +5,7 @@ import { logger } from "firebase-functions";
 import { AlreadyPosted, postPayment } from "../ledger/post";
 import { ACCEPT, REJECT_ACCOUNT, REJECT_AMOUNT, C2BCallback, accountKey, amountCents, nairobiPeriod, parseTransTime } from "../domain/mpesa";
 import type { Payment } from "../domain/types";
+import { phoneLast3 } from "../domain/inboxMatch";
 
 /** Create a document unless it already exists (Daraja repeats callbacks). */
 async function createOnce(ref: DocumentReference, data: object) {
@@ -34,6 +35,12 @@ export async function findUnit(db: Firestore, b: C2BCallback) {
     const u = (await agencyRef.collection("units").where("landlordId", "==", landlord.id).where("accountKey", "==", byLease[1]).limit(1).get()).docs[0];
     const lease = u ? await agencyRef.collection("leases").doc(`${u.id}-L${Number(byLease[2])}`).get() : undefined;
     if (u && lease?.exists) return { landlord, agencyRef, unit: u, leaseId: lease.id };
+  }
+  // An account staff taught us when matching from the inbox ("ROOM 7" means KS-7).
+  if (key) {
+    const alias = await agencyRef.collection("accountAliases").doc(`${landlord.id}_${key}`).get();
+    const u = alias.exists ? await agencyRef.collection("units").doc(alias.get("unitId")).get() : undefined;
+    if (u?.get("currentLeaseId") && u.get("landlordId") === landlord.id) return { landlord, agencyRef, unit: u, leaseId: u.get("currentLeaseId") as string };
   }
   return { landlord, agencyRef, unit: undefined, leaseId: undefined };
 }
@@ -74,6 +81,8 @@ export async function confirmC2B(db: Firestore, b: C2BCallback): Promise<Confirm
       nameAsWritten: [b.FirstName, b.MiddleName, b.LastName].filter(Boolean).join(" "),
       accountAsTyped: b.BillRefNumber ?? null, amountCents: amountCents(b.TransAmount),
       receipts: [transId], status: "open", source: `M-Pesa paybill ${b.BusinessShortCode}`,
+      // M-Pesa masks or hashes the payer's number; the last three digits still help find the tenant.
+      phoneLast3: phoneLast3(b.MSISDN), paidAt,
       landlordId: landlord?.id ?? null, createdAt: new Date().toISOString(), flags: ["unknown_account"],
     });
     return { kind: "inbox", agencyId: agencyRef.id, inboxId: transId };
