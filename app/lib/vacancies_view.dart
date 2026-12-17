@@ -1,12 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'ui/building_picker.dart';
+import 'ui/pager.dart';
 import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
-import 'units_board_view.dart' show ageingColor, foldAbove;
+import 'units_board_view.dart' show ageingColor, buildingsPerPage, foldAbove;
 
 /// Same rules as functions/src/domain/vacancy.ts.
 int? daysVacant(String? since, DateTime asOf) {
@@ -110,6 +113,8 @@ class _VacanciesViewState extends State<VacanciesView> {
   final _search = TextEditingController();
   final _toggled = <String>{};
   bool? _allOpen;
+  final _paging = Paging('vacancies');
+  final _anchors = <String, GlobalKey>{};
 
   /// Units with a change being saved: their buttons wait, so a second tap cannot send it twice.
   final _busy = <String>{};
@@ -227,6 +232,8 @@ class _VacanciesViewState extends State<VacanciesView> {
     final narrowed = _query.trim().isNotEmpty || _property != null;
     final canFold = grouped && !narrowed && groups.length > 1;
     final openCount = groups.keys.where((id) => _isOpen(id, groups.length)).length;
+    _paging.watch((_filter, _sort, _query.trim().toLowerCase(), _property, _view));
+    final buildingPage = _paging.slice(groupList, scope: '#buildings', size: buildingsPerPage);
 
     final toolbar = _Toolbar(
       phone: phone,
@@ -271,7 +278,15 @@ class _VacanciesViewState extends State<VacanciesView> {
           : null,
     );
 
-    Widget items(List<Vacancy> list, {required bool showBuilding}) {
+    void move(String scope, void Function() change) {
+      setState(change);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _anchors[scope]?.currentContext;
+        if (c != null) revealIfAbove(c, headroom: phone ? 12 : 72);
+      });
+    }
+
+    Widget items(List<Vacancy> list, {required bool showBuilding, required String scope}) {
       VacancyItem item(Vacancy v) => VacancyItem(
             vacancy: v,
             now: now,
@@ -280,17 +295,40 @@ class _VacanciesViewState extends State<VacanciesView> {
             actions: widget.actions,
             run: (f) => _run(v, f),
           );
-      return SliverPadding(
-        padding: EdgeInsets.symmetric(horizontal: pad.left),
-        sliver: _view == VacancyView.cards
-            ? SliverGrid.builder(
-                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 380, mainAxisExtent: 142, mainAxisSpacing: 12, crossAxisSpacing: 12),
-                itemCount: list.length,
-                itemBuilder: (_, i) => item(list[i]),
-              )
-            : _VacancyList(list: list, phone: phone, showBuilding: showBuilding, item: item),
-      );
+      return SliverLayoutBuilder(builder: (context, c) {
+        const spacing = 12.0;
+        final width = c.crossAxisExtent - 2 * pad.left;
+        final cols = _view == VacancyView.cards ? math.max(1, (width / (380 + spacing)).ceil()) : 1;
+        final s = _paging.slice(list, scope: scope, columns: cols);
+        return SliverMainAxisGroup(slivers: [
+          SliverToBoxAdapter(child: SizedBox(key: _anchors.putIfAbsent(scope, GlobalKey.new), height: 0)),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: pad.left),
+            sliver: _view == VacancyView.cards
+                ? SliverGrid.builder(
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 380, mainAxisExtent: 142, mainAxisSpacing: spacing, crossAxisSpacing: spacing),
+                    itemCount: s.items.length,
+                    itemBuilder: (_, i) => item(s.items[i]),
+                  )
+                : _VacancyList(list: s.items, phone: phone, showBuilding: showBuilding, item: item),
+          ),
+          if (s.needsPager || list.length > pageSizes.first)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(pad.left, 4, pad.right, 0),
+                child: PagerBar(
+                  key: Key('vacancies-pager-$scope'),
+                  slice: s,
+                  noun: 'vacancies',
+                  columns: cols,
+                  onPage: (p) => move(scope, () => _paging.go(scope, p)),
+                  onSize: (n) => move(scope, () => _paging.size = n),
+                ),
+              ),
+            ),
+        ]);
+      });
     }
 
     return CustomScrollView(slivers: [
@@ -332,8 +370,9 @@ class _VacanciesViewState extends State<VacanciesView> {
             action: OutlinedButton(onPressed: _clear, child: const Text('Clear filters')),
           ),
         )
-      else if (grouped)
-        for (final g in groupList) ...[
+      else if (grouped) ...[
+        SliverToBoxAdapter(child: SizedBox(key: _anchors.putIfAbsent('#buildings', GlobalKey.new), height: 0)),
+        for (final g in buildingPage.items) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, 0),
@@ -349,10 +388,23 @@ class _VacanciesViewState extends State<VacanciesView> {
           ),
           if (_isOpen(g.id, groups.length)) ...[
             const SliverToBoxAdapter(child: SizedBox(height: 10)),
-            items(g.list, showBuilding: false),
+            items(g.list, showBuilding: false, scope: g.id),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
           ],
-        ]
+        ],
+        if (buildingPage.needsPager)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, 0),
+              child: PagerBar(
+                key: const Key('vacancies-pager-buildings'),
+                slice: buildingPage,
+                noun: 'buildings',
+                onPage: (p) => move('#buildings', () => _paging.go('#buildings', p)),
+              ),
+            ),
+          ),
+      ]
       else ...[
         SliverToBoxAdapter(
           child: Padding(
@@ -368,7 +420,7 @@ class _VacanciesViewState extends State<VacanciesView> {
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ),
         ),
-        items(shown, showBuilding: buildings.length > 1),
+        items(shown, showBuilding: buildings.length > 1, scope: ''),
       ],
       SliverToBoxAdapter(child: SizedBox(height: pad.bottom + 16)),
     ]);

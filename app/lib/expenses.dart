@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -118,9 +119,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: docs.isEmpty
               ? const EmptyState(icon: Icons.receipt_long_outlined, line: 'No expenses this month.')
-              : Column(children: [
-                  for (final (i, d) in docs.indexed) ...[
-                    if (i > 0) const Divider(height: 1),
+              : PagedColumn(
+                  id: 'expenses',
+                  items: docs,
+                  noun: 'expenses', signature: _month,
+                  separator: const Divider(height: 1),
+                  itemBuilder: (context, d, i) =>
                     Builder(builder: (context) {
                       final e = d.data();
                       final cancelled = e['cancelled'] == true;
@@ -152,8 +156,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ]),
                       );
                     }),
-                  ],
-                ]),
+                ),
         );
       },
     );
@@ -194,9 +197,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: docs.isEmpty
               ? const EmptyState(icon: Icons.event_repeat_outlined, line: 'No monthly costs yet.')
-              : Column(children: [
-                  for (final (i, d) in docs.indexed) ...[
-                    if (i > 0) const Divider(height: 1),
+              : PagedColumn(
+                  id: 'monthly-costs',
+                  items: docs,
+                  noun: 'monthly costs',
+                  separator: const Divider(height: 1),
+                  itemBuilder: (context, d, i) =>
                     Builder(builder: (context) {
                       final e = d.data();
                       final end = e['endPeriod'] as String?;
@@ -222,8 +228,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ]),
                       );
                     }),
-                  ],
-                ]),
+                ),
         );
       },
     );
@@ -260,9 +265,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: docs.isEmpty
                 ? const EmptyState(icon: Icons.savings_outlined, line: 'No advances.')
-                : Column(children: [
-                    for (final (i, d) in docs.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
+                : PagedColumn(
+                    id: 'advances',
+                    items: docs,
+                    noun: 'advances',
+                    separator: const Divider(height: 1),
+                    itemBuilder: (context, d, i) =>
                       Builder(builder: (context) {
                         final e = d.data();
                         final amount = c(e, 'amountCents'), back = c(e, 'recoveredCents');
@@ -289,8 +297,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           ]),
                         );
                       }),
-                    ],
-                  ]),
+                  ),
           ),
         ]);
       },

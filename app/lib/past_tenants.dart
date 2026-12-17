@@ -13,6 +13,7 @@ import 'invoices.dart' show TenantContactDialog;
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/format.dart' show friendlyDay;
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -230,11 +231,16 @@ class _PastTenantsScreenState extends State<PastTenantsScreen> {
                     icon: Icons.done_all,
                     line: all.isEmpty ? 'No one has moved out yet.' : 'Nothing here. Pick "All past tenants" to see everyone.'))
           else
-            for (final p in shown)
-              Padding(
+            PagedColumn(
+              id: 'past-tenants',
+              items: shown,
+              noun: 'past tenants',
+              signature: (_filter, _search),
+              itemBuilder: (context, p, i) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Card(child: _tile(context, t, p)),
               ),
+            ),
           const SizedBox(height: 12),
           Text(
             'Records of past tenants are kept for $keepYears years after they move out, as Kenyan tax law asks; '

@@ -38,8 +38,10 @@ class DemoScreen extends StatefulWidget {
 
 class _DemoScreenState extends State<DemoScreen> {
   final _log = <DemoEvent>[];
-  /// The step running now ('invoices', 'pay', 'reminders'); the others wait.
-  String? _busy;
+  /// Steps running now ('invoices', 'pay', 'reminders'). Each button waits
+  /// only for its own step, so invoices, a payment and reminders can all be
+  /// started at once; a step cannot be sent twice while it is still running.
+  final _running = <String>{};
   String _period = isoMonth(DateTime.now());
   String _date = isoDay(DateTime.now());
   String? _landlord;
@@ -60,7 +62,8 @@ class _DemoScreenState extends State<DemoScreen> {
 
   Future<void> _run(String step, String title, String fn, Map<String, dynamic> data,
       (String, bool, String?) Function(dynamic) describe) async {
-    setState(() => _busy = step);
+    if (_running.contains(step)) return;
+    setState(() => _running.add(step));
     final messenger = ScaffoldMessenger.maybeOf(context);
     DemoEvent e;
     try {
@@ -69,13 +72,19 @@ class _DemoScreenState extends State<DemoScreen> {
       e = DemoEvent(step, title, detail, ok: ok, unitCode: unit);
     } on FirebaseFunctionsException catch (x) {
       e = DemoEvent(step, title, 'Failed: ${x.message ?? x.code}', ok: false);
+    } catch (x) {
+      e = DemoEvent(step, title, 'Failed: $x', ok: false);
     }
     if (!mounted) return;
     setState(() {
-      _busy = null;
+      _running.remove(step);
       _log.insert(0, e);
     });
-    messenger?.showSnackBar(SnackBar(content: Text('${e.title}: ${e.detail}')));
+    // The newest result replaces the one showing, so results from steps run
+    // together do not queue up behind each other.
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('${e.title}: ${e.detail}')));
   }
 
   (String, bool, String?) _describePayment(dynamic d) {
@@ -174,9 +183,9 @@ class _DemoScreenState extends State<DemoScreen> {
           subtitle: help,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             ...children,
-            if (_busy == step || last != null) ...[
+            if (_running.contains(step) || last != null) ...[
               const SizedBox(height: 10),
-              _ResultLine(event: _busy == step ? null : last),
+              _ResultLine(event: _running.contains(step) ? null : last),
             ],
           ]),
         ),
@@ -185,8 +194,8 @@ class _DemoScreenState extends State<DemoScreen> {
 
     Widget runButton(String step, String label, VoidCallback? onPressed) => FilledButton.icon(
           key: Key('demo-run-$step'),
-          onPressed: _busy != null ? null : onPressed,
-          icon: _busy == step
+          onPressed: _running.contains(step) ? null : onPressed,
+          icon: _running.contains(step)
               ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Icon(Icons.play_arrow_rounded, size: 18),
           label: Text(label),
@@ -265,12 +274,12 @@ class _DemoScreenState extends State<DemoScreen> {
             Wrap(spacing: 4, runSpacing: 0, crossAxisAlignment: WrapCrossAlignment.center, children: [
               Text('Try:', style: t.bodySmall?.copyWith(color: b.textMuted)),
               TextButton(
-                onPressed: _busy != null ? null : () => setState(() => _account.text = 'room 7'),
+                onPressed: () => setState(() => _account.text = 'room 7'),
                 child: const Text('A wrong account'),
               ),
               TextButton(
                 key: const Key('demo-pay-again'),
-                onPressed: _busy != null || _lastReceipt == null || _landlord == null ? null : () => _pay(receipt: _lastReceipt),
+                onPressed: _running.contains('pay') || _lastReceipt == null || _landlord == null ? null : () => _pay(receipt: _lastReceipt),
                 child: Text(_lastReceipt == null ? 'The same receipt twice' : 'Send receipt $_lastReceipt again'),
               ),
             ]),

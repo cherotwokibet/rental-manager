@@ -53,7 +53,7 @@ void main() {
   testWidgets('many tenants: only the first few rows, and no list inside the page', (t) async {
     await pump(t, DemoPeopleView(units: people(40, 30), onOpen: (_, {required as, leaseId, propertyIds}) {}));
     expect(find.byType(ListView), findsNothing);
-    expect(find.textContaining('Showing $demoPeopleShown of ${40 * 29}'), findsOneWidget);
+    expect(find.text('1–$demoPeopleShown of 1,160 tenants'), findsOneWidget);
     // 40 buildings: one search field for the caretaker, not 40 rows.
     expect(find.textContaining('Caretaker of Building'), findsNothing);
     expect(find.byKey(const Key('demo-caretaker-building')), findsOneWidget);
@@ -64,7 +64,17 @@ void main() {
     await t.enterText(find.byKey(const Key('demo-tenant-search')), 'B7-12');
     await t.pump();
     expect(find.text('Tenant 7-12'), findsOneWidget);
-    expect(find.byKey(const Key('demo-tenant-count')), findsNothing);
+    expect(find.byKey(const Key('demo-tenant-pager')), findsNothing);
+  });
+
+  testWidgets('tenants page through, and a new search starts at page 1', (t) async {
+    await pump(t, DemoPeopleView(units: people(40, 30), onOpen: (_, {required as, leaseId, propertyIds}) {}));
+    await t.tap(find.byKey(const Key('pager-next')));
+    await t.pump();
+    expect(find.text('11–20 of 1,160 tenants'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('demo-tenant-search')), 'Building 3');
+    await t.pump();
+    expect(find.textContaining('1–10 of'), findsOneWidget);
   });
 
   testWidgets('a few buildings: a caretaker row each, and Open opens that tenant', (t) async {

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'payment_terms.dart' show Terms;
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -127,12 +128,14 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                       ? EmptyState(
                           icon: Icons.request_quote_outlined,
                           line: all.isEmpty ? 'No invoices sent for ${monthLabel(_month)} yet.' : 'Nothing here.')
-                      : Column(children: [
-                          for (final (i, d) in docs.indexed) ...[
-                            if (i > 0) const Divider(height: 1),
+                      : PagedColumn(
+                          id: 'invoices',
+                          items: docs,
+                          noun: 'invoices', signature: (_month, _filter),
+                          separator: const Divider(height: 1),
+                          itemBuilder: (context, d, i) =>
                             _InvoiceRow(doc: d, agency: widget.agency),
-                          ],
-                        ]),
+                        ),
                 ),
               ]);
             },

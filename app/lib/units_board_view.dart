@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'ui/building_picker.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -27,6 +30,9 @@ enum UnitView { cards, list }
 /// Above this many buildings the board opens with every building folded to
 /// its one-line summary, so a big portfolio reads as a list of buildings first.
 const foldAbove = 6;
+
+/// Above this many buildings, the grouped board shows them a page at a time.
+const buildingsPerPage = 20;
 
 /// A building's line on the board: name, landlord and its units' totals.
 class _Building {
@@ -60,6 +66,11 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
   /// Buildings the user opened or folded by hand; the rest follow [_foldByDefault].
   final _toggled = <String>{};
   bool? _allOpen;
+
+  /// A page per building (grouped) or one for the whole list (sorted), and
+  /// a page of buildings when there are very many.
+  final _paging = Paging('units');
+  final _anchors = <String, GlobalKey>{};
 
   @override
   void dispose() {
@@ -125,6 +136,9 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
     final narrowed = _query.trim().isNotEmpty || _property != null;
     final canFold = grouped && !narrowed && groups.length > 1;
     final openCount = groups.keys.where((id) => _isOpen(id, groups.length)).length;
+    _paging.watch((_filter, _sort, _query.trim().toLowerCase(), _property, _view));
+    // Very many buildings: a page of buildings at a time.
+    final buildingPage = _paging.slice(groups.values.toList(), scope: '#buildings', size: buildingsPerPage);
 
     final toolbar = _Toolbar(
       phone: phone,
@@ -163,20 +177,53 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
           : null,
     );
 
-    Widget units(List<Unit> list, {required bool showBuilding}) => _view == UnitView.cards
-        ? SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: pad.left),
-            sliver: SliverGrid.builder(
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: phone ? 200 : 230, mainAxisExtent: 104, mainAxisSpacing: 10, crossAxisSpacing: 10),
-              itemCount: list.length,
-              itemBuilder: (_, i) => UnitTile(unit: list[i], now: now, showBuilding: showBuilding, onTap: () => widget.onOpen(list[i])),
-            ),
-          )
-        : SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: pad.left),
-            sliver: _UnitList(units: list, now: now, phone: phone, showBuilding: showBuilding, onOpen: widget.onOpen),
-          );
+    void move(String scope, void Function() change) {
+      setState(change);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = _anchors[scope]?.currentContext;
+        if (c != null) revealIfAbove(c, headroom: phone ? 12 : 72);
+      });
+    }
+
+    /// One page of [list] (cards rounded to whole rows), then its pager.
+    Widget units(List<Unit> list, {required bool showBuilding, required String scope}) => SliverLayoutBuilder(
+          builder: (context, c) {
+            const spacing = 10.0;
+            final width = c.crossAxisExtent - 2 * pad.left;
+            final cols = _view == UnitView.cards ? math.max(1, (width / ((phone ? 200 : 230) + spacing)).ceil()) : 1;
+            final s = _paging.slice(list, scope: scope, columns: cols);
+            final anchor = _anchors.putIfAbsent(scope, GlobalKey.new);
+            return SliverMainAxisGroup(slivers: [
+              SliverToBoxAdapter(child: SizedBox(key: anchor, height: 0)),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: pad.left),
+                sliver: _view == UnitView.cards
+                    ? SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: phone ? 200 : 230, mainAxisExtent: 104, mainAxisSpacing: spacing, crossAxisSpacing: spacing),
+                        itemCount: s.items.length,
+                        itemBuilder: (_, i) =>
+                            UnitTile(unit: s.items[i], now: now, showBuilding: showBuilding, onTap: () => widget.onOpen(s.items[i])),
+                      )
+                    : _UnitList(units: s.items, now: now, phone: phone, showBuilding: showBuilding, onOpen: widget.onOpen),
+              ),
+              if (s.needsPager || list.length > pageSizes.first)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(pad.left, 4, pad.right, 0),
+                    child: PagerBar(
+                      key: Key('units-pager-$scope'),
+                      slice: s,
+                      noun: 'units',
+                      columns: cols,
+                      onPage: (p) => move(scope, () => _paging.go(scope, p)),
+                      onSize: (n) => move(scope, () => _paging.size = n),
+                    ),
+                  ),
+                ),
+            ]);
+          },
+        );
 
     return CustomScrollView(slivers: [
       SliverToBoxAdapter(
@@ -202,8 +249,9 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
             action: OutlinedButton(onPressed: _clear, child: const Text('Clear filters')),
           ),
         )
-      else if (grouped)
-        for (final g in groups.values) ...[
+      else if (grouped) ...[
+        SliverToBoxAdapter(child: SizedBox(key: _anchors.putIfAbsent('#buildings', GlobalKey.new), height: 0)),
+        for (final g in buildingPage.items) ...[
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, 0),
@@ -219,10 +267,23 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
           ),
           if (_isOpen(g.id, groups.length)) ...[
             const SliverToBoxAdapter(child: SizedBox(height: 10)),
-            units(g.units, showBuilding: false),
+            units(g.units, showBuilding: false, scope: g.id),
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
           ],
-        ]
+        ],
+        if (buildingPage.needsPager)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(pad.left, 12, pad.right, 0),
+              child: PagerBar(
+                key: const Key('units-pager-buildings'),
+                slice: buildingPage,
+                noun: 'buildings',
+                onPage: (p) => move('#buildings', () => _paging.go('#buildings', p)),
+              ),
+            ),
+          ),
+      ]
       else ...[
         SliverToBoxAdapter(
           child: Padding(
@@ -231,7 +292,7 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ),
         ),
-        units(shown, showBuilding: groups.length > 1),
+        units(shown, showBuilding: groups.length > 1, scope: ''),
       ],
       SliverToBoxAdapter(child: SizedBox(height: pad.bottom + 16)),
     ]);

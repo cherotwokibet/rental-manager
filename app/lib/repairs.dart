@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'models.dart' show kes;
 import 'ui/date_picker.dart';
 import 'ui/format.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
@@ -90,9 +91,11 @@ class _RepairListState extends State<RepairList> {
               Panel(
                 child: EmptyState(icon: Icons.handyman_outlined, line: widget.empty),
               );
-        return Column(
-          children: [
-            for (final d in docs)
+        return PagedColumn(
+          id: 'repairs-${statuses?.join(',') ?? 'all'}',
+          items: docs,
+          noun: 'repairs',
+          itemBuilder: (context, d, i) =>
               Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
@@ -169,7 +172,7 @@ class _RepairListState extends State<RepairList> {
                   ),
                 ),
               ),
-          ],
+
         );
       },
     );
