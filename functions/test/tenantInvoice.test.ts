@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkSmsText, describeInvoiceDay, invoiceDue, invoiceEmail, invoiceFor, invoiceSmsText, InvoiceView,
-  personalise, smsParts, validateInvoiceDay,
+  personalise, smsCount, smsParts, validateInvoiceDay,
 } from "../src/domain/tenantInvoice";
 import { isMonthlyInvoice, renderInvoicePdf } from "../src/tenantInvoices";
 
@@ -72,4 +72,13 @@ test("SMS to tenants: placeholders filled, unknown ones refused", () => {
   assert.throws(() => checkSmsText("Hi {firstname}"), /Unknown placeholder \{firstname\}/);
   assert.throws(() => checkSmsText("  "), /Write the message/);
   assert.throws(() => checkSmsText("x".repeat(460)), /three SMS/);
+});
+
+test("SMS count: plain text 160/153, an emoji or curly quote makes it Unicode 70/67", () => {
+  assert.deepEqual(smsCount("x".repeat(160)), { chars: 160, parts: 1, unicode: false });
+  assert.deepEqual(smsCount("x".repeat(161)), { chars: 161, parts: 2, unicode: false });
+  assert.equal(smsCount("a € b").chars, 6); // € counts as two
+  assert.deepEqual(smsCount("Thank you 🙏"), { chars: 12, parts: 1, unicode: true });
+  assert.equal(smsCount("It’s " + "x".repeat(70)).parts, 2);
+  assert.equal(smsParts("Hello Grace, KES 4,500 is due. Paybill 600100, account KIL-A1."), 1);
 });

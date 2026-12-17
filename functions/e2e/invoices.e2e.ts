@@ -118,6 +118,27 @@ test("SMS to chosen tenants, with placeholders filled in", async () => {
   await assert.rejects(call("sendSmsToTenants", { leaseIds: [lease(1)], text: "Hi" }, await signIn("caretaker@demo.test")), /Not allowed/);
 });
 
+test("a message to one tenant: SMS, email or both, logged on their tenancy", async () => {
+  const r = await call("sendTenantDirectMessage", { leaseId: lease(1), text: "Hello Akinyi, please pay {balance} to {paybill}.", channels: ["sms", "email"], subject: "Rent" }, admin);
+  assert.equal(r.sms, "sent");
+  assert.equal(r.email, "sent");
+  assert.equal(r.text, `Hello Akinyi, please pay KES 20,300 to 8${stamp}.`);
+  const sms = await db.doc(`agencies/demo/messages/direct-${r.id}-sms`).get();
+  assert.equal(sms.get("kind"), "direct");
+  assert.equal(sms.get("leaseId"), lease(1));
+  assert.match(sms.get("to"), /^2547/);
+  const mail = await db.doc(`agencies/demo/messages/direct-${r.id}-email`).get();
+  assert.equal(mail.get("to"), "akinyi@example.com");
+  assert.equal(mail.get("subject"), "Rent");
+  // Without an email address the SMS still goes and the email is reported missing.
+  await call("updateTenantContact", { leaseId: lease(2), phone: "0711000002", email: "" }, admin);
+  const b = await call("sendTenantDirectMessage", { leaseId: lease(2), text: "Hi Brian, the caretaker visits Friday.", channels: ["sms", "email"] }, admin);
+  assert.deepEqual([b.sms, b.email], ["sent", "no_email"]);
+  await assert.rejects(call("sendTenantDirectMessage", { leaseId: lease(1), text: "Hi", channels: ["sms"] }, admin), /Write the message/);
+  await assert.rejects(call("sendTenantDirectMessage", { leaseId: lease(1), text: "Hello there", channels: ["fax"] }, admin), /SMS, email or both/);
+  await assert.rejects(call("sendTenantDirectMessage", { leaseId: lease(1), text: "Hello there" }, await signIn("caretaker@demo.test")), /Not allowed/);
+});
+
 test("landlord's own last day to pay and late fee; an exempt tenancy; waiving a fee", async () => {
   await assert.rejects(call("setLandlordPaymentTerms", { landlordId, dueDay: 31, penalty: null }, admin), /1 to 28/);
   await assert.rejects(call("setLandlordPaymentTerms", { landlordId, dueDay: 10, penalty: { enabled: true, type: "percent", value: 5000, graceDays: 1 } }, admin), /20%/);

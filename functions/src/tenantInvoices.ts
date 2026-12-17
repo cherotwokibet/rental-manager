@@ -306,3 +306,75 @@ export async function sendTenantSms(
   await batch.create({ text: body, leaseIds: ids, by, createdAt: new Date().toISOString(), queued, sent, noPhone, notFound });
   return { batchId: batch.id, queued, sent, noPhone, notFound };
 }
+
+/**
+ * Office staff write to one tenant: by SMS, by email (if the tenant has an
+ * address) or both. Each copy goes in the outbox (messages) with kind "direct"
+ * and the tenancy, so the unit page can show what was said to this tenant.
+ */
+export async function sendTenantMessage(
+  db: Firestore, s: Pick<Senders, "sms" | "email">, agencyId: string,
+  input: { leaseId?: unknown; text?: unknown; channels?: unknown; subject?: unknown }, by: string,
+) {
+  const channels = [...new Set(Array.isArray(input.channels) ? input.channels : ["sms"])]
+    .filter((c): c is "sms" | "email" => c === "sms" || c === "email");
+  if (!channels.length) throw new InvoiceSettingError("Choose SMS, email or both");
+  const raw = String(input.text ?? "").trim();
+  const body = channels.includes("sms") ? checkSmsText(raw) : raw;
+  if (body.length < 3) throw new InvoiceSettingError("Write the message");
+  if (body.length > 5000) throw new InvoiceSettingError("Keep the message under 5,000 characters");
+
+  const a = db.collection("agencies").doc(agencyId);
+  const lease = await a.collection("leases").doc(String(input.leaseId ?? "")).get();
+  if (!lease.exists) throw new InvoiceSettingError("No such tenancy");
+  const tenant = await a.collection("tenants").doc(lease.get("tenantId")).get();
+  const phone = (tenant.get("phones") as string[] | undefined)?.[0] ?? null;
+  const email = (tenant.get("email") as string | undefined) || null;
+  const lid = lease.get("landlordId") as string;
+  const paybill = lid ? ((await a.collection("landlords").doc(lid).get()).get("paybill.shortcode") ?? null) : null;
+  const text = personalise(body, {
+    tenantName: tenant.get("name") ?? "", unitCode: lease.get("unitId"),
+    balanceCents: lease.get("balance.totalCents") ?? 0, paybill,
+    account: payAccount(lease.id, lease.get("unitId"), lease.get("status")),
+  });
+  const agencyName = ((await a.get()).get("name") as string | undefined) ?? "Your agent";
+  const subject = String(input.subject ?? "").trim().slice(0, 150) || `Message about ${lease.get("unitId")} from ${agencyName}`;
+
+  const id = a.collection("messages").doc().id;
+  const now = new Date().toISOString();
+  const base = {
+    leaseId: lease.id, unitId: lease.get("unitId"), tenantId: tenant.id, tenantName: tenant.get("name") ?? null,
+    kind: lease.get("status") === "ended" ? "former_tenant" : "direct", conversationId: id, requestedBy: by, createdAt: now,
+  };
+  const out: { sms: string | null; email: string | null; smsError?: string; emailError?: string } = { sms: null, email: null };
+
+  if (channels.includes("sms")) {
+    if (!phone) out.sms = "no_phone";
+    else {
+      const ref = a.collection("messages").doc(`direct-${id}-sms`);
+      await ref.create({ ...base, channel: "sms", to: phone, text, status: "queued" });
+      await sendNow(ref, s.sms);
+      const m = await ref.get();
+      out.sms = m.get("status");
+      if (m.get("error")) out.smsError = String(m.get("error"));
+    }
+  }
+  if (channels.includes("email")) {
+    if (!email) out.email = "no_email";
+    else {
+      const ref = a.collection("messages").doc(`direct-${id}-email`);
+      const rec = { ...base, channel: "email", to: email, subject, text };
+      try {
+        const r = await s.email.send({ to: email, subject, text: `${text}\n\n${agencyName}` });
+        await ref.set({ ...rec, status: "sent", provider: s.email.name, providerId: r.id, sentAt: new Date().toISOString() });
+        out.email = "sent";
+      } catch (e) {
+        const err = e instanceof Error ? e.message : String(e);
+        await ref.set({ ...rec, status: "failed", provider: s.email.name, error: err.slice(0, 500) });
+        out.email = "failed";
+        out.emailError = err;
+      }
+    }
+  }
+  return { id, text, ...out };
+}
