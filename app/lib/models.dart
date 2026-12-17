@@ -123,6 +123,16 @@ class LedgerLine {
         description = d.data()?['description'],
         amountCents = (d['amountCents'] as num).toInt();
 
+  /// A ledger line built in code (previews and tests).
+  const LedgerLine({
+    required this.type,
+    required this.account,
+    required this.period,
+    required this.effectiveAt,
+    required this.amountCents,
+    this.description,
+  });
+
   String get typeLabel => switch (type) {
         'opening_balance' => 'Balance b/f',
         'invoice' => 'Invoice',
