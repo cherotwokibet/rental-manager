@@ -78,6 +78,26 @@ class Unit {
         depositCents = (d.data()?['depositCents'] as num?)?.toInt(),
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
 
+  /// A unit built in code (previews and tests).
+  const Unit({
+    required this.code,
+    required this.propertyId,
+    required this.propertyName,
+    this.status = 'vacant',
+    this.label = '',
+    this.landlordId = '',
+    this.use = 'residential',
+    this.floor,
+    this.tenantName,
+    this.leaseId,
+    this.landlordName,
+    this.moveOutDate,
+    this.lastLeaseId,
+    this.baseRentCents = 0,
+    this.depositCents,
+    this.balance = const Balance(0, 0, 0, null),
+  });
+
   /// A tenant is in the unit (including one who has given notice).
   bool get occupied => status == 'occupied' || status == 'notice';
   String get statusLabel => switch (status) {
