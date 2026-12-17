@@ -24,6 +24,9 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'units_board.dart';
 import 'units_board_view.dart';
+import 'ledger_view.dart';
+import 'ui/date_picker.dart' show formatMonth;
+import 'ui/format.dart' show friendlyDay;
 export 'units_board_view.dart' show ageingColor;
 
 
@@ -352,18 +355,30 @@ class UnitDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final b = context.brand;
     return Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 640),
+        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 720),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Text(unit.code, style: t.headlineSmall),
-              const Spacer(),
-              IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: unit.code, style: t.headlineSmall),
+                    if (unit.propertyName.isNotEmpty)
+                      TextSpan(text: '   ${unit.propertyName}', style: t.bodyMedium?.copyWith(color: b.textMuted)),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
             ]),
-            Expanded(child: UnitDetailBody(unit: unit, agency: agency)),
+            Expanded(
+              child: Padding(padding: const EdgeInsets.only(right: 12), child: UnitDetailBody(unit: unit, agency: agency)),
+            ),
           ]),
         ),
       ),
@@ -372,6 +387,7 @@ class UnitDetail extends StatelessWidget {
 }
 
 /// What a unit's page shows: who lives there, what to do next, balance and ledger.
+/// One scrolling column, so a long ledger never squeezes the buttons and balance.
 class UnitDetailBody extends StatelessWidget {
   final Unit unit;
   final DocumentReference agency;
@@ -382,114 +398,135 @@ class UnitDetailBody extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final owes = unit.balance.totalCents;
-    final color = owes > 0 ? ageingColor(unit.balance.ageing(DateTime.now())) : (owes < 0 ? ageingColor(Ageing.credit) : ageingColor(Ageing.clear));
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              StatusPill(label: unit.statusLabel, color: unit.occupied ? b.success : b.textMuted),
-              if (unit.tenantName != null) Text(unit.tenantName!, style: t.titleMedium),
-            ]),
-            const SizedBox(height: 6),
-            Text([unit.propertyName, unit.floor, 'use: ${unit.use}', 'rent ${kes(unit.baseRentCents)}'].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
-                style: t.bodySmall),
-            if (unit.moveOutDate != null) Text('Notice given: moves out ${unit.moveOutDate}', style: t.bodyMedium),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              if (unit.status == 'vacant')
-                FilledButton.icon(
-                  icon: const Icon(Icons.key_outlined, size: 18),
-                  label: const Text('Let this unit'),
-                  onPressed: () {
-                    Navigator.pop(context);
-                    showDialog(
-                        context: context,
-                        builder: (_) => LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents, depositCents: unit.depositCents));
-                  },
-                ),
-              if (unit.leaseId != null)
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.sms_outlined, size: 18),
-                  label: const Text('Send SMS'),
-                  onPressed: () => openTenantSms(context, agency, leaseIds: [unit.leaseId!]),
-                ),
-              if (unit.leaseId != null)
-                OutlinedButton(
-                  onPressed: () => showDialog(
-                      context: context, builder: (_) => TenantContactDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
-                  child: const Text('Phone and email'),
-                ),
-              if (unit.leaseId != null)
-                OutlinedButton(
-                  onPressed: () => showDialog(
-                      context: context, builder: (_) => LateFeesDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
-                  child: const Text('Late fees'),
-                ),
-              if (unit.leaseId != null)
-                OutlinedButton(
-                  onPressed: () => showDialog(
-                      context: context, builder: (_) => ChargesDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
-                  child: const Text('Monthly charges'),
-                ),
-              if (unit.leaseId != null && unit.status == 'occupied')
-                OutlinedButton(
-                  onPressed: () => showDialog(
-                      context: context, builder: (_) => DamageDialog(agency: agency, leaseId: unit.leaseId!, unitId: unit.code)),
-                  child: const Text('Charge for damage'),
-                ),
-              if ((unit.status == 'notice' ? unit.leaseId : (unit.leaseId == null ? unit.lastLeaseId : null)) case final l?)
-                OutlinedButton(
-                  onPressed: () => showDialog(
-                      context: context, builder: (_) => DepositDialog(agency: agency, leaseId: l, unitId: unit.code)),
-                  child: const Text('Deposit at move-out'),
-                ),
-              StatusActions(agency: agency, unitId: unit.code, status: unit.status),
-              if (demoControls && unit.leaseId != null)
-                TextButton.icon(
-                  key: const Key('unit-open-tenant-app'),
-                  icon: const Icon(Icons.phone_iphone, size: 18),
-                  label: const Text('Open their tenant app (demo)'),
-                  onPressed: () async {
-                    final nav = Navigator.of(context);
-                    if (await demoSignIn(context, agencyId: agency.id, as: 'tenant', leaseId: unit.leaseId)) {
-                      nav.popUntil((r) => r.isFirst);
-                    }
-                  },
-                ),
-            ]),
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: b.surfaceAlt, borderRadius: BorderRadius.circular(b.radiusMd)),
-              child: Wrap(spacing: 28, runSpacing: 10, children: [
-              _kv(context, 'Balance', kes(unit.balance.totalCents), color: color),
-              _kv(context, 'Rent', kes(unit.balance.rentCents)),
-              _kv(context, 'Water', kes(unit.balance.waterCents)),
-              _kv(context, 'Oldest unpaid', unit.balance.oldestUnpaidPeriod ?? '—'),
-            ])),
-            const SizedBox(height: 16),
-            Text('Ledger', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Expanded(
-              child: unit.leaseId == null
-                  ? ListView(children: [
-                      Text(unit.lastLeaseId == null ? 'No tenant at the moment.' : 'No tenant at the moment. Past tenants and what they owe are below.'),
-                      UnitPastTenants(agency: agency, unitId: unit.code),
-                    ])
-                  : ListView(children: [
-                      LeaseLedger(agency: agency, leaseId: unit.leaseId!, scroll: false),
-                      UnitPastTenants(agency: agency, unitId: unit.code),
-                    ]),
+    final ageing = unit.balance.ageing(DateTime.now());
+    final color = owes > 0 ? ageingColor(ageing) : (owes < 0 ? ageingColor(Ageing.credit) : ageingColor(Ageing.clear));
+    final lease = unit.leaseId;
+
+    void open(Widget dialog) => showDialog(context: context, builder: (_) => dialog);
+    final more = <(String, IconData, VoidCallback)>[
+      if (lease != null)
+        ('Late fees', Icons.timer_outlined, () => open(LateFeesDialog(agency: agency, leaseId: lease, unitId: unit.code))),
+      if (lease != null)
+        ('Monthly charges', Icons.receipt_long_outlined,
+            () => open(ChargesDialog(agency: agency, leaseId: lease, unitId: unit.code))),
+      if (lease != null && unit.status == 'occupied')
+        ('Charge for damage', Icons.build_outlined, () => open(DamageDialog(agency: agency, leaseId: lease, unitId: unit.code))),
+      if ((unit.status == 'notice' ? lease : (lease == null ? unit.lastLeaseId : null)) case final l?)
+        ('Deposit at move-out', Icons.savings_outlined, () => open(DepositDialog(agency: agency, leaseId: l, unitId: unit.code))),
+    ];
+
+    final facts = [
+      unit.floor == null || unit.floor!.isEmpty ? null : 'Floor ${unit.floor}',
+      switch (unit.use) { 'commercial' => 'Commercial', 'staff' => 'Staff', 'residential' => 'Residential', _ => null },
+      'Rent ${kes(unit.baseRentCents)} a month',
+    ].whereType<String>().join(' · ');
+
+    return ListView(padding: const EdgeInsets.only(bottom: 20), children: [
+      Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        StatusPill(label: unit.statusLabel, color: unit.occupied ? b.success : b.textMuted),
+        if (unit.tenantName != null) Text(unit.tenantName!, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+      ]),
+      const SizedBox(height: 4),
+      Text(facts, style: t.bodySmall?.copyWith(color: b.textMuted)),
+      if (unit.moveOutDate != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Notice given: moves out ${friendlyDay(unit.moveOutDate!)}',
+              style: t.bodyMedium?.copyWith(color: b.warning, fontWeight: FontWeight.w600)),
+        ),
+      const SizedBox(height: 12),
+      // Balance first: it is what people open a unit to see.
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: b.surfaceAlt, borderRadius: BorderRadius.circular(b.radiusMd)),
+        child: Wrap(spacing: 28, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.end, children: [
+          _kv(context, owes < 0 ? 'In credit' : 'Balance', kes(owes.abs()), color: color, big: true),
+          _kv(context, 'Rent', kes(unit.balance.rentCents)),
+          _kv(context, 'Water', kes(unit.balance.waterCents)),
+          if (owes > 0 && unit.balance.oldestUnpaidPeriod != null)
+            _kv(context, 'Unpaid since', formatMonth(unit.balance.oldestUnpaidPeriod!),
+                note: ageing.label, noteColor: ageingColor(ageing)),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (unit.status == 'vacant')
+          FilledButton.icon(
+            icon: const Icon(Icons.key_outlined, size: 18),
+            label: const Text('Let this unit'),
+            onPressed: () {
+              Navigator.pop(context);
+              showDialog(
+                  context: context,
+                  builder: (_) =>
+                      LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents, depositCents: unit.depositCents));
+            },
+          ),
+        if (lease != null)
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.sms_outlined, size: 18),
+            label: const Text('Send SMS'),
+            onPressed: () => openTenantSms(context, agency, leaseIds: [lease]),
+          ),
+        if (lease != null)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.contact_phone_outlined, size: 18),
+            label: const Text('Phone and email'),
+            onPressed: () => open(TenantContactDialog(agency: agency, leaseId: lease, unitId: unit.code)),
+          ),
+        StatusActions(agency: agency, unitId: unit.code, status: unit.status),
+        if (more.isNotEmpty)
+          MenuAnchor(
+            builder: (context, c, _) => OutlinedButton.icon(
+              key: const Key('unit-more'),
+              onPressed: () => c.isOpen ? c.close() : c.open(),
+              icon: const Icon(Icons.more_horiz, size: 18),
+              label: const Text('More'),
             ),
-          ]);
+            menuChildren: [
+              for (final (label, icon, onTap) in more)
+                MenuItemButton(leadingIcon: Icon(icon, size: 18), onPressed: onTap, child: Text(label)),
+            ],
+          ),
+      ]),
+      if (demoControls && lease != null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('unit-open-tenant-app'),
+            icon: const Icon(Icons.phone_iphone, size: 18),
+            label: const Text('Open their tenant app (demo)'),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              if (await demoSignIn(context, agencyId: agency.id, as: 'tenant', leaseId: lease)) {
+                nav.popUntil((r) => r.isFirst);
+              }
+            },
+          ),
+        ),
+      const SizedBox(height: 14),
+      Text('Statement', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      if (lease == null)
+        Text(unit.lastLeaseId == null ? 'No tenant at the moment.' : 'No tenant at the moment. Past tenants and what they owe are below.',
+            style: t.bodyMedium?.copyWith(color: b.textMuted))
+      else
+        LeaseLedger(agency: agency, leaseId: lease, scroll: false),
+      UnitPastTenants(agency: agency, unitId: unit.code),
+    ]);
   }
 
-  Widget _kv(BuildContext context, String k, String v, {Color? color}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(k, style: Theme.of(context).textTheme.labelSmall),
-        Text(v, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: color)),
-      ]);
+  Widget _kv(BuildContext context, String k, String v, {Color? color, bool big = false, String? note, Color? noteColor}) {
+    final t = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(k, style: t.labelSmall),
+      Text(v, style: (big ? t.titleLarge : t.titleMedium)?.copyWith(fontWeight: FontWeight.w700, color: color)),
+      if (note != null) Text(note, style: t.labelSmall?.copyWith(color: noteColor, fontWeight: FontWeight.w600)),
+    ]);
+  }
 }
 
-/// A tenancy's ledger with a running balance: current tenants on the unit page,
+/// A tenancy's statement, month by month, newest first: current tenants on the unit page,
 /// former tenants on their past tenancy page.
 class LeaseLedger extends StatelessWidget {
   final DocumentReference agency;
@@ -503,38 +540,9 @@ class LeaseLedger extends StatelessWidget {
         stream: agency.collection('leases').doc(leaseId).collection('ledgerEntries').orderBy('effectiveAt').snapshots(),
         builder: (context, snap) {
           if (snap.hasError) return Text('${snap.error}');
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-          final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
-            ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
-          if (lines.isEmpty) return const Text('Nothing on this ledger yet.');
-          var running = 0;
-          final table = SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowHeight: 32,
-              columnSpacing: 28,
-              dataRowMinHeight: 30,
-              dataRowMaxHeight: 36,
-              columns: const [
-                DataColumn(label: Text('Period')),
-                DataColumn(label: Text('Entry')),
-                DataColumn(label: Text('Account')),
-                DataColumn(label: Text('Amount'), numeric: true),
-                DataColumn(label: Text('Balance'), numeric: true),
-              ],
-              rows: [
-                for (final l in lines)
-                  DataRow(cells: [
-                    DataCell(Text(l.period)),
-                    DataCell(Text(l.typeLabel)),
-                    DataCell(Text(l.account)),
-                    DataCell(Text(kes(l.amountCents))),
-                    DataCell(Text(kes(running += l.amountCents))),
-                  ]),
-              ],
-            ),
-          );
-          return scroll ? SingleChildScrollView(child: table) : table;
+          if (!snap.hasData) return const LedgerLoading();
+          final view = LedgerView(lines: snap.data!.docs.map(LedgerLine.fromDoc).toList());
+          return scroll ? SingleChildScrollView(child: view) : view;
         },
       );
 }

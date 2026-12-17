@@ -7,8 +7,8 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'demo_people_view.dart';
 import 'models.dart';
-import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
 
@@ -34,16 +34,16 @@ Future<bool> demoSignIn(BuildContext context,
   return false;
 }
 
-/// Demo controls: every current tenant and every building's caretaker, one tap to open their app.
+/// Demo controls: open any tenant's app or any building's caretaker app in one tap.
 class DemoSignInPanel extends StatefulWidget {
   final DocumentReference agency;
-  const DemoSignInPanel({super.key, required this.agency});
+  final List<Unit> units;
+  const DemoSignInPanel({super.key, required this.agency, required this.units});
   @override
   State<DemoSignInPanel> createState() => _DemoSignInPanelState();
 }
 
 class _DemoSignInPanelState extends State<DemoSignInPanel> {
-  String _filter = '';
   String? _busy;
 
   Future<void> _open(String key, {required String as, String? leaseId, List<String>? propertyIds}) async {
@@ -53,78 +53,12 @@ class _DemoSignInPanelState extends State<DemoSignInPanel> {
     if (mounted) setState(() => _busy = null);
   }
 
-  Widget _openButton(String key, VoidCallback onPressed) => SizedBox(
-        width: 88,
-        child: _busy == key
-            ? const Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-            : OutlinedButton(key: Key('demo-as-$key'), onPressed: _busy != null ? null : onPressed, child: const Text('Open')),
-      );
-
   @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final b = context.brand;
-    return Panel(
-      title: '5. Sign in as a tenant or caretaker',
-      subtitle: 'Demo phone numbers get no SMS code. Open any tenant\'s or caretaker\'s app here; '
-          'a band at the top takes you back to the office.',
-      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: widget.agency.collection('units').snapshots(),
-        builder: (context, snap) {
-          if (snap.hasError) return Text('${snap.error}');
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-          final units = snap.data!.docs.map(Unit.fromDoc).where((u) => u.leaseId != null).toList()
-            ..sort((a, b) => '${a.propertyName}|${a.code}'.compareTo('${b.propertyName}|${b.code}'));
-          final buildings = <String, String>{};
-          for (final d in snap.data!.docs) {
-            final p = d.data()['propertyId'] as String?;
-            if (p != null && d.data()['status'] != 'archived') buildings[p] = (d.data()['propertyName'] as String?) ?? p;
-          }
-          final q = _filter.toLowerCase();
-          final shown = q.isEmpty
-              ? units
-              : units.where((u) => '${u.code} ${u.tenantName ?? ''} ${u.propertyName}'.toLowerCase().contains(q)).toList();
-          Widget row(String title, String sub, Widget action) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                      Text(sub, style: t.bodySmall?.copyWith(color: b.textMuted)),
-                    ]),
-                  ),
-                  action,
-                ]),
-              );
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Caretakers', style: t.titleSmall),
-            row('Caretaker of every building', '${buildings.length} buildings',
-                _openButton('caretaker-all', () => _open('caretaker-all', as: 'caretaker', propertyIds: const []))),
-            for (final e in (buildings.entries.toList()..sort((a, b) => a.value.compareTo(b.value))))
-              row('Caretaker of ${e.value}', 'one building',
-                  _openButton('caretaker-${e.key}', () => _open('caretaker-${e.key}', as: 'caretaker', propertyIds: [e.key]))),
-            const SizedBox(height: 12),
-            Text('Tenants (${units.length})', style: t.titleSmall),
-            const SizedBox(height: 6),
-            TextField(
-              decoration: const InputDecoration(labelText: 'Find a unit or tenant', prefixIcon: Icon(Icons.search), isDense: true),
-              onChanged: (v) => setState(() => _filter = v.trim()),
-            ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 420),
-              child: ListView(shrinkWrap: true, children: [
-                if (shown.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('No tenant matches.')),
-                for (final u in shown)
-                  row('${u.code} · ${u.tenantName ?? 'Tenant'}', '${u.propertyName} · ${u.statusLabel}',
-                      _openButton('tenant-${u.leaseId}', () => _open('tenant-${u.leaseId}', as: 'tenant', leaseId: u.leaseId))),
-              ]),
-            ),
-          ]);
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Panel(
+        title: '5. Sign in as a tenant or caretaker',
+        subtitle: 'Demo phone numbers get no SMS code. Open anyone\'s app here; a band at the top takes you back to the office.',
+        child: DemoPeopleView(units: widget.units, busyKey: _busy, onOpen: _open),
+      );
 }
 
 /// Over a tenant or caretaker app opened from the office: whose app this is, and the way back.
