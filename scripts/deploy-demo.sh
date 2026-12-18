@@ -40,7 +40,8 @@ if [ -z "$OFFICE_SITE" ]; then
     process.stdout.write(s.find(n=>/^rmo-[a-z0-9]{12}$/.test(n))||"")')"
 fi
 if [ -z "$OFFICE_SITE" ]; then
-  OFFICE_SITE="rmo-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 12)"
+  # (node, not tr | head: under pipefail the cut-off tr fails and stops the script)
+  OFFICE_SITE="rmo-$(node -e 'const c="abcdefghijklmnopqrstuvwxyz0123456789";process.stdout.write([...require("crypto").randomBytes(12)].map(b=>c[b%36]).join(""))')"
   $FB hosting:sites:create "$OFFICE_SITE" >/dev/null
   echo "  created the private office site"
 fi
