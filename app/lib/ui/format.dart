@@ -62,3 +62,10 @@ String relativeDays(int n) => switch (n) {
   > 0 => 'in $n days',
   _ => '${-n} days ago',
 };
+
+/// "Floor 1" from a floor field that may hold "1", "Floor 1" or "Ground floor",
+/// so it never reads "Floor Floor 1".
+String floorLabel(String floor) {
+  final f = floor.trim();
+  return RegExp(r'floor', caseSensitive: false).hasMatch(f) ? f : 'Floor $f';
+}
