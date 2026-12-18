@@ -33,7 +33,9 @@ service cloud.firestore {
       return live() && request.auth.token.agencyId == agencyId && request.auth.token.role == 'caretaker';
     }
     function caretakerFor(agencyId, propertyId) {
-      return caretakerOf(agencyId) && propertyId in request.auth.token.propertyIds;
+      // ['*']: every building (a caretaker for a whole agency; ids would not fit in the token).
+      return caretakerOf(agencyId)
+        && ('*' in request.auth.token.propertyIds || propertyId in request.auth.token.propertyIds);
     }
     function tenantOf(agencyId) {
       return live() && request.auth.token.agencyId == agencyId && request.auth.token.role == 'tenant';

@@ -75,9 +75,29 @@ export function memberInput(input: { name?: unknown; email?: unknown; phone?: un
   return { name, email: rawEmail || null, phone, role, propertyIds };
 }
 
+/** A caretaker who looks after every building, new ones included: propertyIds is ["*"]. */
+export const ALL_BUILDINGS = "*";
+
+/**
+ * Picked buildings travel in the sign-in token (custom claims, at most 1,000
+ * bytes in all), so a list one by one has a size limit: about 30 buildings
+ * with ids like "landlord-sunrise-court". Past that, All buildings.
+ */
+export const MAX_BUILDING_IDS_BYTES = 800;
+
+/** A caretaker with these propertyIds may work in this building. */
+export function coversBuilding(propertyIds: string[] | undefined, propertyId: unknown): boolean {
+  const ids = propertyIds ?? [];
+  return ids.includes(ALL_BUILDINGS) || (typeof propertyId === "string" && ids.includes(propertyId));
+}
+
 export function buildings(ids: unknown, knownProperties: string[]): string[] {
   const list = Array.isArray(ids) ? [...new Set(ids.map(String))] : [];
   if (!list.length) throw new TeamError("invalid-argument", "Pick the buildings this caretaker looks after.");
+  if (list.includes(ALL_BUILDINGS)) return [ALL_BUILDINGS];
+  if (JSON.stringify(list).length > MAX_BUILDING_IDS_BYTES) {
+    throw new TeamError("invalid-argument", `That is too many buildings to pick one by one (${list.length}). Choose "All buildings" for this caretaker instead.`);
+  }
   const unknown = list.filter((id) => !knownProperties.includes(id));
   if (unknown.length) throw new TeamError("invalid-argument", `Unknown building: ${unknown.join(", ")}`);
   return list.sort();
@@ -89,7 +109,11 @@ export function buildings(ids: unknown, knownProperties: string[]): string[] {
  */
 export function inviteText(o: { name: string; agencyName: string; role: TeamRole; email: string | null; phone: string | null; appUrl: string; buildings?: string[] }): string {
   const first = o.name.trim().split(/\s+/)[0] || o.name.trim();
-  const where = o.role === "caretaker" && o.buildings?.length ? ` for ${listAnd(o.buildings)}` : "";
+  const b = o.buildings ?? [];
+  const where = o.role !== "caretaker" || !b.length ? ""
+    : b.includes(ALL_BUILDINGS) ? " for all our buildings"
+    : b.length > 6 ? ` for ${b.length} buildings, including ${listAnd(b.slice(0, 3))}`
+    : ` for ${listAnd(b)}`;
   const office = OFFICE_ROLES.includes(o.role);
   const how = o.email
     ? `Open ${o.appUrl} and tap "First time? Set your password". Enter ${o.email} and we will email you a link to choose your password.`
