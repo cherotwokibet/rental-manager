@@ -46,6 +46,13 @@ if [ -z "$OFFICE_SITE" ]; then
   echo "  created the private office site"
 fi
 
+# Tenants and caretakers also get a link each (the shared $PROJECT.web.app keeps working for both).
+TENANT_SITE="${TENANT_SITE:-$PROJECT-tenants}"
+CARETAKER_SITE="${CARETAKER_SITE:-$PROJECT-caretakers}"
+for S in "$TENANT_SITE" "$CARETAKER_SITE"; do
+  $FB hosting:sites:get "$S" >/dev/null 2>&1 || { $FB hosting:sites:create "$S" >/dev/null; echo "  created site $S"; }
+done
+
 echo "2/6 Demo settings for $PROJECT (all mock)"
 cat > "functions/.env.$PROJECT" <<ENV
 DEMO_MODE=true
@@ -58,6 +65,7 @@ AT_SENDER_ID=
 DEMO_SITE_URL=https://$PASS_SITE.web.app
 APP_SITE_URL=https://$PROJECT.web.app
 OFFICE_SITE_URL=https://$OFFICE_SITE.web.app
+CARETAKER_SITE_URL=https://$CARETAKER_SITE.web.app
 ENV
 for s in DARAJA_CALLBACK_TOKEN AT_API_KEY; do
   if ! $FB functions:secrets:access "$s" >/dev/null 2>&1; then
@@ -81,15 +89,18 @@ $FB hosting:sites:get "$PASS_SITE" >/dev/null 2>&1 || $FB hosting:sites:create "
 $FB target:apply hosting app "$PROJECT" >/dev/null
 $FB target:apply hosting pass "$PASS_SITE" >/dev/null
 $FB target:apply hosting office "$OFFICE_SITE" >/dev/null
+$FB target:apply hosting tenant "$TENANT_SITE" >/dev/null
+$FB target:apply hosting caretaker "$CARETAKER_SITE" >/dev/null
 
-echo "4/6 Building the web apps: tenant and caretaker (public), office (private link and demo passes)"
-for KIND in resident office; do
+echo "4/6 Building the web apps: tenant and caretaker together, tenant, caretaker, office (private link and demo passes)"
+for KIND in resident tenant caretaker office; do
   (cd app && "$FLUTTER" build web --no-web-resources-cdn -o "build/$KIND" --dart-define=APP_KIND=$KIND \
     --dart-define=USE_EMULATORS=false --dart-define=DEMO=true --dart-define=AGENCY_ID=demo \
     --dart-define=FIREBASE_PROJECT_ID="$PROJECT" --dart-define=FIREBASE_API_KEY="$API_KEY" \
     --dart-define=FIREBASE_APP_ID="$APP_ID" --dart-define=FIREBASE_STORAGE_BUCKET="$BUCKET" \
     --dart-define=FIREBASE_SENDER_ID="$SENDER" --dart-define=PASS_SITE_HOST="$PASS_SITE.web.app" \
-    --dart-define=RESIDENT_SITE_URL="https://$PROJECT.web.app")
+    --dart-define=RESIDENT_SITE_URL="https://$PROJECT.web.app" \
+    --dart-define=TENANT_SITE_URL="https://$TENANT_SITE.web.app" --dart-define=CARETAKER_SITE_URL="https://$CARETAKER_SITE.web.app")
 done
 
 echo "5/6 Deploying rules, indexes, functions, storage rules and hosting"
@@ -134,7 +145,8 @@ node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js template
   require("./lib/src/invoicing").generateInvoices(getFirestore(),p,{agencyId:"template"}).then(r=>console.log("  template invoices",p,r));')
 # Demo passes sign in with custom tokens: the functions' service account must be allowed to sign them,
 # and the private demo site must be an authorised sign-in domain.
-(cd tools/import-pilot && PASS_HOST="$PASS_SITE.web.app" node -e '
+# Phone sign-in needs the public sites on the list too; never the office site (the list is public).
+(cd tools/import-pilot && PASS_HOST="$PASS_SITE.web.app $TENANT_SITE.web.app $CARETAKER_SITE.web.app" node -e '
   const {applicationDefault}=require("firebase-admin/app");
   (async()=>{
     const p=process.env.GCLOUD_PROJECT; const {access_token:t}=await applicationDefault().getAccessToken();
@@ -149,13 +161,16 @@ node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js template
     const cfgUrl=`https://identitytoolkit.googleapis.com/admin/v2/projects/${p}/config`;
     const cfg=await (await fetch(cfgUrl,{headers:{...H,"x-goog-user-project":p}})).json();
     const doms=cfg.authorizedDomains||[];
-    if(!doms.includes(process.env.PASS_HOST)){ const r=await fetch(cfgUrl+"?updateMask=authorizedDomains",{method:"PATCH",headers:{...H,"x-goog-user-project":p},body:JSON.stringify({authorizedDomains:[...doms,process.env.PASS_HOST]})}); console.log("  authorised domain",process.env.PASS_HOST,r.status); }
+    const add=process.env.PASS_HOST.split(" ").filter(h=>h&&!doms.includes(h));
+    if(add.length){ const r=await fetch(cfgUrl+"?updateMask=authorizedDomains",{method:"PATCH",headers:{...H,"x-goog-user-project":p},body:JSON.stringify({authorizedDomains:[...doms,...add]})}); console.log("  authorised domains",add.join(" "),r.status); }
   })().catch(e=>{console.error("  pass setup:",e.message);process.exit(1)});')
 
 cat <<TXT
 Done.
   office (staff only, keep this link private): https://$OFFICE_SITE.web.app
   tenants and caretakers: https://$PROJECT.web.app
+  tenants only: https://$TENANT_SITE.web.app
+  caretakers only: https://$CARETAKER_SITE.web.app
   personal demo passes: sign in as the owner (OWNER_EMAIL), then Demo passes (links open on https://$PASS_SITE.web.app)
   admin@demo.test, caretaker@demo.test or tenant@demo.test, password pilot-dev-only
   tenant phone sign-in: 0700 000 001 with the test code set in the console

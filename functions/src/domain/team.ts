@@ -25,8 +25,9 @@ export const OFFICE_ROLES: readonly TeamRole[] = ["admin", "accounts"];
 export const OFFICE_NEEDS_EMAIL = "Office staff sign in with email and password on the office link: add their email address.";
 
 /** Where each kind of user signs in: office staff on the private office link, everyone else on the public app. */
-export interface Sites { office: string; resident: string }
-export const siteFor = (role: TeamRole, sites: Sites) => (OFFICE_ROLES.includes(role) ? sites.office : sites.resident);
+export interface Sites { office: string; resident: string; caretaker?: string }
+export const siteFor = (role: TeamRole, sites: Sites) =>
+  OFFICE_ROLES.includes(role) ? sites.office : role === "caretaker" ? sites.caretaker || sites.resident : sites.resident;
 
 export class TeamError extends Error {
   constructor(public code: "invalid-argument" | "not-found" | "permission-denied" | "already-exists" | "failed-precondition", message: string) {
