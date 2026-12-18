@@ -128,7 +128,7 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 if (_pending != null || widget.onBack != null)
                   TextButton(
                     onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
-                    child: Text(_pending == null ? (tenantOnly ? 'Demo: sign in with email' : 'Back to email sign-in') : 'Use a different number'),
+                    child: Text(_pending == null ? 'Back to email sign-in' : 'Use a different number'),
                   ),
               ]),
             ),

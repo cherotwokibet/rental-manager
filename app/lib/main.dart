@@ -254,9 +254,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _password = TextEditingController(text: useEmulators ? 'pilot-dev-only' : '');
   String? _error;
   bool _busy = false;
-  // Tenants sign in only with the phone number on their lease: they have no email login
-  // (the demo keeps one for tenant@demo.test, behind "Demo: sign in with email").
-  bool _phoneMode = tenantOnly;
+  bool _phoneMode = false;
 
   Future<void> _signIn() async {
     setState(() {
@@ -275,7 +273,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_phoneMode) return PhoneSignIn(onBack: tenantOnly && !demoControls ? null : () => setState(() => _phoneMode = false));
+    if (_phoneMode) return PhoneSignIn(onBack: () => setState(() => _phoneMode = false));
     final theme = Theme.of(context);
     final t = theme.textTheme;
     final b = context.brand;
@@ -291,7 +289,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   : residentOnly
                       ? 'Caretakers with an email sign in here. Tenants: use your phone below.'
                       : tenantOnly
-                          ? 'Demo only: sign in as tenant@demo.test. Real tenants sign in with their phone.'
+                          ? 'Use the email your agency office has for you. First time? Tap "Set your password". Or use your phone below.'
                           : caretakerOnly
                               ? 'Sign in with the email from your invite, or with your phone below.'
                               : 'Sign in to manage units, rent and repairs.',
@@ -504,6 +502,15 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
       _error = null;
     });
     try {
+      // A tenant signs in with the email the office put on their tenancy: the server makes
+      // sure that email has a tenant account before Firebase sends the link.
+      if (!officeOnly && !caretakerOnly) {
+        try {
+          await FirebaseFunctions.instanceFor(region: 'africa-south1').httpsCallable('prepareTenantPassword').call({'email': email});
+        } catch (_) {
+          // The reset email is still worth trying (staff accounts need nothing from the server).
+        }
+      }
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
       setState(() => _sent = true);
     } on FirebaseAuthException catch (e) {
@@ -540,7 +547,13 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('For staff the office has added, and if you forgot your password. We email you a link to choose one.', style: t.bodyMedium),
+          Text(
+              tenantOnly
+                  ? 'Use the email your agency office has on your tenancy. We email you a link to choose a password; the same if you forgot it.'
+                  : officeOnly || caretakerOnly
+                      ? 'For people the office has added, and if you forgot your password. We email you a link to choose one.'
+                      : 'Tenants: use the email the office has on your tenancy. Staff: the email you were added with. We email you a link to choose a password.',
+              style: t.bodyMedium),
           TextField(
             key: const Key('set-password-email'),
             controller: _email,
