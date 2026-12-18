@@ -47,8 +47,12 @@ if [ -z "$OFFICE_SITE" ]; then
 fi
 
 # Tenants and caretakers also get a link each (the shared $PROJECT.web.app keeps working for both).
-TENANT_SITE="${TENANT_SITE:-$PROJECT-tenants}"
-CARETAKER_SITE="${CARETAKER_SITE:-$PROJECT-caretakers}"
+# Names of their own, unlike the project's, so the links do not look like each other.
+if [ "$PROJECT" = rems-cd240 ]; then
+  TENANT_SITE="${TENANT_SITE:-rent-tenant-home}"; CARETAKER_SITE="${CARETAKER_SITE:-rent-caretaker-desk}"
+else
+  TENANT_SITE="${TENANT_SITE:-$PROJECT-tenants}"; CARETAKER_SITE="${CARETAKER_SITE:-$PROJECT-caretakers}"
+fi
 for S in "$TENANT_SITE" "$CARETAKER_SITE"; do
   $FB hosting:sites:get "$S" >/dev/null 2>&1 || { $FB hosting:sites:create "$S" >/dev/null; echo "  created site $S"; }
 done

@@ -64,8 +64,8 @@ The web app is built twice from the same code, with `--dart-define=APP_KIND=...`
 |---|---|---|---|
 | `office` | office admins and accounts | a private site with a random name (`rmo-xxxxxxxxxxxx.web.app` on the demo) | email and password only |
 | `resident` | tenants and caretakers | the public site (`<projectId>.web.app`, later the agency's own domain) | phone code, or email for caretakers |
-| `tenant` | tenants only | `<projectId>-tenants.web.app` | phone code (or email) |
-| `caretaker` | caretakers only | `<projectId>-caretakers.web.app` | email or phone code |
+| `tenant` | tenants only | `rent-tenant-home.web.app` on the demo (`TENANT_SITE`) | phone code (or email) |
+| `caretaker` | caretakers only | `rent-caretaker-desk.web.app` on the demo (`CARETAKER_SITE`) | email or phone code |
 | `all` (default) | everyone | local development and tests | both |
 
 - The tenant and caretaker download does not contain the office screens (the `residentOnly` constant lets the compiler drop them).
