@@ -18,8 +18,9 @@ String? toE164(String input) {
 
 /// Tenants (and caretakers added by phone) sign in with the phone number the agency has for them: an SMS code, no password.
 class PhoneSignIn extends StatefulWidget {
-  final VoidCallback onBack;
-  const PhoneSignIn({super.key, required this.onBack});
+  /// Back to the email form; null where there is none (the tenant app outside the demo).
+  final VoidCallback? onBack;
+  const PhoneSignIn({super.key, this.onBack});
   @override
   State<PhoneSignIn> createState() => _PhoneSignInState();
 }
@@ -87,7 +88,11 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 const SizedBox(height: 20),
                 Text('Sign in with your phone', style: t.headlineSmall),
                 const SizedBox(height: 4),
-                Text('Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
+                Text(
+                    tenantOnly
+                        ? 'Use the phone number on your lease. We send you a code by SMS; no password needed.'
+                        : 'Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.',
+                    style: t.bodyMedium),
                 if (_demoSite) ...[
                   const SizedBox(height: 8),
                   Text('Demo: to see any tenant\'s or caretaker\'s app, sign in to the office and use Demo controls, "Sign in as".',
@@ -120,10 +125,11 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                   onPressed: _busy ? null : (_pending == null ? _send : _confirm),
                   child: Text(_pending == null ? 'Send code' : 'Sign in'),
                 ),
-                TextButton(
-                  onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
-                  child: Text(_pending == null ? 'Back to email sign-in' : 'Use a different number'),
-                ),
+                if (_pending != null || widget.onBack != null)
+                  TextButton(
+                    onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
+                    child: Text(_pending == null ? (tenantOnly ? 'Demo: sign in with email' : 'Back to email sign-in') : 'Use a different number'),
+                  ),
               ]),
             ),
           ),
