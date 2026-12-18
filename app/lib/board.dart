@@ -22,6 +22,8 @@ import 'invoices.dart';
 import 'inbox.dart';
 import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
+import 'agreements.dart';
+import 'tenancy_notices.dart';
 import 'tenant_message.dart' show openTenantMessage;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -84,13 +86,14 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Tenant invoices', Icons.request_quote_outlined, Icons.request_quote, 'Tenants', short: 'Invoices'),
     _Section('Past tenants', Icons.history_outlined, Icons.history, 'Tenants', short: 'Past tenants'),
     _Section('Tenant statements', Icons.picture_as_pdf_outlined, Icons.picture_as_pdf, 'Tenants', short: 'Tenant statements'),
+    _Section('Agreements and notices', Icons.gavel_outlined, Icons.gavel, 'Tenants', short: 'Agreements'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
   /// Sidebar order (new pages are appended to [_sections], so their index stays put).
-  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 17, 7, 9, 10, 11];
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 17, 18, 7, 9, 10, 11];
 
   List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
@@ -120,6 +123,7 @@ class _BoardScreenState extends State<BoardScreen> {
         15 => InvoicesScreen(agency: agency, isAdmin: widget.isAdmin),
         16 => PastTenantsScreen(agency: agency),
         17 => TenantStatementsScreen(agency: agency),
+        18 => AgreementsNoticesScreen(agency: agency, isAdmin: widget.isAdmin),
         _ => ExpensesScreen(agency: agency),
       };
 
@@ -410,6 +414,10 @@ class UnitDetailBody extends StatelessWidget {
     void open(Widget dialog) => showDialog(context: context, builder: (_) => dialog);
     final more = <(String, IconData, VoidCallback)>[
       if (lease != null)
+        ('Tenancy agreement', Icons.handshake_outlined, () => open(LeaseAgreementDialog(agency: agency, leaseId: lease, unitId: unit.code))),
+      if (lease != null)
+        ('Breach or vacate notice', Icons.gavel_rounded, () => openNotices(context, agency, unit, lease)),
+      if (lease != null)
         ('Late fees', Icons.timer_outlined, () => open(LateFeesDialog(agency: agency, leaseId: lease, unitId: unit.code))),
       if (lease != null)
         ('Monthly charges', Icons.receipt_long_outlined,
@@ -438,6 +446,11 @@ class UnitDetailBody extends StatelessWidget {
           padding: const EdgeInsets.only(top: 6),
           child: Text('Notice given: moves out ${friendlyDay(unit.moveOutDate!)}',
               style: t.bodyMedium?.copyWith(color: b.warning, fontWeight: FontWeight.w600)),
+        ),
+      if (unit.legalNotice != null && lease != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: NoticeBanner(notice: unit.legalNotice!, onTap: () => openNotices(context, agency, unit, lease)),
         ),
       const SizedBox(height: 12),
       // Balance first: it is what people open a unit to see.
@@ -532,6 +545,58 @@ class UnitDetailBody extends StatelessWidget {
       Text(k, style: t.labelSmall),
       Text(v, style: (big ? t.titleLarge : t.titleMedium)?.copyWith(fontWeight: FontWeight.w700, color: color)),
       if (note != null) Text(note, style: t.labelSmall?.copyWith(color: noteColor, fontWeight: FontWeight.w600)),
+    ]);
+  }
+}
+
+/// The unit's breach and vacate notices. Only admins issue or withdraw them.
+Future<void> openNotices(BuildContext context, DocumentReference agency, Unit unit, String leaseId) async {
+  final r = await FirebaseAuth.instance.currentUser?.getIdTokenResult();
+  if (!context.mounted) return;
+  await showDialog(
+      context: context,
+      builder: (_) => TenancyNoticesDialog(agency: agency, unit: unit, leaseId: leaseId, isAdmin: r?.claims?['role'] == 'admin'));
+}
+
+/// Office page: open notices across the agency, and every agreement on file.
+class AgreementsNoticesScreen extends StatefulWidget {
+  final DocumentReference agency;
+  final bool isAdmin;
+  const AgreementsNoticesScreen({super.key, required this.agency, required this.isAdmin});
+  @override
+  State<AgreementsNoticesScreen> createState() => _AgreementsNoticesScreenState();
+}
+
+class _AgreementsNoticesScreenState extends State<AgreementsNoticesScreen> {
+  String _tab = 'notices';
+
+  Future<void> _openUnit(String code) async {
+    final d = await widget.agency.collection('units').doc(code).get();
+    if (!mounted || !d.exists) return;
+    final u = Unit.fromDoc(d);
+    if (u.leaseId != null) await openNotices(context, widget.agency, u, u.leaseId!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(padding: pagePadding(context), children: [
+      const PageHeader(
+        title: 'Agreements and notices',
+        subtitle: 'Signed agreements for tenants, landlords and caretakers, and notices for breaches, timed to Kenyan law.',
+      ),
+      SegmentedButton<String>(
+        segments: const [
+          ButtonSegment(value: 'notices', icon: Icon(Icons.gavel_rounded), label: Text('Open notices')),
+          ButtonSegment(value: 'agreements', icon: Icon(Icons.description_outlined), label: Text('Agreements')),
+        ],
+        selected: {_tab},
+        onSelectionChanged: (s) => setState(() => _tab = s.first),
+      ),
+      const SizedBox(height: 14),
+      if (_tab == 'notices')
+        OpenNoticesList(agency: widget.agency, onOpenUnit: _openUnit)
+      else
+        AgreementsList(agency: widget.agency, isAdmin: widget.isAdmin),
     ]);
   }
 }

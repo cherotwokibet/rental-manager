@@ -80,6 +80,14 @@ service cloud.firestore {
       match /statementLog/{id}     { allow read: if staffOf(agencyId); allow write: if false; }
       match /depositSettlements/{id} { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
+      // Agreements on file: staff list them; tenants and caretakers get theirs through
+      // listMyAgreements / openAgreementFile, which decide who sees what.
+      match /agreements/{id}       { allow read: if staffOf(agencyId); allow write: if false; }
+      // Breach notices and notices to vacate: staff, the tenant of that lease, and the building's caretakers.
+      match /tenancyNotices/{id} {
+        allow read: if staffOf(agencyId) || ownLease(agencyId) || caretakerFor(agencyId, resource.data.propertyId);
+        allow write: if false;
+      }
       // Users (office staff, caretakers): admins read; only functions write (inviteAgencyUser etc.).
       match /members/{id}          { allow read: if isAdmin(agencyId); allow write: if false; }
 
@@ -90,7 +98,7 @@ service cloud.firestore {
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId',
-               'status', 'currentLeaseId', 'tenantName', 'vacantSince', 'moveOutDate', 'listing']);
+               'status', 'currentLeaseId', 'tenantName', 'vacantSince', 'moveOutDate', 'listing', 'legalNotice']);
         allow delete: if false;
         // Status changes and listings go through functions so each one is recorded.
         match /statusHistory/{h} { allow read: if staffOf(agencyId); allow write: if false; }
@@ -103,7 +111,7 @@ service cloud.firestore {
         allow read: if staffOf(agencyId) || (tenantOf(agencyId) && request.auth.token.leaseId == id);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance']);
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'legalNotice']);
         allow delete: if false;
       }
       // Landlords: admins edit names, paybill etc., but commission terms change only

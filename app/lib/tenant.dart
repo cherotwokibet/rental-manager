@@ -12,6 +12,8 @@ import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
+import 'agreements.dart' show MyAgreementsCard;
+import 'tenancy_notices.dart' show TenantNoticeCard;
 import 'statements.dart' show functions;
 
 /// Phone screens for a tenant: what they owe and by when, how to pay, their
@@ -123,6 +125,7 @@ class _Overview extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
+                TenantNoticeCard(agency: home.agency, leaseId: home.widget.leaseId),
                 _BalanceCard(
                   balance: b,
                   dueDay: dueDay,
@@ -159,6 +162,8 @@ class _Overview extends StatelessWidget {
                 if (p != null) _HowToPay(info: p, owedCents: b.totalCents),
                 const SizedBox(height: 12),
                 _RecentPayments(home: home),
+                const SizedBox(height: 12),
+                MyAgreementsCard(agencyId: home.widget.agencyId),
               ],
             );
           },

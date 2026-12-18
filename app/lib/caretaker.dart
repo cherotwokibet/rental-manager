@@ -10,6 +10,8 @@ import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
+import 'agreements.dart' show MyAgreementsCard;
+import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
 import 'vacancies.dart' show StatusActions;
 
 String thisPeriod() {
@@ -89,11 +91,28 @@ class _CaretakerHomeState extends State<CaretakerHome> {
               ),
             ],
           ),
-          actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
+          actions: [
+            IconButton(
+              key: const Key('caretaker-agreements'),
+              tooltip: 'My agreement and house rules',
+              icon: const Icon(Icons.description_outlined),
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: MyAgreementsCard(agencyId: widget.agencyId, tenant: false),
+                  ),
+                ),
+              ),
+            ),
+            IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut),
+          ],
           bottom: widget.propertyIds.length > 1 ? PreferredSize(preferredSize: const Size.fromHeight(48), child: picker) : null,
         ),
         body: switch (_tab) {
-          0 => _Units(key: ValueKey('u$_property'), agency: agency, query: units),
+          0 => _Units(key: ValueKey('u$_property'), agency: agency, query: units, propertyId: _property),
           1 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
           _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
         },
@@ -128,7 +147,8 @@ class _CaretakerHomeState extends State<CaretakerHome> {
 class _Units extends StatefulWidget {
   final DocumentReference agency;
   final Query<Map<String, dynamic>> query;
-  const _Units({super.key, required this.agency, required this.query});
+  final String propertyId;
+  const _Units({super.key, required this.agency, required this.query, required this.propertyId});
   @override
   State<_Units> createState() => _UnitsState();
 }
@@ -169,6 +189,7 @@ class _UnitsState extends State<_Units> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
+            CaretakerNoticesCard(agency: widget.agency, propertyId: widget.propertyId),
             TextField(
               decoration: toolbarInput(context, hint: 'Find a unit or tenant', icon: Icons.search),
               onChanged: (v) => setState(() => _search = v),
@@ -289,6 +310,7 @@ class _UnitsState extends State<_Units> {
                   ],
                 ),
               ),
+              if (u.legalNotice != null) ...[const SizedBox(height: 10), NoticeBanner(notice: u.legalNotice!)],
               const SizedBox(height: 16),
               StatusActions(agency: widget.agency, unitId: u.code, status: u.status),
               const SizedBox(height: 8),

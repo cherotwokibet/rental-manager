@@ -22,6 +22,7 @@ async function main() {
     const user = await auth.getUserByEmail(email).catch(() => auth.createUser({ email, password: "pilot-dev-only", displayName }));
     await auth.setCustomUserClaims(user.uid, { agencyId, ...claims });
     console.log(`dev login: ${email} / pilot-dev-only`);
+    return user.uid;
   };
   await login(`admin@${agencyId}.test`, "Agency admin (dev)", { role: "admin" });
   // The owner (root admin): office admin who also makes personal demo passes. Their own email,
@@ -44,7 +45,14 @@ async function main() {
   // Demo only: a made-up address (example.com is reserved) so statement emails work at once.
   if (agencyId === "demo" && !landlord.get("email")) await landlord.ref.update({ email: "landlord@example.com", emailStatements: false });
   const props = await a.collection("properties").where("landlordId", "==", landlord.id).get();
-  await login(`caretaker@${agencyId}.test`, "Caretaker (dev)", { role: "caretaker", propertyIds: props.docs.map((d) => d.id) });
+  const propertyIds = props.docs.map((d) => d.id);
+  const caretakerUid = await login(`caretaker@${agencyId}.test`, "Caretaker (dev)", { role: "caretaker", propertyIds });
+  // A member record, as an invite makes, so the caretaker is told about notices in their buildings.
+  // The phone is made up (mock SMS only) and not on the login, so it can't clash with a tenant's.
+  await a.collection("members").doc(caretakerUid).set(
+    { name: "Caretaker (dev)", email: `caretaker@${agencyId}.test`, phone: "+254700000009", role: "caretaker", propertyIds },
+    { merge: true },
+  );
   // Sorted here rather than in the query, so a real project needs no extra index.
   const occupied = (await a.collection("units").where("landlordId", "==", landlord.id).where("status", "==", "occupied").get()).docs;
   const unit = occupied.sort((x, y) => String(x.get("code")).localeCompare(String(y.get("code"))))[0];
