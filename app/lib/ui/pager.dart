@@ -262,6 +262,8 @@ class PagedColumn<T> extends StatefulWidget {
     this.separator,
     this.signature,
     this.crossAxisAlignment = CrossAxisAlignment.stretch,
+    this.groupOf,
+    this.groupHeader,
   });
   /// Names the list, so its rows-per-page is remembered.
   final String id;
@@ -273,6 +275,11 @@ class PagedColumn<T> extends StatefulWidget {
   /// Anything that narrows the list (a search, a tab): a change goes back to page 1.
   final Object? signature;
   final CrossAxisAlignment crossAxisAlignment;
+
+  /// Optional grouping (a floor): a heading goes where a group starts, and
+  /// again at the top of a page that opens mid-group ([continued] true).
+  final String Function(T item)? groupOf;
+  final Widget Function(BuildContext context, String group, bool continued)? groupHeader;
 
   @override
   State<PagedColumn<T>> createState() => _PagedColumnState<T>();
@@ -287,13 +294,23 @@ class _PagedColumnState<T> extends State<PagedColumn<T>> {
         if (c != null) revealIfAbove(c);
       });
 
+  Widget? _heading(PageSlice<T> s, int i) {
+    final of = widget.groupOf, header = widget.groupHeader;
+    if (of == null || header == null) return null;
+    final g = of(s.items[i]);
+    if (i > 0 && of(s.items[i - 1]) == g) return null;
+    final continued = i == 0 && s.start > 0 && of(widget.items[s.start - 1]) == g;
+    return header(context, g, continued);
+  }
+
   @override
   Widget build(BuildContext context) {
     _paging.watch(widget.signature);
     final s = _paging.slice(widget.items);
     return Column(key: _top, crossAxisAlignment: widget.crossAxisAlignment, mainAxisSize: MainAxisSize.min, children: [
       for (final (i, item) in s.items.indexed) ...[
-        if (i > 0 && widget.separator != null) widget.separator!,
+        if (_heading(s, i) case final h?) h
+        else if (i > 0 && widget.separator != null) widget.separator!,
         widget.itemBuilder(context, item, s.start + i),
       ],
       if (s.needsPager || widget.items.length > pageSizes.first) ...[
