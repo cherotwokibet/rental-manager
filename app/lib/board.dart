@@ -28,7 +28,7 @@ import 'units_board.dart';
 import 'units_board_view.dart';
 import 'ledger_view.dart';
 import 'ui/date_picker.dart' show formatMonth;
-import 'ui/format.dart' show friendlyDay;
+import 'ui/format.dart' show friendlyDay, floorLabel;
 export 'units_board_view.dart' show ageingColor;
 
 
@@ -418,7 +418,7 @@ class UnitDetailBody extends StatelessWidget {
     ];
 
     final facts = [
-      unit.floor == null || unit.floor!.isEmpty ? null : 'Floor ${unit.floor}',
+      unit.floor == null || unit.floor!.trim().isEmpty ? null : floorLabel(unit.floor!),
       switch (unit.use) { 'commercial' => 'Commercial', 'staff' => 'Staff', 'residential' => 'Residential', _ => null },
       'Rent ${kes(unit.baseRentCents)} a month',
     ].whereType<String>().join(' · ');
