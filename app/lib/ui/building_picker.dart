@@ -125,3 +125,39 @@ class PinnedToolbar extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(PinnedToolbar old) => true;
 }
+
+/// Height of a toolbar control (search, building, sort), so a row of them lines up.
+const toolbarHeight = 46.0;
+
+/// The "All buildings" control in a toolbar: looks like the search box beside
+/// it and opens [pickBuilding]. Outlined in the brand colour once a building is picked.
+class BuildingButton extends StatelessWidget {
+  const BuildingButton({super.key, required this.label, required this.onPressed, this.picked = false});
+  final String label;
+  final bool picked;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final b = context.brand;
+    return SizedBox(
+      height: toolbarHeight,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          foregroundColor: scheme.onSurface,
+          side: BorderSide(color: picked ? scheme.primary : scheme.outlineVariant),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd)),
+        ),
+        icon: Icon(Icons.apartment_outlined, size: 20, color: picked ? scheme.primary : b.textMuted),
+        label: Row(children: [
+          Expanded(child: Text(label, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium)),
+          Icon(Icons.arrow_drop_down, color: b.textMuted),
+        ]),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
