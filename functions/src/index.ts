@@ -50,6 +50,8 @@ import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, sa
 import { PropertyError } from "./domain/property";
 import { makeTenantStatement, unitTenancies } from "./tenantStatements";
 import { checkRange, TenantStatementError } from "./domain/tenantStatement";
+import { answerComplaint, fileComplaint, tenantComplaintAction } from "./complaints";
+import { ComplaintError } from "./domain/complaints";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
@@ -997,6 +999,71 @@ export const listUnitTenancies = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId } = req.data ?? {};
   await requireStatementAccess(req, agencyId, String(unitId ?? ""));
   return { tenancies: await unitTenancies(db, agencyId, String(unitId)).catch(statementErr) };
+});
+
+/** How many statements one tenant may download in an hour (each is a PDF made on the server). */
+const TENANT_STATEMENTS_PER_HOUR = 20;
+
+/**
+ * The tenant's own statement as a PDF, for any months. Only their own tenancy:
+ * the unit and tenancy come from their sign-in, never from what the app sends.
+ */
+export const myTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, from, to } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const t = claims(req);
+  if (!t.leaseId || !t.unitId) throw new HttpsError("permission-denied", "Your sign-in has no tenancy");
+  const left = await takeTry(db, "tenant-statement", req.auth!.uid, TENANT_STATEMENTS_PER_HOUR, 60 * 60_000);
+  if (!left.allowed) {
+    throw new HttpsError("resource-exhausted", `You have downloaded many statements in the last hour. Try again in ${left.waitMinutes} minute${left.waitMinutes === 1 ? "" : "s"}.`);
+  }
+  try {
+    const range = checkRange(from, to);
+    const lease = await db.doc(`agencies/${agencyId}/leases/${t.leaseId}`).get();
+    const name = (lease.get("tenantName") as string | undefined) ?? "the tenant";
+    return await makeTenantStatement(
+      db, agencyId, { unitId: t.unitId, leaseId: t.leaseId, scope: "tenancy", range },
+      { uid: req.auth!.uid, name: `${name} (tenant app)`, role: "tenant" },
+    );
+  } catch (e) {
+    return statementErr(e);
+  }
+});
+
+const complaintErr = (e: unknown) => {
+  if (e instanceof ComplaintError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Complaints one tenant may send in a day: enough for real problems, not a flood. */
+const COMPLAINTS_PER_DAY = 10;
+
+/** A tenant sends a complaint that is not a repair (noise, security, bills, staff...). */
+export const fileTenantComplaint = onCall({ region: REGION }, async (req) => {
+  const { agencyId, category, title, details, officeOnly, photoPaths } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const left = await takeTry(db, "complaint", req.auth!.uid, COMPLAINTS_PER_DAY, 24 * 60 * 60_000);
+  if (!left.allowed) throw new HttpsError("resource-exhausted", "You have sent many complaints today. Call the office if it is urgent.");
+  return fileComplaint(db, agencyId, { uid: req.auth!.uid, ...claims(req), role: "tenant" }, { category, title, details, officeOnly, photoPaths })
+    .catch(complaintErr);
+});
+
+/** The office or caretaker answers a complaint and/or moves it on. */
+export const answerTenantComplaint = onCall({ region: REGION }, async (req) => {
+  const { agencyId, complaintId, status, text } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  const tok = req.auth!.token as { name?: string; email?: string; role?: string };
+  const role = claims(req).role!;
+  const name = role === "caretaker" ? (tok.name || "The caretaker") : (tok.name || "The office");
+  return answerComplaint(db, agencyId, { uid, ...claims(req), role, name }, String(complaintId ?? ""), { status, text }).catch(complaintErr);
+});
+
+/** The tenant adds to their complaint, confirms it is sorted, reopens or withdraws it. */
+export const tenantComplaintReply = onCall({ region: REGION }, async (req) => {
+  const { agencyId, complaintId, action, text } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  return tenantComplaintAction(db, agencyId, { uid: req.auth!.uid, ...claims(req), role: "tenant" }, String(complaintId ?? ""), { action, text })
+    .catch(complaintErr);
 });
 
 /** A statement PDF for one tenancy (current or past) or for every tenant a unit has had. */

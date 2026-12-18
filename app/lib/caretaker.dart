@@ -10,6 +10,7 @@ import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
+import 'complaints.dart';
 import 'repairs.dart';
 import 'vacancies.dart' show StatusActions;
 
@@ -37,6 +38,13 @@ class _CaretakerHomeState extends State<CaretakerHome> {
   final _repairStreams = <String, Stream<QuerySnapshot<Map<String, dynamic>>>>{};
   Stream<QuerySnapshot<Map<String, dynamic>>> _repairs(String p) =>
       _repairStreams[p] ??= agency.collection('repairs').where('propertyId', isEqualTo: p).snapshots();
+  // Complaints the caretaker may see: their building, and not office-only (the rules check both).
+  Query<Map<String, dynamic>> _complaintQuery(String p) => agency
+      .collection('complaints')
+      .where('propertyId', isEqualTo: p)
+      .where('caretakerCanSee', isEqualTo: true)
+      .orderBy('createdAt', descending: true);
+  final _complaintStreams = <String, Stream<QuerySnapshot<Map<String, dynamic>>>>{};
 
   @override
   Widget build(BuildContext context) {
@@ -98,8 +106,11 @@ class _CaretakerHomeState extends State<CaretakerHome> {
           );
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _repairs(_property),
-      builder: (context, rs) {
+      builder: (context, rs) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _complaintStreams[_property] ??= _complaintQuery(_property).snapshots(),
+        builder: (context, cs) {
         final open = (rs.data?.docs ?? []).where((d) => d.data()['status'] == 'open' || d.data()['status'] == 'in_progress').length;
+        final newComplaints = (cs.data?.docs ?? []).where((d) => d.data()['status'] == 'open').length;
         return ResidentShell(
           title: 'Caretaker',
           subtitle: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -113,6 +124,7 @@ class _CaretakerHomeState extends State<CaretakerHome> {
             const ResidentPlace(icon: Icons.door_front_door_outlined, selectedIcon: Icons.door_front_door, label: 'Units'),
             const ResidentPlace(icon: Icons.water_drop_outlined, selectedIcon: Icons.water_drop, label: 'Meters'),
             ResidentPlace(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman, label: 'Repairs', badge: open),
+            ResidentPlace(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Complaints', badge: newComplaints),
           ],
           selected: _tab,
           onSelect: (i) => setState(() => _tab = i),
@@ -122,10 +134,33 @@ class _CaretakerHomeState extends State<CaretakerHome> {
           body: switch (_tab) {
             0 => _Units(key: ValueKey('u$_property'), agency: agency, query: units),
             1 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
-            _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
+            2 => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
+            _ => ResidentPage(
+                key: ValueKey('c$_property'),
+                title: 'Complaints',
+                subtitle: 'From tenants in this building: noise, security, rubbish, services. '
+                    'Complaints about bills or staff go to the office only.',
+                maxWidth: 860,
+                children: [
+                  ComplaintList(
+                    agency: agency,
+                    query: _complaintQuery(_property),
+                    viewer: ComplaintViewer.caretaker,
+                    filter: (c) => c['status'] != 'closed',
+                    emptyWidget: const Panel(
+                      child: FriendlyEmpty(
+                        icon: Icons.forum_outlined,
+                        title: 'No open complaints',
+                        line: 'When a tenant here complains about noise, security or rubbish, it shows here.',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
           },
         );
-      },
+        },
+      ),
     );
   }
 }

@@ -3,6 +3,8 @@ rules_version = '2';
 // Invoice PDFs: office staff and the tenant of that lease read; only Cloud Functions write.
 // Repair photos: uploaded by the tenant or caretaker who reports the repair,
 // under repairs/{agencyId}/{uid}/..., images only, up to 8 MB.
+// Complaint photos: uploaded by the tenant under complaints/{agencyId}/{uid}/...,
+// read only by office staff and that tenant (not the caretaker: some are about them).
 // A demo pass (demoUntil claim, ms) has no rights after it ends.
 service firebase.storage {
   match /b/{bucket}/o {
@@ -25,6 +27,14 @@ service firebase.storage {
     match /repairs/{agencyId}/{uid}/{file} {
       allow read: if live() && request.auth.token.agencyId == agencyId;
       allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId
+        && request.resource.size < 8 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+    match /complaints/{agencyId}/{uid}/{file} {
+      allow read: if live() && request.auth.token.agencyId == agencyId
+        && (request.auth.token.role in ['admin', 'accounts'] || request.auth.uid == uid);
+      allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId
+        && request.auth.token.role == 'tenant'
         && request.resource.size < 8 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
       allow update, delete: if false;
     }
