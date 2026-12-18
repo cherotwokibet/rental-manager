@@ -51,6 +51,8 @@ test("staff are sent the private office link, caretakers the public app", () => 
   assert.equal(siteFor("admin", sites), "https://office.test");
   assert.equal(siteFor("accounts", sites), "https://office.test");
   assert.equal(siteFor("caretaker", sites), "https://app.test");
+  assert.equal(siteFor("caretaker", { ...sites, caretaker: "https://caretakers.test" }), "https://caretakers.test");
+  assert.equal(siteFor("admin", { ...sites, caretaker: "https://caretakers.test" }), "https://office.test");
   const staff = inviteText({ name: "Jane", agencyName: "Graneko", role: "admin", email: "jane@x.co.ke", phone: "+254712345678", appUrl: sites.office });
   assert.match(staff, /Open https:\/\/office\.test and tap "First time\? Set your password"/);
   assert.doesNotMatch(staff, /Sign in with your phone/, "no phone sign-in on the office link");

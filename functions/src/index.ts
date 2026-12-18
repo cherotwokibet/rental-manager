@@ -800,7 +800,9 @@ const appSiteUrl = defineString("APP_SITE_URL", { default: "" });
 const appSite = () => appSiteUrl.value() || `https://${process.env.GCLOUD_PROJECT}.web.app`;
 // The office's private link (staff only). Kept out of anything tenants or caretakers can read.
 const officeSiteUrl = defineString("OFFICE_SITE_URL", { default: "" });
-const sites = () => ({ office: officeSiteUrl.value() || appSite(), resident: appSite() });
+// The caretakers' own app (falls back to the shared tenant and caretaker app).
+const caretakerSiteUrl = defineString("CARETAKER_SITE_URL", { default: "" });
+const sites = () => ({ office: officeSiteUrl.value() || appSite(), resident: appSite(), caretaker: caretakerSiteUrl.value() || appSite() });
 const teamError = (e: unknown) => (e instanceof TeamError ? new HttpsError(e.code, e.message) : e);
 /** Admins of the agency, signed in for real (a demo pass cannot add real accounts). */
 function requireTeamAdmin(req: CallableRequest, agencyId: string) {

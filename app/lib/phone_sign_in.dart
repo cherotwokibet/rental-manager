@@ -2,7 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'main.dart' show demoControls, residentOnly, useEmulators;
+import 'main.dart' show caretakerOnly, demoControls, residentOnly, tenantOnly, useEmulators;
 import 'ui/widgets.dart';
 
 import 'statements.dart' show functions;
@@ -28,7 +28,7 @@ class PhoneSignIn extends StatefulWidget {
 const _demoSite = demoControls && !useEmulators;
 const _demoHint = 'This is the demo: sample numbers get no SMS code. Sign in to the office by email, '
     'then open Demo controls and pick "Sign in as" any tenant or caretaker.'
-    '${residentOnly ? ' Or sign in here with tenant@demo.test or caretaker@demo.test.' : ''}';
+    '${residentOnly ? ' Or sign in here with tenant@demo.test or caretaker@demo.test.' : tenantOnly ? ' Or sign in here with tenant@demo.test.' : caretakerOnly ? ' Or sign in here with caretaker@demo.test.' : ''}';
 
 class _PhoneSignInState extends State<PhoneSignIn> {
   final _phone = TextEditingController();
