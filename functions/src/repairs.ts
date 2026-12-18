@@ -1,5 +1,6 @@
 // Repair tickets reported by tenants and caretakers, handled by the office.
 import { Firestore } from "firebase-admin/firestore";
+import { chargeDamage } from "./damage";
 
 export class RepairError extends Error {}
 
@@ -58,40 +59,66 @@ export async function updateRepair(
 }
 
 /**
- * The office records what a repair cost. The landlord pays it: it becomes an
- * expense for the month, deducted on that month's statement. Each cost line is
- * its own expense (repair-{id}-{n}), so a repair can have parts and labour.
+ * Office staff or the building's caretaker add a charge to a repair. Who pays:
+ * - landlord (default): an expense for the month, deducted on that month's
+ *   statement. Each line is its own expense (repair-{id}-{n}), so a repair can
+ *   have parts and labour. A caretaker's charge always goes on this month.
+ * - tenant: the current tenant of the unit is billed (a damage charge, due with
+ *   their next rent), e.g. when they broke it.
  */
 export async function recordRepairCost(
-  db: Firestore, agencyId: string, by: string, id: string,
-  input: { amountKes?: unknown; description?: unknown; period?: unknown },
+  db: Firestore, agencyId: string, who: string | Reporter, id: string,
+  input: { amountKes?: unknown; description?: unknown; period?: unknown; payer?: unknown },
   today: string,
 ) {
+  const by = typeof who === "string" ? who : who.uid;
+  const role = typeof who === "string" ? "admin" : who.role;
   const amount = Number(input.amountKes);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) throw new RepairError("Enter the cost in shillings (up to 1,000,000)");
   const amountCents = Math.round(amount * 100);
-  const period = input.period ? String(input.period) : today.slice(0, 7);
+  const payer = input.payer === "tenant" ? "tenant" : "landlord";
+  if (input.payer != null && !["tenant", "landlord"].includes(String(input.payer))) throw new RepairError("Who pays: landlord or tenant?");
+  const period = role !== "caretaker" && input.period ? String(input.period) : today.slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw new RepairError("Month must be YYYY-MM");
   const a = db.collection("agencies").doc(agencyId);
   const ref = a.collection("repairs").doc(id);
+  const what = String(input.description ?? "").trim().slice(0, 120);
+
+  const first = await ref.get();
+  if (!first.exists) throw new RepairError("No such repair");
+  if (role === "caretaker" && !((who as Reporter).propertyIds ?? []).includes(first.get("propertyId"))) {
+    throw new RepairError("Not your building");
+  }
+  if (first.get("status") === "cancelled") throw new RepairError("This repair was cancelled");
+
+  let invoiceId: string | null = null;
+  if (payer === "tenant") {
+    if (!what) throw new RepairError("Say what the tenant is paying for");
+    const unit = await a.collection("units").doc(first.get("unitId")).get();
+    const leaseId = unit.get("currentLeaseId") as string | undefined;
+    if (!leaseId) throw new RepairError("Nobody lives in this unit now: the landlord pays");
+    const r = await chargeDamage(db, agencyId, leaseId, [{ description: `${first.get("title")} (${what})`, amountKes: amount }], by)
+      .catch((e: Error) => { throw new RepairError(e.message); });
+    invoiceId = r.invoiceId;
+  }
+
   return db.runTransaction(async (tx) => {
     const r = await tx.get(ref);
-    if (!r.exists) throw new RepairError("No such repair");
-    if (r.get("status") === "cancelled") throw new RepairError("This repair was cancelled");
-    const costs = (r.get("costs") ?? []) as { expenseId: string; amountCents: number }[];
-    const expenseId = `repair-${id}-${costs.length + 1}`;
-    const what = String(input.description ?? "").trim().slice(0, 120);
-    const description = `Repair: ${r.get("title")}${what ? ` (${what})` : ""}`;
+    const costs = (r.get("costs") ?? []) as { expenseId?: string; amountCents: number; payer?: string }[];
     const now = new Date().toISOString();
-    tx.create(a.collection("expenses").doc(expenseId), {
-      landlordId: r.get("landlordId"), unitId: r.get("unitId"), propertyId: r.get("propertyId"), period, description,
-      amountCents, source: "repair", repairId: id, recordedBy: by, recordedAt: now,
-    });
-    const total = costs.reduce((t, c) => t + c.amountCents, 0) + amountCents;
-    tx.update(ref, {
-      costs: [...costs, { expenseId, amountCents, period, description, what: what || null, at: now, by }],
-      totalCostCents: total, updatedAt: now,
-    });
-    return { expenseId, period, totalCostCents: total };
+    const description = `Repair: ${r.get("title")}${what ? ` (${what})` : ""}`;
+    let expenseId: string | null = null;
+    if (payer === "landlord") {
+      expenseId = `repair-${id}-${costs.length + 1}`;
+      tx.create(a.collection("expenses").doc(expenseId), {
+        landlordId: r.get("landlordId"), unitId: r.get("unitId"), propertyId: r.get("propertyId"), period, description,
+        amountCents, source: "repair", repairId: id, recordedBy: by, recordedByRole: role, recordedAt: now,
+      });
+    }
+    const all = [...costs, { expenseId, invoiceId, payer, amountCents, period, description, what: what || null, at: now, by, byRole: role }];
+    const landlordTotal = all.filter((c) => (c.payer ?? "landlord") === "landlord").reduce((t, c) => t + c.amountCents, 0);
+    const tenantTotal = all.filter((c) => c.payer === "tenant").reduce((t, c) => t + c.amountCents, 0);
+    tx.update(ref, { costs: all, totalCostCents: landlordTotal, tenantChargedCents: tenantTotal, updatedAt: now });
+    return { expenseId, invoiceId, payer, period, totalCostCents: landlordTotal, tenantChargedCents: tenantTotal };
   });
 }

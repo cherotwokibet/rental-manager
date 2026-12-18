@@ -606,7 +606,7 @@ class _RepairsState extends State<_Repairs> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
         Text('Repairs', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-        Text('Start a job when you begin, mark it fixed when done. The tenant sees each step.', style: t.bodySmall),
+        Text('Start a job when you begin, mark it fixed when done. The tenant sees each step. Add a charge for parts or labour, or when the tenant must pay.', style: t.bodySmall),
         const SizedBox(height: 12),
         ChipRow<String>(
           options: const {'open': 'To do', 'done': 'Fixed', 'all': 'All'},
@@ -617,6 +617,8 @@ class _RepairsState extends State<_Repairs> {
         RepairList(
           agency: widget.agency,
           canUpdate: true,
+          canCost: true,
+          caretaker: true,
           statuses: switch (_show) {
             'open' => {'open', 'in_progress'},
             'done' => {'done'},

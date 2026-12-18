@@ -30,8 +30,11 @@ class RepairList extends StatefulWidget {
   final Query<Map<String, dynamic>> query;
   final bool canUpdate;
 
-  /// Office staff: see and add what repairs cost (charged to the landlord's statement).
+  /// See and add charges on repairs: the landlord pays (on their statement) or the tenant does.
   final bool canCost;
+
+  /// Caretaker's view: charges go on this month, no month to pick.
+  final bool caretaker;
   final String empty;
 
   /// Shown instead of [empty] when there are no repairs at all.
@@ -45,6 +48,7 @@ class RepairList extends StatefulWidget {
     required this.query,
     this.canUpdate = false,
     this.canCost = false,
+    this.caretaker = false,
     this.empty = 'No repairs.',
     this.emptyWidget,
     this.statuses,
@@ -126,12 +130,25 @@ class _RepairListState extends State<RepairList> {
                         style: t.labelSmall?.copyWith(color: context.brand.textMuted),
                       ),
                       if ((d.data()['photoPaths'] as List?)?.isNotEmpty == true) _Photos(paths: (d['photoPaths'] as List).cast<String>()),
-                      if (canCost)
+                      if (canCost && ((d.data()['costs'] as List?) ?? []).isNotEmpty) ...[
+                        const SizedBox(height: 8),
                         for (final c in ((d.data()['costs'] as List?) ?? []).cast<Map>())
-                          Text(
-                            'Cost${c['what'] != null ? ' (${c['what']})' : ''}: ${kes((c['amountCents'] as num).toInt())} on the ${formatMonth('${c['period']}')} statement',
-                            style: t.bodySmall,
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  c['payer'] == 'tenant' ? Icons.person_outline : Icons.receipt_long_outlined,
+                                  size: 16,
+                                  color: context.brand.textMuted,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(child: Text(chargeLine(c, showWho: !widget.caretaker), style: t.bodySmall)),
+                              ],
+                            ),
                           ),
+                      ],
                       if ((canUpdate && d['status'] != 'done' && d['status'] != 'cancelled') ||
                           (canCost && d['status'] != 'cancelled')) ...[
                         const SizedBox(height: 8),
@@ -155,14 +172,10 @@ class _RepairListState extends State<RepairList> {
                             if (canCost && d['status'] != 'cancelled')
                               TextButton.icon(
                                 icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                                label: Text(
-                                  d.data()['totalCostCents'] == null
-                                      ? 'Add cost'
-                                      : 'Add cost (so far ${kes((d['totalCostCents'] as num).toInt())})',
-                                ),
+                                label: const Text('Add charge'),
                                 onPressed: () => showDialog(
                                   context: context,
-                                  builder: (_) => _CostDialog(agency: agency, repair: d),
+                                  builder: (_) => _CostDialog(agency: agency, repair: d, caretaker: widget.caretaker),
                                 ),
                               ),
                           ],
@@ -177,6 +190,16 @@ class _RepairListState extends State<RepairList> {
       },
     );
   }
+}
+
+/// One charge on a repair, e.g. "Landlord pays KES 1,500 (glass), December statement".
+String chargeLine(Map c, {bool showWho = true}) {
+  final amount = kes((c['amountCents'] as num).toInt());
+  final what = c['what'] != null ? ' (${c['what']})' : '';
+  final who = showWho && c['byRole'] == 'caretaker' ? ' · added by the caretaker' : '';
+  return c['payer'] == 'tenant'
+      ? 'Tenant pays $amount$what, billed with their next rent$who'
+      : 'Landlord pays $amount$what, ${formatMonth('${c['period']}')} statement$who';
 }
 
 String _lower(String day) => day == 'Today' || day == 'Yesterday' ? day.toLowerCase() : 'on $day';
@@ -454,7 +477,8 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
 class _CostDialog extends StatefulWidget {
   final DocumentReference agency;
   final QueryDocumentSnapshot<Map<String, dynamic>> repair;
-  const _CostDialog({required this.agency, required this.repair});
+  final bool caretaker;
+  const _CostDialog({required this.agency, required this.repair, this.caretaker = false});
   @override
   State<_CostDialog> createState() => _CostDialogState();
 }
@@ -468,13 +492,18 @@ class _CostDialogState extends State<_CostDialog> {
       return '${n.year}-${n.month.toString().padLeft(2, '0')}';
     }(),
   );
+  String _payer = 'landlord';
   bool _busy = false;
   String? _error;
 
   Future<void> _save() async {
     final amount = num.tryParse(_amount.text.trim().replaceAll(',', ''));
-    if (amount == null) {
-      setState(() => _error = 'Enter the cost in shillings');
+    if (amount == null || amount <= 0) {
+      setState(() => _error = 'Enter the amount in shillings');
+      return;
+    }
+    if (_payer == 'tenant' && _what.text.trim().isEmpty) {
+      setState(() => _error = 'Say what the tenant is paying for');
       return;
     }
     setState(() {
@@ -487,9 +516,22 @@ class _CostDialogState extends State<_CostDialog> {
         'repairId': widget.repair.id,
         'amountKes': amount,
         'description': _what.text.trim(),
-        'period': _period.text.trim(),
+        'payer': _payer,
+        if (!widget.caretaker) 'period': _period.text.trim(),
       });
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              _payer == 'tenant'
+                  ? 'Added: the tenant is billed ${kes((amount * 100).round())} with their next rent.'
+                  : 'Added: ${kes((amount * 100).round())} for the landlord.',
+            ),
+          ),
+        );
+      }
     } on FirebaseFunctionsException catch (e) {
       setState(() => _error = e.message ?? e.code);
     } finally {
@@ -499,36 +541,79 @@ class _CostDialogState extends State<_CostDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final r = widget.repair.data();
+    final costs = ((r['costs'] as List?) ?? []).cast<Map>();
+    final note = switch ((_payer, widget.caretaker)) {
+      ('tenant', _) => 'Billed to the tenant now, due with their next rent. They see it on their statement.',
+      ('landlord', true) => 'Deducted from what the landlord gets for this month. The office sees it on the repair.',
+      _ => 'Deducted on the landlord\'s statement for the month below.',
+    };
     return AlertDialog(
-      title: Text('Cost: ${widget.repair['unitId']} · ${widget.repair['title']}'),
+      title: const Text('Add a charge'),
       content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Paid by the landlord: deducted on their statement for the month below.', style: Theme.of(context).textTheme.bodySmall),
-            TextField(
-              controller: _amount,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Cost', prefixText: 'KES '),
-            ),
-            TextField(
-              controller: _what,
-              decoration: const InputDecoration(labelText: 'What for (e.g. parts, labour)'),
-            ),
-            MonthField(label: 'Statement month', value: _period.text, onChanged: (v) => setState(() => _period.text = v)),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CodeBadge('${r['unitId']}'),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('${r['title']}', style: t.titleSmall)),
+                ],
               ),
-          ],
+              if (costs.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text('Already added', style: t.labelMedium),
+                for (final c in costs) Text(chargeLine(c, showWho: !widget.caretaker), style: t.bodySmall),
+              ],
+              const SizedBox(height: 14),
+              Text('Who pays?', style: t.labelLarge),
+              const SizedBox(height: 6),
+              ChipRow<String>(
+                options: const {'landlord': 'Landlord', 'tenant': 'Tenant'},
+                selected: _payer,
+                onSelected: (v) => setState(() {
+                  _payer = v;
+                  _error = null;
+                }),
+              ),
+              const SizedBox(height: 6),
+              Text(note, style: t.bodySmall?.copyWith(color: context.brand.textMuted)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _amount,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Amount', prefixText: 'KES '),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _what,
+                decoration: InputDecoration(
+                  labelText: _payer == 'tenant' ? 'What for' : 'What for (optional)',
+                  hintText: _payer == 'tenant' ? 'e.g. broken window pane' : 'e.g. parts, labour, plumber',
+                ),
+              ),
+              if (!widget.caretaker && _payer == 'landlord') ...[
+                const SizedBox(height: 8),
+                MonthField(label: 'Statement month', value: _period.text, onChanged: (v) => setState(() => _period.text = v)),
+              ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+        FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Adding…' : 'Add charge')),
       ],
     );
   }

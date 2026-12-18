@@ -444,11 +444,15 @@ export const updateRepairTicket = onCall({ region: REGION }, async (req) => {
   return updateRepair(db, agencyId, { uid, ...claims(req), role: claims(req).role! }, String(repairId), { status, note }).catch(repairErr);
 });
 
-/** Office staff record what a repair cost; it is deducted on the landlord's statement for that month. */
+/**
+ * Office staff or the building's caretaker add a charge to a repair: the landlord
+ * pays (deducted on their statement) or the current tenant does (billed with rent).
+ */
 export const addRepairCost = onCall({ region: REGION }, async (req) => {
-  const { agencyId, repairId, amountKes, description, period: p } = req.data ?? {};
-  const uid = requireStaff(req, agencyId);
-  return recordRepairCost(db, agencyId, uid, String(repairId), { amountKes, description, period: p }, nairobiDate(new Date()))
+  const { agencyId, repairId, amountKes, description, period: p, payer } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  const who = { uid, ...claims(req), role: claims(req).role! };
+  return recordRepairCost(db, agencyId, who, String(repairId), { amountKes, description, period: p, payer }, nairobiDate(new Date()))
     .catch(repairErr);
 });
 
