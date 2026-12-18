@@ -193,13 +193,7 @@ class _TooMany extends StatelessWidget {
 Future<Set<String>?> pickBuildings(BuildContext context, List<BuildingOption> options, Set<String> selected) {
   final body = _MultiBuildingPicker(options: options, selected: selected);
   if (isPhone(context)) {
-    return showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.9, child: body),
-    );
+    return showAppSheet<Set<String>>(context, heightFactor: 0.9, builder: (_) => body);
   }
   return showDialog<Set<String>>(
     context: context,

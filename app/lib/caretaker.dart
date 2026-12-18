@@ -8,6 +8,7 @@ import 'caretaker_view.dart';
 import 'models.dart';
 import 'ui/building_picker.dart' show pickBuilding, BuildingChoice;
 import 'tenant_statement.dart' show showStatementMaker;
+import 'board.dart' show LiveUnit;
 import 'ui/date_picker.dart' show formatMonth, formatDay;
 import 'ui/format.dart';
 import 'ui/theme.dart';
@@ -325,12 +326,12 @@ class _UnitsState extends State<_Units> {
     );
   }
 
-  void _unitSheet(BuildContext context, Unit u) {
+  /// The unit's sheet follows the unit live, so after a status change its
+  /// buttons and label update at once and the same change can't be sent twice.
+  void _unitSheet(BuildContext context, Unit unit) {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
-    showAdaptiveSheet(
-      context,
-      builder: (_) => SafeArea(
+    showAdaptiveSheet(context, builder: (_) => LiveUnit(unit: unit, agency: widget.agency, builder: (u) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(
@@ -407,7 +408,7 @@ class _UnitsState extends State<_Units> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 

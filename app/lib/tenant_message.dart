@@ -19,14 +19,11 @@ import 'ui/widgets.dart';
 Future<void> openTenantMessage(BuildContext context, DocumentReference agency, Unit unit) {
   final body = TenantMessageSheet(agency: agency, unit: unit);
   if (isPhone(context)) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
+    return showAppSheet(
+      context,
       builder: (c) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
-        child: SizedBox(height: MediaQuery.sizeOf(c).height * 0.92, child: body),
+        child: SizedBox(height: MediaQuery.sizeOf(c).height * 0.92 - 48, child: body),
       ),
     );
   }

@@ -541,7 +541,7 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     if (_sent) {
-      return AlertDialog(
+      return AppDialog(
         title: const Text('Check your email'),
         content: SizedBox(
           width: 420,
@@ -557,7 +557,7 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
         actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
       );
     }
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Set your password'),
       content: SizedBox(
         width: 420,

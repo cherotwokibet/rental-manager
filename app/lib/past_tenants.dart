@@ -481,7 +481,7 @@ class _FormerTenantSmsDialogState extends State<FormerTenantSmsDialog> {
     final n = widget.tenancies.length;
     final ex = widget.tenancies.first;
     final first = (ex.tenantName ?? 'Tenant').split(' ').first;
-    return AlertDialog(
+    return AppDialog(
       title: Text(n == 1 ? 'Ask ${ex.tenantName ?? 'them'} to pay' : 'SMS $n past tenants who owe'),
       content: SizedBox(
         width: 480,
