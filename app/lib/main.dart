@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'email_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -257,6 +258,8 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _phoneMode = false;
 
   Future<void> _signIn() async {
+    if (!looksLikeEmail(_email.text)) return setState(() => _error = 'Enter your email address.');
+    if (_password.text.isEmpty) return setState(() => _error = 'Enter your password. First time here? Tap "Set your password".');
     setState(() {
       _busy = true;
       _error = null;
@@ -265,7 +268,8 @@ class _SignInScreenState extends State<SignInScreen> {
       await FirebaseAuth.instance
           .signInWithEmailAndPassword(email: _email.text.trim(), password: _password.text);
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      final hint = suggestEmail(_email.text);
+      setState(() => _error = signInErrorText(e.code, tenantApp: tenantOnly || residentOnly) + (hint == null ? '' : ' Did you mean $hint?'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -485,8 +489,8 @@ class SetPasswordDialog extends StatefulWidget {
 
 class _SetPasswordDialogState extends State<SetPasswordDialog> {
   late final _email = TextEditingController(text: widget.email);
-  bool _busy = false, _sent = false;
-  String? _error;
+  bool _busy = false, _sent = false, _confirmed = false;
+  String? _error, _suggestion;
 
   @override
   void dispose() {
@@ -495,31 +499,39 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
   }
 
   Future<void> _send() async {
-    final email = _email.text.trim();
-    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(email)) return setState(() => _error = 'Enter the email address the office added you with.');
+    final email = _email.text.trim().toLowerCase();
+    if (!looksLikeEmail(email)) return setState(() => _error = 'Enter the email address the office has for you.');
     setState(() {
       _busy = true;
       _error = null;
+      _suggestion = null;
     });
     try {
-      // A tenant signs in with the email the office put on their tenancy: the server makes
-      // sure that email has a tenant account before Firebase sends the link.
-      if (!officeOnly && !caretakerOnly) {
-        try {
-          await FirebaseFunctions.instanceFor(region: 'africa-south1').httpsCallable('prepareTenantPassword').call({'email': email});
-        } catch (_) {
-          // The reset email is still worth trying (staff accounts need nothing from the server).
-        }
+      // First ask whether the email is on file (a staff account, or the contact email on a
+      // current tenancy; a tenant's email gets its account here), so a typo is caught
+      // instead of a link going nowhere. The server limits how often one caller may ask.
+      bool? found;
+      try {
+        final r = await FirebaseFunctions.instanceFor(region: 'africa-south1').httpsCallable('prepareTenantPassword').call({'email': email});
+        found = (r.data as Map?)?['found'] as bool?;
+      } on FirebaseFunctionsException catch (e) {
+        if (e.code == 'resource-exhausted' || e.code == 'invalid-argument') return setState(() => _error = e.message);
+        // Any other failure: still try the reset email below.
+      }
+      if (found == false) {
+        return setState(() {
+          _error = 'We could not find $email. Check the spelling, or ask your agency office which email they have for you.'
+              '${officeOnly ? '' : ' You can also sign in with your phone.'}';
+          _suggestion = suggestEmail(email);
+        });
       }
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      setState(() => _sent = true);
+      setState(() {
+        _sent = true;
+        _confirmed = found == true;
+      });
     } on FirebaseAuthException catch (e) {
-      // Do not say whether an account exists: the same answer either way.
-      if (e.code == 'user-not-found') {
-        setState(() => _sent = true);
-      } else {
-        setState(() => _error = e.code == 'too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message ?? e.code));
-      }
+      setState(() => _error = e.code == 'too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message ?? e.code));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -534,8 +546,11 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
         content: SizedBox(
           width: 420,
           child: Text(
-            'If ${_email.text.trim()} has an account, we have emailed it a link to choose your password. '
-            'It can take a minute; look in Spam too. Then come back here and sign in.',
+            _confirmed
+                ? 'We have emailed a link to ${_email.text.trim().toLowerCase()} to choose your password. '
+                    'It can take a minute; look in Spam too. Then come back here and sign in.'
+                : 'If ${_email.text.trim()} has an account, we have emailed it a link to choose your password. '
+                    'It can take a minute; look in Spam too. Then come back here and sign in.',
             style: t.bodyMedium,
           ),
         ),
@@ -560,12 +575,26 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
             autofocus: true,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline, size: 20)),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = _suggestion = null);
+            },
             onSubmitted: (_) => _send(),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            Text(_error!, key: const Key('set-password-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
+          if (_suggestion != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _email.text = _suggestion!;
+                  _error = _suggestion = null;
+                }),
+                child: Text('Did you mean $_suggestion?'),
+              ),
+            ),
         ]),
       ),
       actions: [
