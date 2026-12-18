@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/building_picker.dart';
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -82,15 +83,15 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
     return Map.fromEntries(m.entries.toList()..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase())));
   }
 
-  Widget _open(String key, VoidCallback onPressed, {bool filled = false}) {
+  Widget _open(String key, VoidCallback onPressed, {bool filled = false, double width = 88}) {
     final busy = widget.busyKey;
     if (busy == key) {
-      return const SizedBox(width: 88, height: 36, child: Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))));
+      return SizedBox(width: width, height: 36, child: const Center(child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))));
     }
     final tap = busy != null ? null : onPressed;
     final child = const Text('Open');
     return SizedBox(
-      width: 88,
+      width: width,
       child: filled
           ? FilledButton(key: Key('demo-as-$key'), onPressed: tap, child: child)
           : OutlinedButton(key: Key('demo-as-$key'), onPressed: tap, child: child),
@@ -150,6 +151,7 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
     final filters = Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
       SizedBox(
         width: isPhone(context) ? double.infinity : 300,
+        height: toolbarHeight,
         child: TextField(
           key: const Key('demo-tenant-search'),
           decoration: toolbarInput(context, icon: Icons.search, hint: 'Unit code, tenant or building'),
@@ -177,17 +179,48 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
       final owed = u.balance.totalCents;
       final color = owed > 0 ? ageingColor(u.balance.ageing(DateTime.now())) : (owed < 0 ? b.info : b.success);
       final money = owed > 0 ? 'Owes ${kes(owed)}' : (owed < 0 ? '${kes(-owed)} credit' : 'Paid up');
-      return ListRow(
-        leading: CodeBadge(u.code, width: 72),
-        title: u.tenantName ?? 'Tenant',
-        subtitle: [u.propertyName, if (u.status == 'notice') 'Notice given'].join(' · '),
-        onTap: widget.busyKey != null ? null : () => widget.onOpen('tenant-${u.leaseId}', as: 'tenant', leaseId: u.leaseId),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(money, style: t.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
-          const SizedBox(width: 10),
-          _open('tenant-${u.leaseId}', () => widget.onOpen('tenant-${u.leaseId}', as: 'tenant', leaseId: u.leaseId)),
-        ]),
-      );
+      final key = 'tenant-${u.leaseId}';
+      void open() => widget.onOpen(key, as: 'tenant', leaseId: u.leaseId);
+      final building = [u.propertyName, if (u.status == 'notice') 'Notice given'].join(' · ');
+      return LayoutBuilder(builder: (context, c) {
+        if (c.maxWidth >= 440) {
+          return ListRow(
+            leading: CodeBadge(u.code, width: 72),
+            title: u.tenantName ?? 'Tenant',
+            subtitle: building,
+            onTap: widget.busyKey != null ? null : open,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(money, style: t.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 10),
+              _open(key, open),
+            ]),
+          );
+        }
+        // Narrow: the name gets the width, what they owe goes under it.
+        return InkWell(
+          onTap: widget.busyKey != null ? null : open,
+          borderRadius: BorderRadius.circular(b.radiusSm),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: Row(children: [
+              CodeBadge(u.code, width: 64),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(u.tenantName ?? 'Tenant',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w600)),
+                  Text(building, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+                  Text(money, style: t.bodySmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              _open(key, open, width: 72),
+            ]),
+          ),
+        );
+      });
     }
 
     final tenantsCol = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -264,27 +297,22 @@ class _BuildingField extends StatelessWidget {
   final String emptyLabel;
   final bool allowAll;
 
+  /// The same searchable picker as the Units and Vacancies pages, so it
+  /// matches the search box beside it and still works with hundreds of buildings.
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, c) => DropdownMenu<String>(
-          key: ValueKey('building-$value'),
-          width: c.maxWidth,
-          initialSelection: value ?? (allowAll ? '' : null),
-          hintText: emptyLabel,
-          enableFilter: true,
-          requestFocusOnTap: true,
-          menuHeight: 320,
-          leadingIcon: const Icon(Icons.apartment_outlined, size: 20),
-          inputDecorationTheme: InputDecorationThemeData(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(context.brand.radiusMd)),
-          ),
-          dropdownMenuEntries: [
-            if (allowAll) const DropdownMenuEntry(value: '', label: 'All buildings'),
-            for (final e in buildings.entries) DropdownMenuEntry(value: e.key, label: e.value),
-          ],
-          onSelected: (v) => onChanged(v == null || v.isEmpty ? null : v),
-        ),
+  Widget build(BuildContext context) => BuildingButton(
+        label: value == null ? emptyLabel : (buildings[value] ?? emptyLabel),
+        picked: value != null,
+        onPressed: () async {
+          final picked = await pickBuilding(
+            context,
+            [for (final e in buildings.entries) BuildingChoice(id: e.key, name: e.value, detail: '')],
+            value,
+            allDetail: allowAll ? '${buildings.length} buildings' : 'Pick one building',
+          );
+          if (picked == null) return;
+          if (picked.isEmpty && !allowAll) return;
+          onChanged(picked.isEmpty ? null : picked);
+        },
       );
 }
