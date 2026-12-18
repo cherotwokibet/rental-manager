@@ -224,7 +224,7 @@ class _CommissionDialogState extends State<CommissionDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Commission: ${widget.landlord.data()['name']}'),
       content: SizedBox(
         width: 380,
@@ -311,7 +311,7 @@ class _ContactDialogState extends State<ContactDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return AppDialog(
       title: Text('Statement email: ${widget.landlord.data()['name']}'),
       content: SizedBox(
         width: 380,
