@@ -53,3 +53,70 @@ export async function claimTenancy(
   await auth.setCustomUserClaims(uid, { agencyId: pick.agencyId, role: "tenant", leaseId: pick.leaseId, unitId: pick.unitId });
   return { status: "linked", choice: pick };
 }
+
+// ---------------------------------------------------------------------------
+// Email sign-in for tenants. The email is the contact email that office staff
+// set on the tenancy (tenants/{id}.email); a tenant cannot set it themselves.
+// "Set your password" first calls prepareTenantEmail, which makes sure an
+// account exists for that email with the tenant's claims; then Firebase emails
+// the reset link. The answer is the same whether or not the email is on file.
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export async function findTenanciesByEmail(db: Firestore, email: string): Promise<TenancyChoice[]> {
+  const tenants = await db.collectionGroup("tenants").where("email", "==", email).get();
+  const out: TenancyChoice[] = [];
+  for (const t of tenants.docs) {
+    const agency = t.ref.parent.parent!;
+    const leases = await agency.collection("leases").where("tenantId", "==", t.id).where("status", "==", "active").get();
+    if (!leases.size) continue;
+    const name = (await agency.get()).get("name") ?? null;
+    for (const l of leases.docs) out.push({ agencyId: agency.id, agencyName: name, leaseId: l.id, unitId: l.get("unitId") });
+  }
+  return out.sort((a, b) => a.unitId.localeCompare(b.unitId));
+}
+
+export type PrepareResult = "created" | "linked" | "unchanged" | "staff" | "none";
+
+/**
+ * Before the password email: give the tenant whose tenancy carries this email an
+ * account (created if missing) with tenant claims. Staff accounts are never touched.
+ * With two current tenancies on one email, the first unit (by code) is used.
+ */
+export async function prepareTenantEmail(db: Firestore, auth: Auth, rawEmail: unknown): Promise<PrepareResult> {
+  const email = String(rawEmail ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 200) return "none";
+  const choices = await findTenanciesByEmail(db, email);
+  if (!choices.length) return "none";
+  const pick = choices[0];
+  const claims = { agencyId: pick.agencyId, role: "tenant", leaseId: pick.leaseId, unitId: pick.unitId };
+  const existing = await auth.getUserByEmail(email).catch((e) => {
+    if ((e as { code?: string }).code === "auth/user-not-found") return null;
+    throw e;
+  });
+  if (!existing) {
+    const u = await auth.createUser({ email, emailVerified: false });
+    await auth.setCustomUserClaims(u.uid, claims);
+    return "created";
+  }
+  const c = (existing.customClaims ?? {}) as Record<string, unknown>;
+  if (c.role && c.role !== "tenant") return "staff";
+  if (c.role === "tenant" && c.agencyId === claims.agencyId && c.leaseId === claims.leaseId && c.unitId === claims.unitId) return "unchanged";
+  await auth.setCustomUserClaims(existing.uid, claims);
+  return "linked";
+}
+
+/**
+ * When the office changes or removes a tenant's email, the account for the old
+ * email stops opening that tenancy (its tenant claims go, sessions end).
+ */
+export async function retireTenantEmail(auth: Auth, oldEmail: string | null | undefined, agencyId: string, leaseId: string): Promise<boolean> {
+  if (!oldEmail) return false;
+  const u = await auth.getUserByEmail(oldEmail).catch(() => null);
+  if (!u) return false;
+  const c = (u.customClaims ?? {}) as Record<string, unknown>;
+  if (c.role !== "tenant" || c.agencyId !== agencyId || c.leaseId !== leaseId) return false;
+  await auth.setCustomUserClaims(u.uid, null);
+  await auth.revokeRefreshTokens(u.uid);
+  return true;
+}

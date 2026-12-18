@@ -11,6 +11,8 @@ import { generateInvoices } from "./invoicing";
 import { formatKes } from "./domain/ledger";
 import { isEmail, monthName } from "./domain/statementEmail";
 import { normalisePhone } from "./domain/lease";
+import type { Auth } from "firebase-admin/auth";
+import { retireTenantEmail } from "./tenantLogin";
 import { payAccount } from "./domain/formerTenants";
 import { lateFeeText, termsFromDocs } from "./domain/charges";
 import {
@@ -254,6 +256,7 @@ export async function setInvoiceDay(db: Firestore, agencyId: string, landlordId:
 /** A tenant's phone and email, for SMS and emailed invoices. */
 export async function setTenantContact(
   db: Firestore, agencyId: string, leaseId: string, input: { phone?: unknown; email?: unknown }, by: string,
+  auth?: Auth,
 ) {
   const a = db.collection("agencies").doc(agencyId);
   const lease = await a.collection("leases").doc(leaseId).get();
@@ -266,6 +269,9 @@ export async function setTenantContact(
   if (raw && !isEmail(raw)) throw new InvoiceSettingError(`Not an email address: ${raw}`);
   const others = ((t.get("phones") as string[] | undefined) ?? []).filter((p) => p !== phone);
   await tref.update({ phones: [phone, ...others], email: raw || null, contactUpdatedBy: by, contactUpdatedAt: new Date().toISOString() });
+  // The tenant signs in with this email: an account for the old one stops opening this tenancy.
+  const old = (t.get("email") as string | null | undefined) ?? null;
+  if (auth && old && old !== (raw || null)) await retireTenantEmail(auth, old, agencyId, leaseId);
   return { phone, email: raw || null };
 }
 

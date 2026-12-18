@@ -730,7 +730,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
                       labelText: 'Email (optional)', hintText: 'for invoice PDFs', prefixIcon: Icon(Icons.mail_outline, size: 20)),
                 ),
                 const SizedBox(height: 8),
-                Text('Monthly invoices go by SMS to the phone and, with the PDF, to the email.', style: t.bodySmall),
+                Text('Monthly invoices go by SMS to the phone and, with the PDF, to the email. The tenant can sign in to the tenant app with either: with the email, they tap "Set your password" the first time.', style: t.bodySmall),
                 if (_error != null) Text(_error!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
               ]),
       ),

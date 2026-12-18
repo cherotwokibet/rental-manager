@@ -32,7 +32,7 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
-import { claimTenancy, TenancyError } from "./tenantLogin";
+import { claimTenancy, prepareTenantEmail, TenancyError } from "./tenantLogin";
 import { changePass, createPass, openPass, PassError, sweepPasses } from "./demoPass";
 import { CallerToken, DemoAsError, demoSignInAs } from "./demoSignIn";
 import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
@@ -461,6 +461,20 @@ export const linkMyTenancy = onCall({ region: REGION }, async (req) => {
     .catch((e) => { if (e instanceof TenancyError) throw new HttpsError("failed-precondition", e.message); throw e; });
 });
 
+/**
+ * "Set your password" on the tenant app, before Firebase sends the reset email:
+ * if office staff put this email on a current tenancy, make sure it has a tenant
+ * account. Same answer whatever the email, so it tells nobody who is a tenant.
+ */
+export const prepareTenantPassword = onCall({ region: REGION }, async (req) => {
+  try {
+    await prepareTenantEmail(db, getAuth(), req.data?.email);
+  } catch (e) {
+    logger.error("prepareTenantPassword", e);
+  }
+  return { ok: true };
+});
+
 /** The tenant's paybill and account number, so the app can show how to pay. */
 export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
   const { agencyId } = req.data ?? {};
@@ -579,7 +593,7 @@ export const resendInvoice = onCall({ region: REGION, secrets: [atApiKey] }, asy
 export const updateTenantContact = onCall({ region: REGION }, async (req) => {
   const { agencyId, leaseId, phone, email } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid).catch(invoiceErr);
+  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid, getAuth()).catch(invoiceErr);
 });
 
 /** Office: one SMS to the tenants picked (by lease), with {name}, {unit}, {balance}, {paybill} filled in. */
