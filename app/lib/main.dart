@@ -254,7 +254,9 @@ class _SignInScreenState extends State<SignInScreen> {
   final _password = TextEditingController(text: useEmulators ? 'pilot-dev-only' : '');
   String? _error;
   bool _busy = false;
-  bool _phoneMode = false;
+  // Tenants sign in only with the phone number on their lease: they have no email login
+  // (the demo keeps one for tenant@demo.test, behind "Demo: sign in with email").
+  bool _phoneMode = tenantOnly;
 
   Future<void> _signIn() async {
     setState(() {
@@ -273,7 +275,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_phoneMode) return PhoneSignIn(onBack: () => setState(() => _phoneMode = false));
+    if (_phoneMode) return PhoneSignIn(onBack: tenantOnly && !demoControls ? null : () => setState(() => _phoneMode = false));
     final theme = Theme.of(context);
     final t = theme.textTheme;
     final b = context.brand;
@@ -289,7 +291,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   : residentOnly
                       ? 'Caretakers with an email sign in here. Tenants: use your phone below.'
                       : tenantOnly
-                          ? 'Use your phone below, with the number on your lease. An email works too if the office gave you one.'
+                          ? 'Demo only: sign in as tenant@demo.test. Real tenants sign in with their phone.'
                           : caretakerOnly
                               ? 'Sign in with the email from your invite, or with your phone below.'
                               : 'Sign in to manage units, rent and repairs.',
