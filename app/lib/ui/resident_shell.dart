@@ -373,9 +373,8 @@ class ResponsiveTiles extends StatelessWidget {
 /// Opens [builder] as a bottom sheet on phones and as a centred dialog with a
 /// close button on wide screens, so a form never stretches across a laptop.
 Future<T?> showAdaptiveSheet<T>(BuildContext context, {required WidgetBuilder builder, double maxWidth = 540}) {
-  if (isPhone(context)) {
-    return showModalBottomSheet<T>(context: context, isScrollControlled: true, useSafeArea: true, builder: builder);
-  }
+  // Phones: the shared bottom sheet with its drag handle and close (X) button.
+  if (isPhone(context)) return showAppSheet<T>(context, builder: builder);
   return showDialog<T>(
     context: context,
     builder: (c) => Dialog(

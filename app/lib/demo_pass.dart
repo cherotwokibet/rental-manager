@@ -782,7 +782,7 @@ class _NewPassDialogState extends State<NewPassDialog> {
     final invite = _invite;
     if (invite != null) {
       final wa = _wa;
-      return AlertDialog(
+      return AppDialog(
         title: const Text('Send them this'),
         content: SizedBox(
           width: 520,
@@ -839,7 +839,7 @@ class _NewPassDialogState extends State<NewPassDialog> {
         ],
       );
     }
-    return AlertDialog(
+    return AppDialog(
       title: const Text('New demo pass'),
       content: SizedBox(
         width: 480,

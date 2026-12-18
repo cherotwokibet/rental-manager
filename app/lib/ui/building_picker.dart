@@ -22,12 +22,7 @@ Future<String?> pickBuilding(BuildContext context, List<BuildingChoice> building
   final sorted = [...buildings]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   final body = _BuildingPicker(buildings: sorted, current: current, allDetail: allDetail);
   if (isPhone(context)) {
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.8, child: body),
-    );
+    return showAppSheet<String>(context, builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.8 - 48, child: body));
   }
   return showDialog<String>(
     context: context,
@@ -75,7 +70,10 @@ class _BuildingPickerState extends State<_BuildingPicker> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Choose a building', style: t.titleLarge),
+        Row(children: [
+          Expanded(child: Text('Choose a building', style: t.titleLarge)),
+          if (!isPhone(context)) const PopupCloseButton(),
+        ]),
         const SizedBox(height: 12),
         TextField(
           autofocus: !isPhone(context),

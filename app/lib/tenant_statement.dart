@@ -30,13 +30,7 @@ Future<void> showStatementMaker(
 }) {
   final body = StatementMaker(agencyId: agencyId, unitId: unitId, leaseId: leaseId, wholeUnit: wholeUnit);
   if (isPhone(context)) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => SingleChildScrollView(child: body),
-    );
+    return showAppSheet(context, builder: (_) => SingleChildScrollView(child: body));
   }
   return showDialog(
     context: context,
@@ -143,7 +137,7 @@ class _StatementMakerState extends State<StatementMaker> {
               Expanded(
                 child: Text('Statement for ${widget.unitId}', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
               ),
-              IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              if (!isPhone(context)) const PopupCloseButton(),
             ],
           ),
           Padding(
