@@ -6,12 +6,13 @@
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'units_board_view.dart' show ageingColor;
 
-/// How many tenants are listed before "type to find the others".
-const demoPeopleShown = 8;
+/// Tenants on one page of the picker (two columns of 5 on wide screens).
+const demoPeopleShown = 10;
 
 /// Up to this many buildings get a caretaker row each; above it, a building search.
 const demoCaretakerRowsUpTo = 6;
@@ -71,7 +72,7 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
   String? _property;
   String? _caretakerProperty;
   DemoTenantFilter _filter = DemoTenantFilter.all;
-  bool _more = false;
+  final _paging = Paging('demo-people', size: demoPeopleShown);
 
   Map<String, String> get _buildings {
     final m = <String, String>{};
@@ -103,7 +104,9 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
     final buildings = _buildings;
     final tenants = widget.units.where((u) => u.leaseId != null).length;
     final found = matchTenants(widget.units, query: _q, propertyId: _property, filter: _filter);
-    final shown = _more ? found.take(demoPeopleShown * 5).toList() : found.take(demoPeopleShown).toList();
+    _paging.watch((_q.trim().toLowerCase(), _property, _filter));
+    final page = _paging.slice(found);
+    final shown = page.items;
 
     // Caretakers: every building in one tap, or one building (rows when few, a search when many).
     final caretakers = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -150,10 +153,7 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
         child: TextField(
           key: const Key('demo-tenant-search'),
           decoration: toolbarInput(context, icon: Icons.search, hint: 'Unit code, tenant or building'),
-          onChanged: (v) => setState(() {
-            _q = v;
-            _more = false;
-          }),
+          onChanged: (v) => setState(() => _q = v),
         ),
       ),
       SizedBox(
@@ -163,19 +163,13 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
           value: _property,
           emptyLabel: 'All buildings',
           allowAll: true,
-          onChanged: (v) => setState(() {
-            _property = v;
-            _more = false;
-          }),
+          onChanged: (v) => setState(() => _property = v),
         ),
       ),
       ChipRow<DemoTenantFilter>(
         options: const {DemoTenantFilter.all: 'All', DemoTenantFilter.arrears: 'Owe money', DemoTenantFilter.credit: 'In credit'},
         selected: _filter,
-        onSelected: (f) => setState(() {
-          _filter = f;
-          _more = false;
-        }),
+        onSelected: (f) => setState(() => _filter = f),
       ),
     ]);
 
@@ -196,7 +190,6 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
       );
     }
 
-    final rest = found.length - shown.length;
     final tenantsCol = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _Heading('Tenant app', '$tenants tenant${tenants == 1 ? '' : 's'}'),
       filters,
@@ -213,15 +206,16 @@ class _DemoPeopleViewState extends State<DemoPeopleView> {
           final w = (c.maxWidth - (cols - 1) * 24) / cols;
           return Wrap(spacing: 24, children: [for (final u in shown) SizedBox(width: w, child: tenantRow(u))]);
         }),
-      if (rest > 0)
+      if (page.needsPager)
         Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-            Text('Showing ${shown.length} of ${found.length}. Search to find the others.',
-                key: const Key('demo-tenant-count'), style: t.bodySmall?.copyWith(color: b.textMuted)),
-            if (!_more && found.length > demoPeopleShown)
-              TextButton(onPressed: () => setState(() => _more = true), child: Text('Show ${(found.length - shown.length).clamp(0, demoPeopleShown * 4)} more')),
-          ]),
+          padding: const EdgeInsets.only(top: 4),
+          child: PagerBar(
+            key: const Key('demo-tenant-pager'),
+            slice: page,
+            noun: 'tenants',
+            dense: true,
+            onPage: (p) => setState(() => _paging.go('', p)),
+          ),
         ),
     ]);
 

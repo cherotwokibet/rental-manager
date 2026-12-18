@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import 'models.dart';
 import 'ui/format.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -350,13 +351,19 @@ class _InboxViewState extends State<InboxView> {
                   },
           ),
         ),
-      for (final i in list)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: switch (_tab) {
-            InboxTab.open => _openCard(context, i),
-            _ => _doneCard(context, i),
-          },
+      if (list.isNotEmpty)
+        PagedColumn(
+          id: 'inbox',
+          items: list,
+          noun: 'payments',
+          signature: (_tab, _q, _strongOnly),
+          itemBuilder: (context, i, _) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: switch (_tab) {
+              InboxTab.open => _openCard(context, i),
+              _ => _doneCard(context, i),
+            },
+          ),
         ),
     ]);
   }

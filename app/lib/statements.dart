@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models.dart';
 import 'invoices.dart' show openTenantSms;
 import 'ui/date_picker.dart';
+import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -392,9 +393,12 @@ class MessagesScreen extends StatelessWidget {
           if (docs.isNotEmpty)
             Panel(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Column(children: [
-                for (final (i, d) in docs.indexed) ...[
-                  if (i > 0) const Divider(height: 1),
+              child: PagedColumn(
+                id: 'messages',
+                items: docs,
+                noun: 'messages',
+                separator: const Divider(height: 1),
+                itemBuilder: (context, d, i) =>
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -451,8 +455,7 @@ class MessagesScreen extends StatelessWidget {
                       ),
                     ]),
                   ),
-                ],
-              ]),
+              ),
             ),
         ]);
       },
