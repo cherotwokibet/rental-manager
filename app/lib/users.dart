@@ -215,7 +215,8 @@ class _UsersScreenState extends State<UsersScreen> {
               Expanded(
                 child: Text(
                   'Tenants are not added here: they sign in with "Sign in with your phone", using the number on their lease, '
-                  'and see only their own home. Their number comes from the Let unit form (or the import).',
+                  'and see only their own home. Their number comes from the Let unit form (or the import). '
+                  'Tenants and caretakers use the tenant app link; office staff get this private office link in their invite.',
                   style: t.bodyMedium,
                 ),
               ),
@@ -351,6 +352,9 @@ class _UserDialogState extends State<UserDialog> {
     if (!_editing && _email.text.trim().isEmpty && _phone.text.trim().isEmpty) {
       return setState(() => _error = 'Give an email address or a mobile number to sign in with.');
     }
+    if (!_editing && _role != 'caretaker' && _email.text.trim().isEmpty) {
+      return setState(() => _error = 'Office staff sign in with email and password on the office link: add their email address.');
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -424,7 +428,7 @@ class _UserDialogState extends State<UserDialog> {
                 key: const Key('user-phone'),
                 controller: _phone,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Mobile', hintText: '0712 345 678', helperText: 'Caretakers can sign in with just their phone (SMS code)'),
+                decoration: const InputDecoration(labelText: 'Mobile', hintText: '0712 345 678', helperText: 'Caretakers can sign in with just their phone (SMS code). Office staff need an email.'),
               ),
             ] else ...[
               const SizedBox(height: 8),

@@ -21,6 +21,17 @@ const agencyId = String.fromEnvironment('AGENCY_ID', defaultValue: 'demo');
 /// Shows the Demo screen (mock M-Pesa, invoicing, reminders). Backend must also have DEMO_MODE=true.
 const demoControls = bool.fromEnvironment('DEMO', defaultValue: useEmulators);
 
+/// Which app this build is. The office and the tenant/caretaker app are built and hosted apart:
+///   office: staff only (admin, accounts), on the agency's private office link; email sign-in only.
+///   resident: tenants and caretakers, on the public link; no office screens in the download.
+///   all: everything in one (local development, tests).
+const appKind = String.fromEnvironment('APP_KIND', defaultValue: 'all');
+const officeOnly = appKind == 'office';
+const residentOnly = appKind == 'resident';
+
+/// The tenant and caretaker app's address, shown to them if they open the office link by mistake.
+const residentSiteUrl = String.fromEnvironment('RESIDENT_SITE_URL');
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
@@ -132,8 +143,15 @@ class _RoleHomeState extends State<RoleHome> {
     );
   }
 
-  Widget _home(Map<String, dynamic> c, String agency) => switch (c['role']) {
-          'admin' || 'accounts' => BoardScreen(
+  Widget _home(Map<String, dynamic> c, String agency) {
+    final staff = c['role'] == 'admin' || c['role'] == 'accounts';
+    // Demo passes and "Sign in as" open tenant and caretaker screens inside the office, on purpose.
+    final demo = c['demoAsBy'] is String || PassInfo.isPass(c);
+    if (residentOnly && staff) return const WrongAppPage(staffOnResidentApp: true);
+    if (officeOnly && !staff && !demo) return const WrongAppPage(staffOnResidentApp: false);
+    return switch (c['role']) {
+          // Never in the tenant and caretaker download (a constant, so the office code is left out).
+          'admin' || 'accounts' when !residentOnly => BoardScreen(
               agencyId: agency,
               passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
               manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c),
@@ -142,7 +160,7 @@ class _RoleHomeState extends State<RoleHome> {
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when c['leaseId'] != null =>
             TenantHome(agencyId: agency, unitId: c['unitId'] as String, leaseId: c['leaseId'] as String),
-          _ when widget.user.phoneNumber != null => LinkTenancy(onLinked: refresh),
+          _ when widget.user.phoneNumber != null && !officeOnly => LinkTenancy(onLinked: refresh),
           _ => Scaffold(
               body: Center(
                 child: Padding(
@@ -163,6 +181,53 @@ class _RoleHomeState extends State<RoleHome> {
               ),
             ),
         };
+  }
+}
+
+/// Someone opened the other app: staff on the tenant app, or a tenant or caretaker on the office link.
+class WrongAppPage extends StatelessWidget {
+  final bool staffOnResidentApp;
+  const WrongAppPage({super.key, required this.staffOnResidentApp});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final (title, body) = staffOnResidentApp
+        ? (
+            'This is the tenant and caretaker app',
+            'Office staff sign in on the agency\'s private office link, from your invite. Sign out here and open that link.',
+          )
+        : (
+            'This link is for office staff',
+            residentSiteUrl.isEmpty
+                ? 'Tenants and caretakers use the tenant app. Ask the agency office for its link.'
+                : 'Tenants and caretakers use the tenant app:\n$residentSiteUrl',
+          );
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Panel(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.swap_horiz_rounded, size: 36),
+                  const SizedBox(height: 12),
+                  Text(title, key: const Key('wrong-app'), style: t.titleLarge, textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  SelectableText(body, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SignInScreen extends StatefulWidget {
@@ -203,9 +268,15 @@ class _SignInScreenState extends State<SignInScreen> {
       constraints: const BoxConstraints(maxWidth: 400),
       child: AutofillGroup(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Welcome back', style: t.headlineMedium),
+          Text(officeOnly ? 'Office sign-in' : 'Welcome back', style: t.headlineMedium),
           const SizedBox(height: 4),
-          Text('Sign in to manage units, rent and repairs.', style: t.bodyLarge?.copyWith(color: b.textMuted)),
+          Text(
+              officeOnly
+                  ? 'For agency staff: units, rent, statements and repairs.'
+                  : residentOnly
+                      ? 'Caretakers with an email sign in here. Tenants: use your phone below.'
+                      : 'Sign in to manage units, rent and repairs.',
+              style: t.bodyLarge?.copyWith(color: b.textMuted)),
           const SizedBox(height: 28),
           TextField(
             controller: _email,
@@ -252,6 +323,8 @@ class _SignInScreenState extends State<SignInScreen> {
                   : const Text('Sign in'),
             ),
           ),
+          // The office link has no phone sign-in: staff use email and password.
+          if (!officeOnly) ...[
           const SizedBox(height: 20),
           Row(children: [
             const Expanded(child: Divider()),
@@ -267,11 +340,19 @@ class _SignInScreenState extends State<SignInScreen> {
               onPressed: () => setState(() => _phoneMode = true),
             ),
           ),
+          ],
           const SizedBox(height: 18),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(Icons.verified_user_outlined, size: 16, color: b.textMuted),
             const SizedBox(width: 6),
-            Flexible(child: Text('Agency staff, caretakers and tenants', style: t.bodySmall)),
+            Flexible(
+                child: Text(
+                    officeOnly
+                        ? 'Agency office staff only'
+                        : residentOnly
+                            ? 'Tenants and caretakers'
+                            : 'Agency staff, caretakers and tenants',
+                    style: t.bodySmall)),
           ]),
         ]),
       ),
@@ -342,12 +423,18 @@ class BrandPanel extends StatelessWidget {
           const Spacer(),
           Text('Every unit. Every balance.', style: t.displaySmall?.copyWith(color: on)),
           const SizedBox(height: 10),
-          Text('Rent, arrears, vacancies and landlord payouts for the buildings you manage.',
+          Text(residentOnly ? 'Your rent, payments and repairs, or the buildings you look after.' : 'Rent, arrears, vacancies and landlord payouts for the buildings you manage.',
               style: t.titleMedium?.copyWith(color: on.withValues(alpha: 0.85), fontWeight: FontWeight.w400)),
           const SizedBox(height: 16),
-          point(Icons.grid_view_rounded, 'See who has paid and who owes, at a glance'),
-          point(Icons.phone_iphone, 'M-Pesa payments matched to units automatically'),
-          point(Icons.request_quote_outlined, 'Landlord statements ready at month end'),
+          if (residentOnly) ...[
+            point(Icons.receipt_long_outlined, 'See what you owe and every payment'),
+            point(Icons.phone_iphone, 'Pay rent by M-Pesa to your unit number'),
+            point(Icons.build_outlined, 'Report repairs and follow them up'),
+          ] else ...[
+            point(Icons.grid_view_rounded, 'See who has paid and who owes, at a glance'),
+            point(Icons.phone_iphone, 'M-Pesa payments matched to units automatically'),
+            point(Icons.request_quote_outlined, 'Landlord statements ready at month end'),
+          ],
           const Spacer(),
           Text('© ${DateTime.now().year} Rental manager', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.7))),
         ]),

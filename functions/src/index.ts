@@ -798,6 +798,9 @@ export const sweepDemoPasses = onSchedule(
 // Users: office staff and caretakers, added by an agency admin (team.ts).
 const appSiteUrl = defineString("APP_SITE_URL", { default: "" });
 const appSite = () => appSiteUrl.value() || `https://${process.env.GCLOUD_PROJECT}.web.app`;
+// The office's private link (staff only). Kept out of anything tenants or caretakers can read.
+const officeSiteUrl = defineString("OFFICE_SITE_URL", { default: "" });
+const sites = () => ({ office: officeSiteUrl.value() || appSite(), resident: appSite() });
 const teamError = (e: unknown) => (e instanceof TeamError ? new HttpsError(e.code, e.message) : e);
 /** Admins of the agency, signed in for real (a demo pass cannot add real accounts). */
 function requireTeamAdmin(req: CallableRequest, agencyId: string) {
@@ -816,7 +819,7 @@ export const listAgencyUsers = onCall({ region: REGION }, async (req) => {
 export const inviteAgencyUser = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireTeamAdmin(req, agencyId);
-  try { return await inviteMember(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+  try { return await inviteMember(db, getAuth(), teamSenders(), uid, agencyId, input, sites()); } catch (e) { throw teamError(e); }
 });
 
 export const updateAgencyUser = onCall({ region: REGION }, async (req) => {
@@ -828,7 +831,7 @@ export const updateAgencyUser = onCall({ region: REGION }, async (req) => {
 export const changeAgencyUserAccess = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireTeamAdmin(req, agencyId);
-  try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+  try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, sites()); } catch (e) { throw teamError(e); }
 });
 
 // ---------------------------------------------------------------------------
