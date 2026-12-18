@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
 String ordinal(int n) {
   if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
@@ -107,7 +108,7 @@ class _PaymentTermsDialogState extends State<PaymentTermsDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final preview = Terms.of(widget.agency, {'dueDay': _day, 'penalty': _rule});
-    return AlertDialog(
+    return AppDialog(
       title: Text('Payment terms: ${_l['name'] ?? widget.landlord.id}'),
       content: SizedBox(
         width: 440,
@@ -230,7 +231,7 @@ class _LateFeesDialogState extends State<LateFeesDialog> {
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         title: Text('Waive ${kes(cents)} late fee?'),
         content: SizedBox(
           width: 380,
@@ -262,7 +263,7 @@ class _LateFeesDialogState extends State<LateFeesDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Late fees: ${widget.unitId}'),
       content: SizedBox(
         width: 440,

@@ -499,7 +499,7 @@ class _CostDialogState extends State<_CostDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return AppDialog(
       title: Text('Cost: ${widget.repair['unitId']} · ${widget.repair['title']}'),
       content: SizedBox(
         width: 380,

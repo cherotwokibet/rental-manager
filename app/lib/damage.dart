@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart' show kes;
 import 'statements.dart' show functions;
+import 'ui/widgets.dart';
 
 /// Rows of "what was damaged" + cost in shillings.
 class _Items extends StatefulWidget {
@@ -99,7 +100,7 @@ class _DamageDialogState extends State<DamageDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return AppDialog(
       title: Text('Charge for damage: ${widget.unitId}'),
       content: SizedBox(
         width: 460,
@@ -178,7 +179,7 @@ class _DepositDialogState extends State<DepositDialog> {
       stream: widget.agency.collection('depositSettlements').doc(widget.leaseId).snapshots(),
       builder: (context, snap) {
         final done = snap.data?.data();
-        return AlertDialog(
+        return AppDialog(
           title: Text('Deposit at move-out: ${widget.unitId}'),
           content: SizedBox(
             width: 480,

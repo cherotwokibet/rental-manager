@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'tenant_statement.dart' show showStatementMaker;
-import 'board.dart' show ageingColor;
+import 'board.dart' show ageingColor, LiveUnit;
 import 'ui/date_picker.dart' show formatMonth, formatDay;
 import 'ui/format.dart';
 import 'ui/theme.dart';
@@ -257,13 +257,12 @@ class _UnitsState extends State<_Units> {
     );
   }
 
-  void _unitSheet(BuildContext context, Unit u) {
+  /// The unit's sheet follows the unit live, so after a status change its
+  /// buttons and label update at once and the same change can't be sent twice.
+  void _unitSheet(BuildContext context, Unit unit) {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SafeArea(
+    showAppSheet(context, builder: (_) => LiveUnit(unit: unit, agency: widget.agency, builder: (u) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(
@@ -319,10 +318,7 @@ class _UnitsState extends State<_Units> {
                 label: const Text('Report a repair'),
                 onPressed: () {
                   Navigator.pop(context);
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    builder: (_) => ReportRepairSheet(agency: widget.agency, unitId: u.code),
+                  showAppSheet(context, builder: (_) => ReportRepairSheet(agency: widget.agency, unitId: u.code),
                   );
                 },
               ),
@@ -339,7 +335,7 @@ class _UnitsState extends State<_Units> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 
@@ -393,10 +389,7 @@ class _ReadingsState extends State<_Readings> {
   Future<void> _enterFrom(List<(Unit, num?)> todo, int start, String period) async {
     for (var i = start; i < todo.length; i++) {
       final (u, last) = todo[i];
-      final r = await showModalBottomSheet<(double, bool)>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => _ReadingSheet(unit: u, last: last, period: period, hasNext: i + 1 < todo.length),
+      final r = await showAppSheet<(double, bool)>(context, builder: (_) => _ReadingSheet(unit: u, last: last, period: period, hasNext: i + 1 < todo.length),
       );
       if (r == null) return;
       _save(u, period, r.$1);

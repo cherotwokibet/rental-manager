@@ -166,7 +166,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         title: const Text('Remove this expense?'),
         content: TextField(controller: reason, decoration: const InputDecoration(labelText: 'Why (e.g. entered twice)')),
         actions: [
@@ -345,7 +345,7 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Add expense'),
       content: SizedBox(
         width: 440,
@@ -458,7 +458,7 @@ class _AdvanceDialogState extends State<_AdvanceDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final months = _n(_inst) > 0 ? (_n(_amount) / _n(_inst)).ceil() : 0;
-    return AlertDialog(
+    return AppDialog(
       title: const Text('New advance to a landlord'),
       content: SizedBox(
         width: 420,
