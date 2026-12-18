@@ -33,6 +33,7 @@ import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
 import { claimTenancy, prepareTenantEmail, TenancyError } from "./tenantLogin";
+import { callerIp, takeTry } from "./throttle";
 import { changePass, createPass, openPass, PassError, sweepPasses } from "./demoPass";
 import { CallerToken, DemoAsError, demoSignInAs } from "./demoSignIn";
 import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
@@ -462,17 +463,32 @@ export const linkMyTenancy = onCall({ region: REGION }, async (req) => {
 });
 
 /**
- * "Set your password" on the tenant app, before Firebase sends the reset email:
- * if office staff put this email on a current tenancy, make sure it has a tenant
- * account. Same answer whatever the email, so it tells nobody who is a tenant.
+ * "Set your password", before Firebase sends the reset email: says whether the email
+ * is on file (a staff account, or the contact email on a current tenancy), so the app
+ * can warn about a typo. A tenant's email gets its tenant account here. Each caller
+ * may ask only a few times (EMAIL_CHECKS_PER_WINDOW per 15 minutes), so the answer
+ * cannot be used to test lists of emails.
  */
+const EMAIL_CHECKS_PER_WINDOW = 10;
 export const prepareTenantPassword = onCall({ region: REGION }, async (req) => {
+  const email = String(req.data?.email ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) {
+    throw new HttpsError("invalid-argument", "That does not look like an email address.");
+  }
+  const t = await takeTry(db, "email-check", callerIp(req.rawRequest as never), EMAIL_CHECKS_PER_WINDOW, 15 * 60_000);
+  if (!t.allowed) {
+    throw new HttpsError("resource-exhausted", `Too many tries. Wait ${t.waitMinutes} minute${t.waitMinutes === 1 ? "" : "s"} and try again, or sign in with your phone.`);
+  }
+  let found = false;
   try {
-    await prepareTenantEmail(db, getAuth(), req.data?.email);
+    found = (await prepareTenantEmail(db, getAuth(), email)) !== "none";
+    // Staff (and anyone else with a role). An account whose tenancy email was changed has none.
+    if (!found) found = !!(await getAuth().getUserByEmail(email).catch(() => null))?.customClaims?.role;
   } catch (e) {
     logger.error("prepareTenantPassword", e);
+    return { ok: true, found: null }; // unknown: the app still tries the reset email
   }
-  return { ok: true };
+  return { ok: true, found };
 });
 
 /** The tenant's paybill and account number, so the app can show how to pay. */
