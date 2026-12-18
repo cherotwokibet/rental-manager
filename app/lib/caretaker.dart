@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'tenant_statement.dart' show showStatementMaker;
 import 'board.dart' show ageingColor;
 import 'ui/date_picker.dart' show formatMonth, formatDay;
 import 'ui/format.dart';
@@ -301,6 +302,16 @@ class _UnitsState extends State<_Units> {
                     isScrollControlled: true,
                     builder: (_) => ReportRepairSheet(agency: widget.agency, unitId: u.code),
                   );
+                },
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('caretaker-statement'),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Statement'),
+                onPressed: () {
+                  Navigator.pop(context);
+                  showStatementMaker(context, agencyId: widget.agency.id, unitId: u.code, leaseId: u.leaseId ?? u.lastLeaseId);
                 },
               ),
             ],

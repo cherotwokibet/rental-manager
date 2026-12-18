@@ -47,6 +47,8 @@ import { agencyChecks } from "./checks";
 import { ignorePayment, InboxError, inboxSuggestions, matchPayment, reopenPayment } from "./inbox";
 import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
+import { makeTenantStatement, unitTenancies } from "./tenantStatements";
+import { checkRange, TenantStatementError } from "./domain/tenantStatement";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
@@ -936,4 +938,42 @@ export const removeAgencyUnit = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, restore } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
   return (restore === true ? restoreUnit : removeUnit)(db, agencyId, String(unitId), uid).catch(propertyErr);
+});
+
+// ---------------------------------------------------------------------------
+// Tenant and unit statements (office staff and caretakers)
+// ---------------------------------------------------------------------------
+const statementErr = (e: unknown): never => {
+  if (e instanceof TenantStatementError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Office staff, or the caretaker of the unit's building. Returns who is asking. */
+async function requireStatementAccess(req: CallableRequest, agencyId: string, unitId: string) {
+  requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  if (!unitId) throw new HttpsError("invalid-argument", "Which unit?");
+  await requireUnitAccess(req, agencyId, unitId);
+  const t = req.auth!.token as { name?: string; email?: string; role?: string };
+  return { uid: req.auth!.uid, name: t.name || t.email || (t.role === "caretaker" ? "the caretaker" : "the office"), role: t.role ?? "" };
+}
+
+/** A unit's tenancies, current and past, to choose whose statement to make. */
+export const listUnitTenancies = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId } = req.data ?? {};
+  await requireStatementAccess(req, agencyId, String(unitId ?? ""));
+  return { tenancies: await unitTenancies(db, agencyId, String(unitId)).catch(statementErr) };
+});
+
+/** A statement PDF for one tenancy (current or past) or for every tenant a unit has had. */
+export const generateTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, unitId, leaseId, scope, from, to } = req.data ?? {};
+  const by = await requireStatementAccess(req, agencyId, String(unitId ?? ""));
+  try {
+    const range = checkRange(from, to);
+    const s = scope === "unit" ? "unit" : "tenancy";
+    if (s === "tenancy" && !leaseId) throw new TenantStatementError("Which tenancy?");
+    return await makeTenantStatement(db, agencyId, { unitId: String(unitId), leaseId: leaseId ? String(leaseId) : undefined, scope: s, range }, by);
+  } catch (e) {
+    return statementErr(e);
+  }
 });

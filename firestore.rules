@@ -76,6 +76,8 @@ service cloud.firestore {
       match /smsBatches/{id}       { allow read: if staffOf(agencyId); allow write: if false; }
       match /penaltyWaivers/{id}   { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /statementEmails/{id}  { allow read: if staffOf(agencyId); allow write: if false; }
+      // Who made which tenant/unit statement (generateTenantStatement).
+      match /statementLog/{id}     { allow read: if staffOf(agencyId); allow write: if false; }
       match /depositSettlements/{id} { allow read: if staffOf(agencyId) || ownLease(agencyId); allow write: if false; }
       match /mockListingApp/{id}   { allow read: if staffOf(agencyId); allow write: if false; }
       // Users (office staff, caretakers): admins read; only functions write (inviteAgencyUser etc.).
