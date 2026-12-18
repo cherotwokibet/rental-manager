@@ -19,7 +19,7 @@ import type { Auth, UserRecord } from "firebase-admin/auth";
 import type { SmsProvider } from "./reminders";
 import type { EmailProvider } from "./email";
 import {
-  buildings, checkChange, inviteText, memberInput, memberStatus, ROLE_LABEL, TEAM_ROLES, TeamError, TeamRole,
+  buildings, checkChange, inviteText, memberInput, memberStatus, OFFICE_NEEDS_EMAIL, OFFICE_ROLES, ROLE_LABEL, siteFor, Sites, TEAM_ROLES, TeamError, TeamRole,
 } from "./domain/team";
 
 export interface Senders { email: EmailProvider; sms: SmsProvider | null }
@@ -126,7 +126,7 @@ async function actorName(auth: Auth, uid: string) {
 
 export async function inviteMember(
   db: Firestore, auth: Auth, senders: Senders, actorUid: string, agencyId: string,
-  input: Record<string, unknown>, appUrl: string, now = new Date(),
+  input: Record<string, unknown>, sites: Sites, now = new Date(),
 ) {
   const props = await properties(db, agencyId);
   const m = memberInput(input, [...props.keys()]);
@@ -154,7 +154,7 @@ export async function inviteMember(
     invitedBy: actorUid, invitedByName, invitedAt: now.toISOString(), removedAt: FieldValue.delete(), removedBy: FieldValue.delete(),
     history: FieldValue.arrayUnion({ at: now.toISOString(), by: actorUid, what: `added as ${ROLE_LABEL[m.role]}` }),
   }, { merge: true });
-  const invite = inviteText({ ...m, agencyName: await agencyName(db, agencyId), appUrl, buildings: m.propertyIds.map((id) => props.get(id) ?? id) });
+  const invite = inviteText({ ...m, agencyName: await agencyName(db, agencyId), appUrl: siteFor(m.role, sites), buildings: m.propertyIds.map((id) => props.get(id) ?? id) });
   const sent = await deliver(db, senders, agencyId, user.uid, m, invite, now);
   return { uid: user.uid, invite, sent };
 }
@@ -175,6 +175,7 @@ export async function updateMember(db: Firestore, auth: Auth, actorUid: string, 
   const props = await properties(db, agencyId);
   const propertyIds = role === "caretaker" ? buildings(input.propertyIds ?? c.propertyIds, [...props.keys()]) : [];
   const roleChanged = role !== c.role;
+  if (roleChanged && OFFICE_ROLES.includes(role) && !u.email) throw new TeamError("invalid-argument", OFFICE_NEEDS_EMAIL);
   const buildingsChanged = propertyIds.join() !== (c.propertyIds ?? []).slice().sort().join();
   checkChange({ uid: actorUid }, { uid: u.uid, owner: c.owner }, roleChanged || buildingsChanged ? "role" : "edit");
   const name = input.name == null ? null : String(input.name).trim().replace(/\s+/g, " ");
@@ -196,7 +197,7 @@ export async function updateMember(db: Firestore, auth: Auth, actorUid: string, 
 /** disable, enable, remove, or resend the invite. */
 export async function changeAccess(
   db: Firestore, auth: Auth, senders: Senders, actorUid: string, agencyId: string,
-  input: { uid?: unknown; action?: unknown }, appUrl: string, now = new Date(),
+  input: { uid?: unknown; action?: unknown }, sites: Sites, now = new Date(),
 ) {
   const u = await target(auth, agencyId, input.uid);
   const c = u.customClaims as Claims;
@@ -227,7 +228,7 @@ export async function changeAccess(
       const props = await properties(db, agencyId);
       const m = { email: u.email ?? null, phone: u.phoneNumber ?? null };
       const name = String((await ref.get()).get("name") ?? u.displayName ?? "");
-      const invite = inviteText({ name, ...m, role: c.role as TeamRole, agencyName: await agencyName(db, agencyId), appUrl, buildings: (c.propertyIds ?? []).map((id) => props.get(id) ?? id) });
+      const invite = inviteText({ name, ...m, role: c.role as TeamRole, agencyName: await agencyName(db, agencyId), appUrl: siteFor(c.role as TeamRole, sites), buildings: (c.propertyIds ?? []).map((id) => props.get(id) ?? id) });
       const sent = await deliver(db, senders, agencyId, u.uid, m, invite, now);
       return { status: "resent", invite, sent };
     }

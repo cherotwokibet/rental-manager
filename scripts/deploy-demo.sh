@@ -13,9 +13,13 @@ FLUTTER="${FLUTTER:-flutter}"
 command -v "$FLUTTER" >/dev/null || FLUTTER=/home/user/flutter/bin/flutter
 cd "$ROOT"
 
+# The office's private site name must never be committed (the repo is public): .firebaserc is put back on exit.
+RC_BACKUP="$(mktemp /tmp/firebaserc-XXXXXX)"; cp .firebaserc "$RC_BACKUP"
+KEY=""
+trap 'cp "$RC_BACKUP" .firebaserc; rm -f "$RC_BACKUP" ${KEY:+"$KEY"}' EXIT
 # The key lives in a temp file outside the repo and is removed on exit.
 if [ -n "${FIREBASE_SA_KEY:-}" ]; then
-  KEY="$(mktemp /tmp/sa-XXXXXX.json)"; chmod 600 "$KEY"; trap 'rm -f "$KEY"' EXIT
+  KEY="$(mktemp /tmp/sa-XXXXXX.json)"; chmod 600 "$KEY"
   printf '%s' "$FIREBASE_SA_KEY" > "$KEY"
   export GOOGLE_APPLICATION_CREDENTIALS="$KEY"
 fi
@@ -25,6 +29,21 @@ FB="firebase --project $PROJECT --non-interactive"
 echo "1/6 Building functions and tools"
 (cd functions && npm install --silent && npm run build --silent)
 (cd tools/import-pilot && npm install --silent && npx tsc)
+
+# Office staff use their own private site, apart from the tenant and caretaker app on $PROJECT.web.app.
+# Its name is random and found again on later deploys (OFFICE_SITE overrides). It is served under Google's
+# shared *.web.app certificate, so it is not published in certificate logs the way a custom domain is.
+OFFICE_SITE="${OFFICE_SITE:-}"
+if [ -z "$OFFICE_SITE" ]; then
+  OFFICE_SITE="$($FB hosting:sites:list --json | node -e '
+    const r=JSON.parse(require("fs").readFileSync(0)).result; const s=(r.sites||r||[]).map(x=>x.name.split("/").pop());
+    process.stdout.write(s.find(n=>/^rmo-[a-z0-9]{12}$/.test(n))||"")')"
+fi
+if [ -z "$OFFICE_SITE" ]; then
+  OFFICE_SITE="rmo-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 12)"
+  $FB hosting:sites:create "$OFFICE_SITE" >/dev/null
+  echo "  created the private office site"
+fi
 
 echo "2/6 Demo settings for $PROJECT (all mock)"
 cat > "functions/.env.$PROJECT" <<ENV
@@ -37,6 +56,7 @@ AT_USERNAME=
 AT_SENDER_ID=
 DEMO_SITE_URL=https://$PASS_SITE.web.app
 APP_SITE_URL=https://$PROJECT.web.app
+OFFICE_SITE_URL=https://$OFFICE_SITE.web.app
 ENV
 for s in DARAJA_CALLBACK_TOKEN AT_API_KEY; do
   if ! $FB functions:secrets:access "$s" >/dev/null 2>&1; then
@@ -59,13 +79,17 @@ echo "  private demo site $PASS_SITE"
 $FB hosting:sites:get "$PASS_SITE" >/dev/null 2>&1 || $FB hosting:sites:create "$PASS_SITE" >/dev/null
 $FB target:apply hosting app "$PROJECT" >/dev/null
 $FB target:apply hosting pass "$PASS_SITE" >/dev/null
+$FB target:apply hosting office "$OFFICE_SITE" >/dev/null
 
-echo "4/6 Building the web app"
-(cd app && "$FLUTTER" build web --no-web-resources-cdn \
-  --dart-define=USE_EMULATORS=false --dart-define=DEMO=true --dart-define=AGENCY_ID=demo \
-  --dart-define=FIREBASE_PROJECT_ID="$PROJECT" --dart-define=FIREBASE_API_KEY="$API_KEY" \
-  --dart-define=FIREBASE_APP_ID="$APP_ID" --dart-define=FIREBASE_STORAGE_BUCKET="$BUCKET" \
-  --dart-define=FIREBASE_SENDER_ID="$SENDER" --dart-define=PASS_SITE_HOST="$PASS_SITE.web.app")
+echo "4/6 Building the web apps: tenant and caretaker (public), office (private link and demo passes)"
+for KIND in resident office; do
+  (cd app && "$FLUTTER" build web --no-web-resources-cdn -o "build/$KIND" --dart-define=APP_KIND=$KIND \
+    --dart-define=USE_EMULATORS=false --dart-define=DEMO=true --dart-define=AGENCY_ID=demo \
+    --dart-define=FIREBASE_PROJECT_ID="$PROJECT" --dart-define=FIREBASE_API_KEY="$API_KEY" \
+    --dart-define=FIREBASE_APP_ID="$APP_ID" --dart-define=FIREBASE_STORAGE_BUCKET="$BUCKET" \
+    --dart-define=FIREBASE_SENDER_ID="$SENDER" --dart-define=PASS_SITE_HOST="$PASS_SITE.web.app" \
+    --dart-define=RESIDENT_SITE_URL="https://$PROJECT.web.app")
+done
 
 echo "5/6 Deploying rules, indexes, functions, storage rules and hosting"
 $FB deploy --only firestore,functions,storage,hosting --force
@@ -128,7 +152,9 @@ node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js template
   })().catch(e=>{console.error("  pass setup:",e.message);process.exit(1)});')
 
 cat <<TXT
-Done. Open https://$PROJECT.web.app
+Done.
+  office (staff only, keep this link private): https://$OFFICE_SITE.web.app
+  tenants and caretakers: https://$PROJECT.web.app
   personal demo passes: sign in as the owner (OWNER_EMAIL), then Demo passes (links open on https://$PASS_SITE.web.app)
   admin@demo.test, caretaker@demo.test or tenant@demo.test, password pilot-dev-only
   tenant phone sign-in: 0700 000 001 with the test code set in the console
