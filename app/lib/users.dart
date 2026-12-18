@@ -109,7 +109,7 @@ class _UsersScreenState extends State<UsersScreen> {
     if (action == 'remove' || action == 'disable') {
       final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => AppDialog(
           title: Text(action == 'remove' ? 'Remove ${u.name}?' : 'Turn off ${u.name}\'s access?'),
           content: Text(action == 'remove'
               ? 'Their account is deleted and they are signed out. To let them back in later, add them again.'
@@ -405,7 +405,7 @@ class _UserDialogState extends State<UserDialog> {
     }
     final t = Theme.of(context).textTheme;
     final b = context.brand;
-    return AlertDialog(
+    return AppDialog(
       title: Text(_editing ? 'Edit ${widget.member!.name}' : 'Add user'),
       content: SizedBox(
         width: 500,
@@ -533,7 +533,7 @@ class InviteDialog extends StatelessWidget {
       );
     }
 
-    return AlertDialog(
+    return AppDialog(
       title: Text('$name is added'),
       content: SizedBox(
         width: 520,

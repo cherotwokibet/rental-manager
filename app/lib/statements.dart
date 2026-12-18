@@ -223,7 +223,7 @@ class _PayoutStepsState extends State<PayoutSteps> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
+        builder: (c, set) => AppDialog(
           title: Text('Record payout to ${widget.statement['landlordName']}'),
           content: SizedBox(
             width: 380,
@@ -504,7 +504,7 @@ class _NoticeDialogState extends State<_NoticeDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Notice to a building'),
       content: SizedBox(
         width: 420,

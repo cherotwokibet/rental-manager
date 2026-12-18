@@ -51,7 +51,7 @@ Future<bool> changeUnitStatus(BuildContext context,
   if (movingOut && context.mounted) {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         content: Text('Record that the tenant has moved out of $unitId? The lease ends and the unit becomes vacant. '
             'Anything they still owe stays on their lease.'),
         actions: [
@@ -263,7 +263,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Let ${widget.unitId}'),
       content: SizedBox(
         width: 400,
@@ -443,7 +443,7 @@ class _ChargesDialogState extends State<ChargesDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppDialog(
         title: Text('Monthly charges · ${widget.unitId}'),
         content: !_loaded
             ? const LinearProgressIndicator()
@@ -539,7 +539,7 @@ class _PenaltyDialogState extends State<_PenaltyDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppDialog(
         title: const Text('Late payment penalty'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Charge penalties'), value: _on, onChanged: (v) => setState(() => _on = v)),
