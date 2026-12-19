@@ -149,7 +149,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
     final ok = restore ||
         await showDialog<bool>(
               context: context,
-              builder: (c) => AlertDialog(
+              builder: (c) => AppDialog(
                 title: Text('Stop managing ${b.name}?'),
                 content: const SizedBox(
                   width: 420,
@@ -174,7 +174,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
   Future<void> _removeUnit(Unit u) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         title: Text('Remove ${u.code}?'),
         content: const SizedBox(
           width: 400,
@@ -234,7 +234,7 @@ class _FormDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text(title),
       scrollable: true,
       content: SizedBox(

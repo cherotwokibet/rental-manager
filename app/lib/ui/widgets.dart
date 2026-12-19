@@ -471,3 +471,88 @@ class FriendlyEmpty extends StatelessWidget {
     );
   }
 }
+
+/// The close (X) button every pop-up shows in its top corner.
+class PopupCloseButton extends StatelessWidget {
+  const PopupCloseButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        key: const Key('popup-close'),
+        tooltip: 'Close',
+        icon: const Icon(Icons.close_rounded),
+        onPressed: () => Navigator.maybePop(context),
+      );
+}
+
+/// A dialog with a title, content and buttons, and a close (X) button beside
+/// the title. Use it instead of [AlertDialog] so every dialog can be closed the
+/// same way.
+class AppDialog extends StatelessWidget {
+  const AppDialog({super.key, this.title, this.content, this.actions, this.scrollable = false});
+  final Widget? title;
+  final Widget? content;
+  final List<Widget>? actions;
+  final bool scrollable;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: scrollable,
+        titlePadding: const EdgeInsets.fromLTRB(24, 14, 10, 0),
+        title: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(child: title ?? const SizedBox.shrink()),
+          const SizedBox(width: 8),
+          const PopupCloseButton(),
+        ]),
+        content: content,
+        actions: actions,
+      );
+}
+
+/// Opens a bottom sheet with a drag handle and a close (X) button in the top
+/// corner. Every bottom sheet in the app opens through this.
+///
+/// [heightFactor] gives the sheet a fixed share of the screen height, for
+/// sheets whose content scrolls on its own.
+Future<T?> showAppSheet<T>(BuildContext context, {required WidgetBuilder builder, double? heightFactor}) =>
+    showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      builder: (c) {
+        Widget body = builder(c);
+        if (heightFactor != null) {
+          body = SizedBox(height: MediaQuery.sizeOf(c).height * heightFactor - 48, child: body);
+        }
+        return SheetFrame(child: body);
+      },
+    );
+
+/// A bottom sheet's top bar (drag handle and close button) above its content.
+class SheetFrame extends StatelessWidget {
+  const SheetFrame({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 48,
+        child: Stack(children: [
+          Align(
+            alignment: const Alignment(0, -0.3),
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(color: scheme.onSurfaceVariant.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+          const Positioned(right: 6, top: 4, child: PopupCloseButton()),
+        ]),
+      ),
+      Flexible(child: child),
+    ]);
+  }
+}

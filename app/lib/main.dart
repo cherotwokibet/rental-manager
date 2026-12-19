@@ -303,7 +303,10 @@ class _SignInScreenState extends State<SignInScreen> {
             controller: _email,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(hintText: 'you@agency.co.ke', prefixIcon: Icon(Icons.mail_outline, size: 20), labelText: 'Email'),
+            decoration: const InputDecoration(
+                hintText: tenantOnly || caretakerOnly || residentOnly ? 'e.g. jane.wanjiku@gmail.com' : 'you@agency.co.ke',
+                prefixIcon: Icon(Icons.mail_outline, size: 20),
+                labelText: 'Email'),
           ),
           TextField(
             controller: _password,
@@ -541,7 +544,7 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     if (_sent) {
-      return AlertDialog(
+      return AppDialog(
         title: const Text('Check your email'),
         content: SizedBox(
           width: 420,
@@ -557,7 +560,7 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
         actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
       );
     }
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Set your password'),
       content: SizedBox(
         width: 420,

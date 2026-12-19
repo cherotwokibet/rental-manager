@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'ui/date_picker.dart' show formatMonth;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -176,7 +177,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ListRow(
                       leading: CodeBadge(l['unitId']),
                       title: l['tenantName'] ?? '',
-                      subtitle: 'since ${l['oldestUnpaidPeriod'] ?? '—'}',
+                      subtitle: l['oldestUnpaidPeriod'] is String ? 'since ${formatMonth(l['oldestUnpaidPeriod'] as String)}' : '—',
                       trailing: Text(kes(c(l['balanceCents'])),
                           style: t.titleSmall?.copyWith(color: b.danger, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
                     ),
