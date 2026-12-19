@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkChange, inviteText, kenyanMobile, localPhone, memberInput, memberStatus, siteFor } from "../src/domain/team";
+import { ALL_BUILDINGS, checkChange, coversBuilding, inviteText, kenyanMobile, localPhone, memberInput, memberStatus, siteFor } from "../src/domain/team";
 
 const PROPS = ["kil-a", "kil-b"];
 
@@ -28,6 +28,23 @@ test("caretakers need known buildings", () => {
   const m = memberInput({ name: "Otieno", phone: "0712345678", role: "caretaker", propertyIds: ["kil-b", "kil-a", "kil-b"] }, PROPS);
   assert.deepEqual(m.propertyIds, ["kil-a", "kil-b"]);
   assert.equal(m.phone, "+254712345678");
+});
+
+test("caretakers for many buildings: All buildings, and a size limit on picking one by one", () => {
+  const all = memberInput({ name: "Otieno", phone: "0712345678", role: "caretaker", propertyIds: ["kil-a", ALL_BUILDINGS] }, PROPS);
+  assert.deepEqual(all.propertyIds, [ALL_BUILDINGS]);
+  assert.equal(coversBuilding(all.propertyIds, "any-new-building"), true);
+  assert.equal(coversBuilding(["kil-a"], "kil-a"), true);
+  assert.equal(coversBuilding(["kil-a"], "kil-b"), false);
+  assert.equal(coversBuilding(undefined, "kil-a"), false);
+  const many = Array.from({ length: 60 }, (_, i) => `landlord-number-${i}-court`);
+  assert.throws(() => memberInput({ name: "Otieno", phone: "0712345678", role: "caretaker", propertyIds: many }, many), /too many buildings to pick one by one \(60\)/);
+  const some = many.slice(0, 20);
+  assert.equal(memberInput({ name: "Otieno", phone: "0712345678", role: "caretaker", propertyIds: some }, many).propertyIds.length, 20);
+  const invite = (b: string[]) => inviteText({ name: "Otieno", agencyName: "Graneko", role: "caretaker", email: null, phone: "+254712345678", appUrl: "https://c.test", buildings: b });
+  assert.match(invite([ALL_BUILDINGS]), /as caretaker for all our buildings\./);
+  assert.match(invite(["A", "B", "C", "D", "E", "F", "G"]), /for 7 buildings, including A, B and C\./);
+  assert.match(invite(["A", "B"]), /for A and B\./);
 });
 
 test("the invite says how to sign in, with no password or link that expires", () => {
