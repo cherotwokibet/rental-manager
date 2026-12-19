@@ -24,6 +24,22 @@ service firebase.storage {
             || (request.auth.token.role == 'tenant' && request.auth.token.leaseId == leaseId));
       allow write: if false;
     }
+    // Breach notices and notices to vacate: office staff, and the tenant whose lease it is.
+    match /notices/{agencyId}/{leaseId}/{file} {
+      allow read: if live() && request.auth.token.agencyId == agencyId
+        && (request.auth.token.role in ['admin', 'accounts']
+            || (request.auth.token.role == 'tenant' && request.auth.token.leaseId == leaseId));
+      allow write: if false;
+    }
+    // Signed agreements: office staff upload (PDF or photo, under 8 MB) and read. Tenants and
+    // caretakers open theirs through the openAgreementFile function. Never overwritten.
+    match /agreements/{agencyId}/{agreementId}/{file} {
+      allow read: if live() && request.auth.token.agencyId == agencyId && request.auth.token.role in ['admin', 'accounts'];
+      allow create: if live() && request.auth.token.agencyId == agencyId && request.auth.token.role in ['admin', 'accounts']
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
     match /repairs/{agencyId}/{uid}/{file} {
       allow read: if live() && request.auth.token.agencyId == agencyId;
       allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId

@@ -48,7 +48,7 @@ export async function answerComplaint(
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw new ComplaintError("No such complaint");
-    if (actor === "caretaker" && (!s.get("caretakerCanSee") || !(who.propertyIds ?? []).includes(s.get("propertyId")))) {
+    if (actor === "caretaker" && (!s.get("caretakerCanSee") || !((who.propertyIds ?? []).includes("*") || (who.propertyIds ?? []).includes(s.get("propertyId"))))) {
       throw new ComplaintError("Not your building");
     }
     const from = s.get("status") as ComplaintStatus;

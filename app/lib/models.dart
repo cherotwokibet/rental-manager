@@ -60,6 +60,8 @@ class Unit {
   final int baseRentCents;
   final int? depositCents;
   final Balance balance;
+  /// The open breach notice or notice to vacate: {id, stage (remedy|vacate|court), by, issuedOn}.
+  final Map<String, dynamic>? legalNotice;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : code = d.id,
         label = d.data()?['label'] ?? d.id,
@@ -76,7 +78,8 @@ class Unit {
         lastLeaseId = d.data()?['lastLeaseId'],
         baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
         depositCents = (d.data()?['depositCents'] as num?)?.toInt(),
-        balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>());
+        balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>()),
+        legalNotice = (d.data()?['legalNotice'] as Map?)?.cast<String, dynamic>();
 
   /// A unit built in code (previews and tests).
   const Unit({
@@ -96,6 +99,7 @@ class Unit {
     this.baseRentCents = 0,
     this.depositCents,
     this.balance = const Balance(0, 0, 0, null),
+    this.legalNotice,
   });
 
   /// A tenant is in the unit (including one who has given notice).
