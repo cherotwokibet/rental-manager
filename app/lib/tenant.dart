@@ -10,6 +10,7 @@ import 'models.dart';
 import 'ui/date_picker.dart' show formatMonth, formatDay;
 import 'ui/format.dart';
 import 'ui/theme.dart';
+import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
 import 'agreements.dart' show MyAgreementsCard;
@@ -36,56 +37,38 @@ class _TenantHomeState extends State<TenantHome> {
 
   void go(int tab) => setState(() => _tab = tab);
 
-  void reportRepair() => showAppSheet(context, builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId),
+  void reportRepair() => showAdaptiveSheet(
+    context,
+    builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId),
   );
 
   @override
   Widget build(BuildContext context) {
-    return PhoneColumn(
-      child: Scaffold(
-        appBar: AppBar(
-          titleSpacing: 12,
-          title: Row(
-            children: [
-              const AppMark(size: 28),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FutureBuilder<Map<String, dynamic>>(
-                  future: _pay,
-                  builder: (context, s) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('My home · ${widget.unitId}', overflow: TextOverflow.ellipsis),
-                      if (s.data?['agencyName'] != null)
-                        Text(
-                          '${s.data!['agencyName']}',
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: context.brand.textMuted),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
-        ),
-        body: switch (_tab) {
-          0 => _Overview(home: this),
-          1 => _Statement(home: this),
-          _ => _Repairs(home: this),
-        },
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: go,
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Statement'),
-            NavigationDestination(icon: Icon(Icons.handyman_outlined), selectedIcon: Icon(Icons.handyman), label: 'Repairs'),
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _pay,
+      builder: (context, s) {
+        final agencyName = s.data?['agencyName'] as String?;
+        return ResidentShell(
+          title: 'My home · ${widget.unitId}',
+          subtitle: Text(agencyName ?? ''),
+          roleLabel: 'Tenant',
+          footerName: 'Unit ${widget.unitId}',
+          footerLine: agencyName,
+          places: const [
+            ResidentPlace(icon: Icons.home_outlined, selectedIcon: Icons.home, label: 'Home'),
+            ResidentPlace(icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long, label: 'Statement'),
+            ResidentPlace(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman, label: 'Repairs'),
           ],
-        ),
-      ),
+          selected: _tab,
+          onSelect: go,
+          onSignOut: FirebaseAuth.instance.signOut,
+          body: switch (_tab) {
+            0 => _Overview(home: this),
+            1 => _Statement(home: this),
+            _ => _Repairs(home: this),
+          },
+        );
+      },
     );
   }
 }
@@ -119,43 +102,76 @@ class _Overview extends StatelessWidget {
           builder: (context, ps) {
             final p = ps.data;
             final dueDay = (p?['dueDay'] as num?)?.toInt() ?? 5;
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            final balance = _BalanceCard(
+              balance: b,
+              dueDay: dueDay,
+              rentCents: rentCents,
+              onPay: p?['payInApp'] == true
+                  ? () => showAdaptiveSheet(
+                      context,
+                      builder: (_) => _PaySheet(agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
+                    )
+                  : null,
+            );
+            final actions = Row(
+              children: [
+                Expanded(
+                  child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'Statement\n& invoices', onTap: () => home.go(1)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickAction(icon: Icons.build_outlined, label: 'Report\na repair', onTap: home.reportRepair),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _QuickAction(
+                    icon: Icons.copy_rounded,
+                    label: 'Copy account\nnumber',
+                    onTap: () => _copy(context, 'Account number', home.widget.unitId),
+                  ),
+                ),
+              ],
+            );
+            final howToPay = p == null ? null : _HowToPay(info: p, owedCents: b.totalCents);
+            final recent = _RecentPayments(home: home);
+            final phone = isPhone(context);
+            return ResidentPage(
+              title: phone ? null : 'Home',
+              subtitle: 'What you owe, how to pay, and your latest payments.',
               children: [
                 TenantNoticeCard(agency: home.agency, leaseId: home.widget.leaseId),
-                _BalanceCard(
-                  balance: b,
-                  dueDay: dueDay,
-                  rentCents: rentCents,
-                  onPay: p?['payInApp'] == true
-                      ? () => showAppSheet(context, builder: (_) => _PaySheet(agency: home.agency, owedCents: b.totalCents > 0 ? b.totalCents : 0),
-                        )
-                      : null,
+                LayoutBuilder(
+                  builder: (context, c) {
+                    if (c.maxWidth < 820) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          balance,
+                          const SizedBox(height: 12),
+                          actions,
+                          const SizedBox(height: 12),
+                          if (howToPay != null) ...[howToPay, const SizedBox(height: 12)],
+                          recent,
+                        ],
+                      );
+                    }
+                    // Laptop: money on the left, how to pay and history on the right.
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 11,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [balance, const SizedBox(height: 16), actions, const SizedBox(height: 16), recent],
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(flex: 9, child: howToPay ?? const SizedBox()),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'Statement\n& invoices', onTap: () => home.go(1)),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _QuickAction(icon: Icons.build_outlined, label: 'Report\na repair', onTap: home.reportRepair),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _QuickAction(
-                        icon: Icons.copy_rounded,
-                        label: 'Copy account\nnumber',
-                        onTap: () => _copy(context, 'Account number', home.widget.unitId),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (p != null) _HowToPay(info: p, owedCents: b.totalCents),
-                const SizedBox(height: 12),
-                _RecentPayments(home: home),
                 const SizedBox(height: 12),
                 MyAgreementsCard(agencyId: home.widget.agencyId),
               ],
@@ -334,7 +350,11 @@ class _QuickAction extends StatelessWidget {
             children: [
               Icon(icon, color: scheme.primary),
               const SizedBox(height: 6),
-              Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w600, height: 1.3),
+              ),
             ],
           ),
         ),
@@ -527,12 +547,11 @@ class _StatementState extends State<_Statement> {
             _ => true,
           };
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          return ResidentPage(
+            title: 'Statement',
+            subtitle: 'Your bills and payments month by month, with each month\'s invoice.',
+            maxWidth: 860,
             children: [
-              Text('Statement', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-              Text('Your bills and payments month by month, with each month\'s invoice.', style: t.bodySmall),
-              const SizedBox(height: 12),
               StatGrid(
                 maxAcross: 2,
                 children: [
@@ -659,18 +678,20 @@ class _Repairs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+    final phone = isPhone(context);
+    final report = FilledButton.icon(
+      style: FilledButton.styleFrom(minimumSize: Size(phone ? double.infinity : 0, 50)),
+      icon: const Icon(Icons.add_a_photo_outlined),
+      label: const Text('Report a repair'),
+      onPressed: home.reportRepair,
+    );
+    return ResidentPage(
+      title: 'Repairs',
+      subtitle: 'Report anything broken in ${home.widget.unitId}. The caretaker sees it straight away.',
+      maxWidth: 860,
+      actions: [if (!phone) report],
       children: [
-        Text('Repairs', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-        Text('Report anything broken in ${home.widget.unitId}. The caretaker sees it straight away.', style: t.bodySmall),
-        const SizedBox(height: 12),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          icon: const Icon(Icons.add_a_photo_outlined),
-          label: const Text('Report a repair'),
-          onPressed: home.reportRepair,
-        ),
+        if (phone) report,
         const SizedBox(height: 18),
         Text('Your requests', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),

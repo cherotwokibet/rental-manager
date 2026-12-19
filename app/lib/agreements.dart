@@ -145,7 +145,7 @@ Future<bool> _confirmShare(BuildContext context, String kind) async {
   final who = kind == 'management' ? "landlord's" : "caretaker's";
   return await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => AppDialog(
           title: Text('Let tenants see the $who agreement?'),
           content: SizedBox(
             width: 420,
@@ -194,7 +194,7 @@ class _LeaseAgreementDialogState extends State<LeaseAgreementDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Tenancy agreement: ${widget.unitId}'),
       content: SizedBox(
         width: 520,
@@ -379,7 +379,7 @@ class _AddAgreementDialogState extends State<AddAgreementDialog> {
         },
       );
     }
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Add an agreement'),
       content: SizedBox(
         width: 460,

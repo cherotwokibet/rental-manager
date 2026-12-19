@@ -70,7 +70,8 @@ export function checkFile(name: unknown, contentType: unknown, size: unknown) {
 export interface TenancyTerms {
   agencyName: string; landlordName: string; tenantName: string; tenantId?: string | null; tenantPhone?: string | null;
   unitCode: string; unitLabel?: string | null; buildingName: string; use: string;
-  startDate: string; endDate?: string | null; rentCents: number; depositCents: number;
+  /** Null when the office never recorded it (imported tenancies): the draft leaves a blank to fill in. */
+  startDate: string | null; endDate?: string | null; rentCents: number; depositCents: number;
   charges: { name: string; amountCents: number }[];
   dueDay: number; lateFee: string | null; paybill?: string | null;
   /** Which law governs ending it (see tenancyNotice.ts regimeFor). */
@@ -90,9 +91,10 @@ export interface Clause { n: string; title: string; text: string }
  * template before wider use (decided 8 Dec 2026).
  */
 export function tenancyClauses(t: TenancyTerms): Clause[] {
+  const start = t.startDate ? longDate(t.startDate) : "____________________ (the date the tenancy began)";
   const term = t.endDate
-    ? `from ${longDate(t.startDate)} to ${longDate(t.endDate)}, then month to month unless renewed`
-    : `from ${longDate(t.startDate)}, month to month`;
+    ? `from ${start} to ${longDate(t.endDate)}, then month to month unless renewed`
+    : `from ${start}, month to month`;
   const pay = t.paybill ? ` by M-Pesa to paybill ${t.paybill}, account ${t.unitCode},` : "";
   const extras = t.charges.length ? ` The tenant also pays ${t.charges.map((c) => `${c.name.toLowerCase()} of ${kes(c.amountCents)}`).join(", ")} a month, and water as metered.` : " The tenant also pays for water as metered.";
   const commercial = t.use === "commercial";

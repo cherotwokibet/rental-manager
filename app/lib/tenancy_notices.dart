@@ -330,7 +330,7 @@ class _OpenNotice extends StatelessWidget {
     final note = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         title: Text(switch (outcome) {
           'remedied' => 'Mark as remedied?',
           'withdrawn' => 'Withdraw this notice?',
@@ -400,7 +400,7 @@ class _ServiceDialogState extends State<_ServiceDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Delivered by hand or post'),
       content: SizedBox(
         width: 420,

@@ -103,6 +103,8 @@ test("notice and agreement PDFs render", async () => {
   assert.equal(clauses.length, 16);
   assert.match(clauses[1].text, /KES 7,000 a month.*paybill 600100.*5th.*garbage of KES 200/);
   assert.match(tenancyClauses({ ...terms, rentCents: 2_000_00, regime: "rent_restriction" })[11].text, /Rent Restriction Tribunal/);
+  // Imported tenancies have no start date: leave a blank, never "from today".
+  assert.match(tenancyClauses({ ...terms, startDate: null })[0].text, /from _+ \(the date the tenancy began\), month to month/);
   const a = await renderAgreementPdf(terms, clauses);
   assert.ok(a.subarray(0, 4).toString() === "%PDF");
   writeFileSync("/tmp/sample-tenancy-agreement.pdf", a);
