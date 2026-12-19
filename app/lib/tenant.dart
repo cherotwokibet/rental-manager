@@ -12,7 +12,9 @@ import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
+import 'complaints.dart';
 import 'repairs.dart';
+import 'tenant_statement.dart' show MyStatementSheet;
 import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show TenantNoticeCard;
 import 'statements.dart' show functions;
@@ -42,22 +44,41 @@ class _TenantHomeState extends State<TenantHome> {
     builder: (_) => ReportRepairSheet(agency: agency, unitId: widget.unitId),
   );
 
+  void makeComplaint() => showAdaptiveSheet(
+    context,
+    builder: (_) => ComplaintSheet(agency: agency, unitId: widget.unitId, onRepair: reportRepair),
+  );
+
+  void downloadStatement() => showAdaptiveSheet(
+    context,
+    builder: (_) => MyStatementSheet(agencyId: widget.agencyId, unitId: widget.unitId),
+  );
+
+  late final complaintsQuery =
+      agency.collection('complaints').where('leaseId', isEqualTo: widget.leaseId).orderBy('createdAt', descending: true);
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _complaints = complaintsQuery.snapshots();
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>>(
       future: _pay,
-      builder: (context, s) {
+      builder: (context, s) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _complaints,
+        builder: (context, cs) {
         final agencyName = s.data?['agencyName'] as String?;
+        // Complaints the office has answered and that wait on the tenant.
+        final answered = (cs.data?.docs ?? []).where((d) => d['waitingOn'] == 'tenant' && d['status'] != 'closed').length;
         return ResidentShell(
           title: 'My home · ${widget.unitId}',
           subtitle: Text(agencyName ?? ''),
           roleLabel: 'Tenant',
           footerName: 'Unit ${widget.unitId}',
           footerLine: agencyName,
-          places: const [
+          places: [
             ResidentPlace(icon: Icons.home_outlined, selectedIcon: Icons.home, label: 'Home'),
             ResidentPlace(icon: Icons.receipt_long_outlined, selectedIcon: Icons.receipt_long, label: 'Statement'),
             ResidentPlace(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman, label: 'Repairs'),
+            ResidentPlace(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Complaints', badge: answered),
           ],
           selected: _tab,
           onSelect: go,
@@ -65,10 +86,12 @@ class _TenantHomeState extends State<TenantHome> {
           body: switch (_tab) {
             0 => _Overview(home: this),
             1 => _Statement(home: this),
-            _ => _Repairs(home: this),
+            2 => _Repairs(home: this),
+            _ => _Complaints(home: this),
           },
         );
-      },
+        },
+      ),
     );
   }
 }
@@ -113,7 +136,10 @@ class _Overview extends StatelessWidget {
                     )
                   : null,
             );
-            final actions = Row(
+            // Same height for every tile, even when one label wraps to three lines.
+            final actions = IntrinsicHeight(
+              child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
                   child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'Statement\n& invoices', onTap: () => home.go(1)),
@@ -124,6 +150,10 @@ class _Overview extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
+                  child: _QuickAction(icon: Icons.forum_outlined, label: 'Make a\ncomplaint', onTap: home.makeComplaint),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
                   child: _QuickAction(
                     icon: Icons.copy_rounded,
                     label: 'Copy account\nnumber',
@@ -131,6 +161,7 @@ class _Overview extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
             );
             final howToPay = p == null ? null : _HowToPay(info: p, owedCents: b.totalCents);
             final recent = _RecentPayments(home: home);
@@ -547,11 +578,21 @@ class _StatementState extends State<_Statement> {
             _ => true,
           };
 
+          final phone = isPhone(context);
+          final download = FilledButton.tonalIcon(
+            key: const Key('my-statement-open'),
+            style: FilledButton.styleFrom(minimumSize: Size(phone ? double.infinity : 0, 46)),
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Download statement (PDF)'),
+            onPressed: widget.home.downloadStatement,
+          );
           return ResidentPage(
             title: 'Statement',
             subtitle: 'Your bills and payments month by month, with each month\'s invoice.',
             maxWidth: 860,
+            actions: [if (!phone) download],
             children: [
+              if (phone) ...[download, const SizedBox(height: 12)],
               StatGrid(
                 maxAcross: 2,
                 children: [
@@ -703,6 +744,50 @@ class _Repairs extends StatelessWidget {
               icon: Icons.handyman_outlined,
               title: 'No repairs reported',
               line: 'A leaking tap, a broken lock, no water? Report it with a photo and follow it here from reported to fixed.',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Complaints extends StatelessWidget {
+  final _TenantHomeState home;
+  const _Complaints({required this.home});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final phone = isPhone(context);
+    final make = FilledButton.icon(
+      key: const Key('make-complaint'),
+      style: FilledButton.styleFrom(minimumSize: Size(phone ? double.infinity : 0, 50)),
+      icon: const Icon(Icons.forum_outlined),
+      label: const Text('Make a complaint'),
+      onPressed: home.makeComplaint,
+    );
+    return ResidentPage(
+      title: 'Complaints',
+      subtitle: 'Noise, neighbours, security, rubbish, water or power, your bills, or how staff treated you. '
+          'The office answers here. For something broken, use Repairs.',
+      maxWidth: 860,
+      actions: [if (!phone) make],
+      children: [
+        if (phone) make,
+        const SizedBox(height: 18),
+        Text('Your complaints', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        ComplaintList(
+          agency: home.agency,
+          query: home.complaintsQuery,
+          viewer: ComplaintViewer.tenant,
+          emptyWidget: const Panel(
+            child: FriendlyEmpty(
+              icon: Icons.forum_outlined,
+              title: 'No complaints sent',
+              line: 'Loud music at night, the gate left open, rubbish not collected, a charge you do not understand? '
+                  'Tell the office here and follow their answer.',
             ),
           ),
         ),

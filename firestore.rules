@@ -147,6 +147,15 @@ service cloud.firestore {
         allow read: if staffOf(agencyId) || caretakerFor(agencyId, resource.data.propertyId) || ownLease(agencyId);
         allow write: if false;
       }
+      // Tenant complaints (not repairs): written only by functions (fileTenantComplaint,
+      // answerTenantComplaint, tenantComplaintReply). The tenant sees their own; the
+      // caretaker sees their buildings' ones unless office-only (bills, staff, or the tenant asked).
+      match /complaints/{id} {
+        // Two separate allows, so the caretaker test never gets in the way of a tenant's own list.
+        allow read: if staffOf(agencyId) || ownLease(agencyId);
+        allow read: if caretakerFor(agencyId, resource.data.propertyId) && resource.data.caretakerCanSee == true;
+        allow write: if false;
+      }
       match /properties/{id} {
         allow read: if staffOf(agencyId) || caretakerFor(agencyId, id);
         allow write: if isAdmin(agencyId);

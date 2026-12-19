@@ -444,3 +444,141 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Tenant app: the tenant's own statement. The server takes the tenancy from
+// their sign-in (myTenantStatement), so they can only ever get their own.
+// ---------------------------------------------------------------------------
+class MyStatementSheet extends StatefulWidget {
+  const MyStatementSheet({super.key, required this.agencyId, required this.unitId});
+  final String agencyId, unitId;
+  @override
+  State<MyStatementSheet> createState() => _MyStatementSheetState();
+}
+
+class _MyStatementSheetState extends State<MyStatementSheet> {
+  String _period = 'all';
+  String _from = '', _to = '';
+  bool _busy = false;
+  String? _done, _error;
+
+  Future<void> _make() async {
+    final (from, to) = statementRange(_period, DateTime.now(), from: _from.isEmpty ? null : _from, to: _to.isEmpty ? null : _to);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _done = null;
+    });
+    try {
+      final r = await functions.httpsCallable('myTenantStatement').call({'agencyId': widget.agencyId, 'from': from, 'to': to});
+      final name = r.data['fileName'] as String;
+      downloadBytes(name, base64Decode(r.data['pdfBase64'] as String));
+      final s = (r.data['sections'] as List).cast<Map>().firstOrNull;
+      final end = (s?['closingCents'] as num?)?.toInt();
+      setState(
+        () => _done = [
+          'Saved $name to your downloads',
+          if (end != null) end > 0 ? 'balance ${kes(end)}' : (end < 0 ? 'paid ahead ${kes(-end)}' : 'all paid up'),
+        ].join(' · '),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final b = context.brand;
+    final ready = !(_period == 'pick' && (_from.isEmpty || _to.isEmpty || _from.compareTo(_to) > 0));
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Download your statement', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text(
+              'A PDF of every bill and payment for ${widget.unitId}, with the balance after each. '
+              'Use it for your records, a bank or a new landlord.',
+              style: t.bodySmall?.copyWith(color: b.textMuted),
+            ),
+            const SizedBox(height: 14),
+            Text('Which months?', style: t.labelLarge),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final e in {...statementPeriods, 'all': 'Since I moved in'}.entries)
+                  ChoiceChip(
+                    key: Key('my-stmt-${e.key}'),
+                    label: Text(e.value),
+                    selected: _period == e.key,
+                    onSelected: (_) => setState(() {
+                      _period = e.key;
+                      _done = null;
+                    }),
+                  ),
+              ],
+            ),
+            if (_period == 'pick') ...[
+              const SizedBox(height: 10),
+              FieldRow(
+                children: [
+                  MonthField(label: 'From', value: _from, onChanged: (v) => setState(() => _from = v), pickerTitle: 'First month'),
+                  MonthField(label: 'To', value: _to, onChanged: (v) => setState(() => _to = v), pickerTitle: 'Last month'),
+                ],
+              ),
+              if (_from.isNotEmpty && _to.isNotEmpty && _from.compareTo(_to) > 0)
+                Text('"From" is after "To".', style: t.bodySmall?.copyWith(color: b.danger)),
+            ],
+            if (_period != 'all' && _period != 'pick')
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Builder(
+                  builder: (context) {
+                    final (f, to) = statementRange(_period, DateTime.now());
+                    return Text(
+                      f == to ? formatMonth(f!) : '${formatMonth(f!)} to ${formatMonth(to!)}, starting with what you owed before',
+                      style: t.bodySmall?.copyWith(color: b.textMuted),
+                    );
+                  },
+                ),
+              ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('my-stmt-make'),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+              onPressed: _busy || !ready ? null : _make,
+              icon: _busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.download_rounded),
+              label: Text(_busy ? 'Making the PDF…' : 'Download PDF'),
+            ),
+            if (_done != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle, size: 18, color: b.success),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(_done!, key: const Key('my-stmt-done'), style: t.bodySmall?.copyWith(color: b.success))),
+                  ],
+                ),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(_error!, style: t.bodySmall?.copyWith(color: b.danger)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -14,6 +14,7 @@ import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
+import 'complaints.dart';
 import 'repairs.dart';
 import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
@@ -93,7 +94,7 @@ class _Live<T> extends ValueNotifier<T?> {
 
 class _CaretakerHomeState extends State<_CaretakerApp> {
   bool get _many => widget.propertyIds.length > 1;
-  // Many buildings: 0 Buildings, 1 Units, 2 Meters, 3 Repairs. One building: no Buildings page.
+  // Many buildings: 0 Buildings, 1 Units, 2 Meters, 3 Repairs, 4 Complaints. One building: no Buildings page.
   late int _tab = _many ? 0 : 1;
   late String _property = widget.propertyIds.first;
   late final agency = FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
@@ -128,6 +129,18 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
       l.dispose();
     }
     super.dispose();
+  }
+
+  // Complaints the caretaker may see: their building, and not office-only (the rules check both).
+  Query<Map<String, dynamic>> _complaintQuery(String p) => agency
+      .collection('complaints')
+      .where('propertyId', isEqualTo: p)
+      .where('caretakerCanSee', isEqualTo: true)
+      .orderBy('createdAt', descending: true);
+
+  int _newComplaints(String p) {
+    final q = _watch('complaints:$p', () => _complaintQuery(p).snapshots()).value as QuerySnapshot<Map<String, dynamic>>?;
+    return (q?.docs ?? []).where((d) => d.data()['status'] == 'open').length;
   }
 
   Query<Map<String, dynamic>> _unitsQuery(String p) => agency.collection('units').where('propertyId', isEqualTo: p).orderBy('code');
@@ -221,6 +234,7 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
       const ResidentPlace(icon: Icons.door_front_door_outlined, selectedIcon: Icons.door_front_door, label: 'Units'),
       const ResidentPlace(icon: Icons.water_drop_outlined, selectedIcon: Icons.water_drop, label: 'Meters'),
       ResidentPlace(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman, label: 'Repairs', badge: here.openRepairs),
+      ResidentPlace(icon: Icons.forum_outlined, selectedIcon: Icons.forum, label: 'Complaints', badge: _newComplaints(_property)),
     ];
     final offset = _many ? 0 : 1;
     final units = _unitsQuery(_property);
@@ -258,7 +272,29 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
         ),
         1 => _Units(key: ValueKey('u$_property'), agency: agency, agencyId: widget.agencyId, propertyId: _property, query: units),
         2 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
-        _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
+        3 => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
+        _ => ResidentPage(
+            key: ValueKey('c$_property'),
+            title: 'Complaints',
+            subtitle: 'From tenants in this building: noise, security, rubbish, services. '
+                'Complaints about bills or staff go to the office only.',
+            maxWidth: 860,
+            children: [
+              ComplaintList(
+                agency: agency,
+                query: _complaintQuery(_property),
+                viewer: ComplaintViewer.caretaker,
+                filter: (c) => c['status'] != 'closed',
+                emptyWidget: const Panel(
+                  child: FriendlyEmpty(
+                    icon: Icons.forum_outlined,
+                    title: 'No open complaints',
+                    line: 'When a tenant here complains about noise, security or rubbish, it shows here.',
+                  ),
+                ),
+              ),
+            ],
+          ),
       },
     );
   }

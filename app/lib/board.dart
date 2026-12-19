@@ -27,6 +27,7 @@ import 'tenancy_notices.dart';
 import 'tenant_message.dart' show openTenantMessage;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'complaints.dart' show ComplaintsScreen;
 import 'units_board.dart';
 import 'units_board_view.dart';
 import 'ledger_view.dart';
@@ -86,6 +87,7 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Tenant invoices', Icons.request_quote_outlined, Icons.request_quote, 'Tenants', short: 'Invoices'),
     _Section('Past tenants', Icons.history_outlined, Icons.history, 'Tenants', short: 'Past tenants'),
     _Section('Tenant statements', Icons.picture_as_pdf_outlined, Icons.picture_as_pdf, 'Tenants', short: 'Tenant statements'),
+    _Section('Complaints', Icons.forum_outlined, Icons.forum, 'Tenants'),
     _Section('Agreements and notices', Icons.gavel_outlined, Icons.gavel, 'Tenants', short: 'Agreements'),
   ];
 
@@ -93,7 +95,7 @@ class _BoardScreenState extends State<BoardScreen> {
   static const _bottom = [0, 1, 4, 5];
 
   /// Sidebar order (new pages are appended to [_sections], so their index stays put).
-  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 17, 18, 7, 9, 10, 11];
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 17, 18, 19, 7, 9, 10, 11];
 
   List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
@@ -123,7 +125,8 @@ class _BoardScreenState extends State<BoardScreen> {
         15 => InvoicesScreen(agency: agency, isAdmin: widget.isAdmin),
         16 => PastTenantsScreen(agency: agency),
         17 => TenantStatementsScreen(agency: agency),
-        18 => AgreementsNoticesScreen(agency: agency, isAdmin: widget.isAdmin),
+        18 => ComplaintsScreen(agency: agency),
+        19 => AgreementsNoticesScreen(agency: agency, isAdmin: widget.isAdmin),
         _ => ExpensesScreen(agency: agency),
       };
 
