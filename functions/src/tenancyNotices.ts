@@ -32,10 +32,10 @@ export interface IssueInput {
   today?: string;
 }
 
-/** Caretakers whose buildings include [propertyId], with their phone numbers. */
+/** Caretakers whose buildings include [propertyId] (or who have every building, ["*"]), with their phone numbers. */
 export async function caretakersFor(db: Firestore, agencyId: string, propertyId: string) {
   const q = await db.collection(`agencies/${agencyId}/members`).where("role", "==", "caretaker")
-    .where("propertyIds", "array-contains", propertyId).get();
+    .where("propertyIds", "array-contains-any", [propertyId, "*"]).get();
   return q.docs.filter((d) => !d.get("disabled")).map((d) => ({ uid: d.id, name: (d.get("name") as string) || "Caretaker", phone: (d.get("phone") as string) || null }));
 }
 

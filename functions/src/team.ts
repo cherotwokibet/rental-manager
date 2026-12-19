@@ -19,7 +19,7 @@ import type { Auth, UserRecord } from "firebase-admin/auth";
 import type { SmsProvider } from "./reminders";
 import type { EmailProvider } from "./email";
 import {
-  buildings, checkChange, inviteText, memberInput, memberStatus, OFFICE_NEEDS_EMAIL, OFFICE_ROLES, ROLE_LABEL, siteFor, Sites, TEAM_ROLES, TeamError, TeamRole,
+  ALL_BUILDINGS, buildings, checkChange, inviteText, memberInput, memberStatus, OFFICE_NEEDS_EMAIL, OFFICE_ROLES, ROLE_LABEL, siteFor, Sites, TEAM_ROLES, TeamError, TeamRole,
 } from "./domain/team";
 
 export interface Senders { email: EmailProvider; sms: SmsProvider | null }
@@ -82,7 +82,7 @@ export async function listTeam(db: Firestore, auth: Auth, agencyId: string) {
       phone: u.phoneNumber ?? null,
       role: c.role as TeamRole,
       propertyIds: c.propertyIds ?? [],
-      buildings: (c.propertyIds ?? []).map((id) => props.get(id) ?? id),
+      buildings: (c.propertyIds ?? []).map((id) => id === ALL_BUILDINGS ? "All buildings" : props.get(id) ?? id),
       owner: c.owner === true,
       status: memberStatus({ disabled: u.disabled, lastSignIn }),
       lastSignIn,

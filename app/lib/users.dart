@@ -11,7 +11,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'demo_pass.dart' show shortWhen;
 import 'statements.dart' show functions;
+import 'ui/pager.dart';
 import 'ui/theme.dart';
+import 'users_view.dart';
 import 'ui/widgets.dart';
 
 const roleLabels = <String, String>{
@@ -79,6 +81,13 @@ class _UsersScreenState extends State<UsersScreen> {
   List<TeamMember>? _users;
   String? _error;
   String _filter = 'all';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   String get _me => FirebaseAuth.instance.currentUser?.uid ?? '';
 
@@ -159,7 +168,11 @@ class _UsersScreenState extends State<UsersScreen> {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final users = _users;
-    final shown = users?.where((u) => _filter == 'all' || (_filter == 'office') == u.office).toList();
+    final q = _search.text.trim().toLowerCase();
+    final shown = users
+        ?.where((u) => _filter == 'all' || (_filter == 'office') == u.office)
+        .where((u) => q.isEmpty || [u.name, u.email ?? '', u.phone ?? '', localPhone(u.phone ?? ''), ...u.buildings].any((x) => x.toLowerCase().contains(q)))
+        .toList();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -178,15 +191,26 @@ class _UsersScreenState extends State<UsersScreen> {
             ],
           ),
           if (users != null && users.length > 3) ...[
-            ChipRow<String>(
-              options: {
-                'all': 'All (${users.length})',
-                'office': 'Office (${users.where((u) => u.office).length})',
-                'caretaker': 'Caretakers (${users.where((u) => !u.office).length})',
-              },
-              selected: _filter,
-              onSelected: (f) => setState(() => _filter = f),
-            ),
+            Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SizedBox(
+                width: isPhone(context) ? double.infinity : 320,
+                child: TextField(
+                  key: const Key('users-search'),
+                  controller: _search,
+                  decoration: toolbarInput(context, icon: Icons.search, hint: 'Name, email, phone or building'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              ChipRow<String>(
+                options: {
+                  'all': 'All (${users.length})',
+                  'office': 'Office (${users.where((u) => u.office).length})',
+                  'caretaker': 'Caretakers (${users.where((u) => !u.office).length})',
+                },
+                selected: _filter,
+                onSelected: (f) => setState(() => _filter = f),
+              ),
+            ]),
             const SizedBox(height: 12),
           ],
           if (_error != null)
@@ -194,10 +218,21 @@ class _UsersScreenState extends State<UsersScreen> {
           else if (shown == null)
             const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
           else if (shown.isEmpty)
-            const Panel(child: EmptyState(icon: Icons.group_outlined, line: 'Nobody here yet. Add your office staff and caretakers.'))
+            Panel(
+              child: EmptyState(
+                icon: Icons.group_outlined,
+                line: q.isNotEmpty || _filter != 'all'
+                    ? 'Nobody matches. Clear the search or pick another filter.'
+                    : 'Nobody here yet. Add your office staff and caretakers.',
+              ),
+            )
           else
-            for (final u in shown)
-              Padding(
+            PagedColumn<TeamMember>(
+              id: 'users',
+              items: shown,
+              noun: 'users',
+              signature: (q, _filter),
+              itemBuilder: (context, u, _) => Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _UserCard(
                   user: u,
@@ -206,6 +241,7 @@ class _UsersScreenState extends State<UsersScreen> {
                   onAccess: (a) => _access(u, a),
                 ),
               ),
+            ),
           const SizedBox(height: 4),
           Panel(
             color: b.surfaceAlt,
@@ -274,7 +310,10 @@ class _UserCard extends StatelessWidget {
               const SizedBox(height: 4),
               if (contact.isNotEmpty) Text(contact, style: t.bodyMedium),
               if (u.role == 'caretaker')
-                Text(u.buildings.isEmpty ? 'No buildings' : 'Buildings: ${u.buildings.join(', ')}', style: t.bodyMedium),
+                Tooltip(
+                  message: u.buildings.length > 4 ? u.buildings.join(', ') : '',
+                  child: Text(u.buildings.isEmpty ? 'No buildings' : 'Buildings: ${buildingsLine(u.buildings)}', style: t.bodyMedium),
+                ),
               Text(seen, style: t.bodySmall?.copyWith(color: b.textMuted)),
             ]),
           ),
@@ -326,8 +365,23 @@ class _UserDialogState extends State<UserDialog> {
   late final _name = TextEditingController(text: widget.member?.name);
   final _email = TextEditingController(), _phone = TextEditingController();
   late String _role = widget.member?.role ?? 'accounts';
-  late final Set<String> _props = {...?widget.member?.propertyIds};
-  late final Future<QuerySnapshot> _properties = widget.agency.collection('properties').get();
+  late Set<String> _props = {...?widget.member?.propertyIds};
+  late final Future<List<BuildingOption>> _options = _loadOptions();
+
+  /// Buildings (not archived, unless already given) with their landlord's name.
+  Future<List<BuildingOption>> _loadOptions() async {
+    final got = await Future.wait([widget.agency.collection('properties').get(), widget.agency.collection('landlords').get()]);
+    final landlords = {for (final d in got[1].docs) d.id: '${(d.data() as Map)['name'] ?? d.id}'};
+    return [
+      for (final d in got[0].docs)
+        if ((d.data() as Map)['archived'] != true || _props.contains(d.id))
+          BuildingOption(
+            id: d.id,
+            name: '${(d.data() as Map)['name'] ?? d.id}',
+            landlord: landlords[(d.data() as Map)['landlordId']] ?? '',
+          ),
+    ];
+  }
   bool _busy = false;
   String? _error;
   Map<String, dynamic>? _done;
@@ -348,7 +402,10 @@ class _UserDialogState extends State<UserDialog> {
 
   Future<void> _save() async {
     if (_name.text.trim().length < 2) return setState(() => _error = 'Their name, please.');
-    if (_role == 'caretaker' && _props.isEmpty) return setState(() => _error = 'Pick the buildings this caretaker looks after.');
+    if (_role == 'caretaker' && _props.isEmpty) return setState(() => _error = 'Pick the buildings this caretaker looks after, or All buildings.');
+    if (_role == 'caretaker' && !buildingIdsFit(_props)) {
+      return setState(() => _error = 'Too many buildings to pick one by one. Use All buildings for this caretaker.');
+    }
     if (!_editing && _email.text.trim().isEmpty && _phone.text.trim().isEmpty) {
       return setState(() => _error = 'Give an email address or a mobile number to sign in with.');
     }
@@ -460,23 +517,19 @@ class _UserDialogState extends State<UserDialog> {
               ),
             if (_role == 'caretaker' && !_locked) ...[
               const SizedBox(height: 12),
-              Text('Buildings they look after', style: t.labelLarge),
-              const SizedBox(height: 8),
-              FutureBuilder<QuerySnapshot>(
-                future: _properties,
+              FutureBuilder<List<BuildingOption>>(
+                future: _options,
                 builder: (context, snap) {
+                  if (snap.hasError) return Text('${snap.error}');
                   if (!snap.hasData) return const LinearProgressIndicator();
-                  final docs = [...snap.data!.docs.where((d) => (d.data() as Map)['archived'] != true || _props.contains(d.id))]..sort((a, b) => '${(a.data() as Map)['name'] ?? a.id}'.compareTo('${(b.data() as Map)['name'] ?? b.id}'));
-                  if (docs.isEmpty) return Text('No buildings yet.', style: t.bodyMedium);
-                  return Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final d in docs)
-                      FilterChip(
-                        key: Key('building-${d.id}'),
-                        label: Text('${(d.data() as Map)['name'] ?? d.id}'),
-                        selected: _props.contains(d.id),
-                        onSelected: (on) => setState(() => on ? _props.add(d.id) : _props.remove(d.id)),
-                      ),
-                  ]);
+                  return CaretakerBuildingsField(
+                    options: snap.data!,
+                    selected: _props,
+                    onChanged: (v) => setState(() {
+                      _props = v;
+                      _error = null;
+                    }),
+                  );
                 },
               ),
             ],

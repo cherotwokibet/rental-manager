@@ -41,7 +41,7 @@ import { settlementText } from "./domain/deposit";
 import { firstName } from "./domain/reminders";
 import { getAuth } from "firebase-admin/auth";
 import { changeAccess, inviteMember, listTeam, updateMember } from "./team";
-import { TeamError } from "./domain/team";
+import { coversBuilding, TeamError } from "./domain/team";
 import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAdvance, recordExpense, stopRecurringExpense } from "./payouts";
 import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
@@ -102,7 +102,7 @@ async function requireUnitAccess(req: CallableRequest, agencyId: string, unitId:
   const t = claims(req);
   if (t.role !== "caretaker") return;
   const u = await db.doc(`agencies/${agencyId}/units/${unitId}`).get();
-  if (!(t.propertyIds ?? []).includes(u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
+  if (!coversBuilding(t.propertyIds, u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
 }
 
 /** Bank or cash payment entered by agency staff, with proof reference. */

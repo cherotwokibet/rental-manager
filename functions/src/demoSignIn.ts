@@ -83,8 +83,8 @@ export async function demoSignInAs(db: Firestore, auth: TokenAuth, agencyId: str
     if (!propertyIds.length) throw new DemoAsError("failed-precondition", "This agency has no buildings yet");
     const label = asked.length === 1 ? String(known.get(propertyIds[0])) : "all buildings";
     const uid = uidOf("demo-caretaker", agencyId, asked.length === 1 ? propertyIds[0] : "all");
-    // Claims must stay under 1000 bytes: an agency with very many buildings gets the first 40.
-    const claims = { ...base, role: "caretaker", propertyIds: propertyIds.slice(0, 40), demoAsName: label };
+    // Claims must stay under 1000 bytes, so "all buildings" is ["*"], not every id.
+    const claims = { ...base, role: "caretaker", propertyIds: asked.length ? propertyIds : ["*"], demoAsName: label };
     return { token: await auth.createCustomToken(uid, claims), as: "caretaker", name: label };
   }
 
