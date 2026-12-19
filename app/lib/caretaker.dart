@@ -8,6 +8,7 @@ import 'board.dart' show ageingColor, LiveUnit;
 import 'ui/date_picker.dart' show formatMonth, formatDay;
 import 'ui/format.dart';
 import 'ui/theme.dart';
+import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
 import 'vacancies.dart' show StatusActions;
@@ -39,7 +40,6 @@ class _CaretakerHomeState extends State<CaretakerHome> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
     final picker = SizedBox(
       height: 48,
       child: ListView(
@@ -62,65 +62,70 @@ class _CaretakerHomeState extends State<CaretakerHome> {
       ),
     );
     final units = agency.collection('units').where('propertyId', isEqualTo: _property).orderBy('code');
-    return PhoneColumn(
-      child: Scaffold(
-        appBar: AppBar(
-          titleSpacing: 12,
-          title: Row(
+    final user = FirebaseAuth.instance.currentUser;
+    // On wide screens the buildings sit in the side menu instead of chips.
+    final buildings = widget.propertyIds.length < 2
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppMark(size: 28),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Caretaker'),
-                    StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                      stream: _names[_property],
-                      builder: (context, s) => Text(
-                        s.data?.data()?['name'] ?? '',
-                        overflow: TextOverflow.ellipsis,
-                        style: t.labelSmall?.copyWith(color: context.brand.textMuted),
+              const SideMenuHeading('Buildings'),
+              for (final p in widget.propertyIds)
+                StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: _names[p],
+                  builder: (context, s) {
+                    final on = p == _property;
+                    final scheme = Theme.of(context).colorScheme;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+                      child: ListTile(
+                        dense: true,
+                        selected: on,
+                        selectedTileColor: context.brand.surfaceAlt,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(context.brand.radiusMd)),
+                        leading: Icon(
+                          on ? Icons.apartment : Icons.apartment_outlined,
+                          size: 20,
+                          color: on ? scheme.primary : context.brand.textMuted,
+                        ),
+                        title: Text(s.data?.data()?['name'] ?? p, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: () => setState(() => _property = p),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-              ),
             ],
+          );
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _repairs(_property),
+      builder: (context, rs) {
+        final open = (rs.data?.docs ?? []).where((d) => d.data()['status'] == 'open' || d.data()['status'] == 'in_progress').length;
+        return ResidentShell(
+          title: 'Caretaker',
+          subtitle: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: _names[_property],
+            builder: (context, s) => Text(s.data?.data()?['name'] ?? ''),
           ),
-          actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: FirebaseAuth.instance.signOut)],
-          bottom: widget.propertyIds.length > 1 ? PreferredSize(preferredSize: const Size.fromHeight(48), child: picker) : null,
-        ),
-        body: switch (_tab) {
-          0 => _Units(key: ValueKey('u$_property'), agency: agency, query: units),
-          1 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
-          _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
-        },
-        bottomNavigationBar: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _repairs(_property),
-          builder: (context, s) {
-            final open = (s.data?.docs ?? []).where((d) => d.data()['status'] == 'open' || d.data()['status'] == 'in_progress').length;
-            return NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: [
-                const NavigationDestination(
-                  icon: Icon(Icons.door_front_door_outlined),
-                  selectedIcon: Icon(Icons.door_front_door),
-                  label: 'Units',
-                ),
-                const NavigationDestination(icon: Icon(Icons.water_drop_outlined), selectedIcon: Icon(Icons.water_drop), label: 'Meters'),
-                NavigationDestination(
-                  icon: Badge(isLabelVisible: open > 0, label: Text('$open'), child: const Icon(Icons.handyman_outlined)),
-                  selectedIcon: Badge(isLabelVisible: open > 0, label: Text('$open'), child: const Icon(Icons.handyman)),
-                  label: 'Repairs',
-                ),
-              ],
-            );
+          roleLabel: 'Caretaker',
+          footerName: user?.displayName ?? user?.email ?? user?.phoneNumber ?? 'Caretaker',
+          footerLine: widget.propertyIds.length > 1 ? '${widget.propertyIds.length} buildings' : 'Caretaker',
+          places: [
+            const ResidentPlace(icon: Icons.door_front_door_outlined, selectedIcon: Icons.door_front_door, label: 'Units'),
+            const ResidentPlace(icon: Icons.water_drop_outlined, selectedIcon: Icons.water_drop, label: 'Meters'),
+            ResidentPlace(icon: Icons.handyman_outlined, selectedIcon: Icons.handyman, label: 'Repairs', badge: open),
+          ],
+          selected: _tab,
+          onSelect: (i) => setState(() => _tab = i),
+          onSignOut: FirebaseAuth.instance.signOut,
+          phoneBottom: widget.propertyIds.length > 1 ? PreferredSize(preferredSize: const Size.fromHeight(48), child: picker) : null,
+          sideExtra: buildings,
+          body: switch (_tab) {
+            0 => _Units(key: ValueKey('u$_property'), agency: agency, query: units),
+            1 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
+            _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
           },
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -166,25 +171,39 @@ class _UnitsState extends State<_Units> {
           return f && (q.isEmpty || u.code.toLowerCase().contains(q) || (u.tenantName ?? '').toLowerCase().contains(q));
         }).toList();
         final b = context.brand;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        final phone = isPhone(context);
+        final search = TextField(
+          decoration: toolbarInput(context, hint: 'Find a unit or tenant', icon: Icons.search),
+          onChanged: (v) => setState(() => _search = v),
+        );
+        final chips = ChipRow<String>(
+          options: {
+            'all': 'All ${counts['all']}',
+            'owing': 'Owing ${counts['owing']}',
+            'empty': 'Empty ${counts['empty']}',
+            'notice': 'Moving out ${counts['notice']}',
+          },
+          selected: _filter,
+          onSelected: (v) => setState(() => _filter = v),
+        );
+        return ResidentPage(
+          title: phone ? null : 'Units',
+          subtitle:
+              '${counts['all']} units · ${counts['owing']} owing · ${counts['empty']} empty. Open a unit to record a notice, a move-out or a repair.',
           children: [
-            TextField(
-              decoration: toolbarInput(context, hint: 'Find a unit or tenant', icon: Icons.search),
-              onChanged: (v) => setState(() => _search = v),
-            ),
-            const SizedBox(height: 10),
-            ChipRow<String>(
-              options: {
-                'all': 'All ${counts['all']}',
-                'owing': 'Owing ${counts['owing']}',
-                'empty': 'Empty ${counts['empty']}',
-                'notice': 'Moving out ${counts['notice']}',
-              },
-              selected: _filter,
-              onSelected: (v) => setState(() => _filter = v),
-            ),
-            const SizedBox(height: 10),
+            if (phone) ...[
+              search,
+              const SizedBox(height: 10),
+              chips,
+            ] else
+              Row(
+                children: [
+                  SizedBox(width: 320, child: search),
+                  const SizedBox(width: 16),
+                  Expanded(child: chips),
+                ],
+              ),
+            SizedBox(height: phone ? 10 : 16),
             if (shown.isEmpty)
               Panel(
                 child: FriendlyEmpty(
@@ -193,43 +212,46 @@ class _UnitsState extends State<_Units> {
                   line: _filter == 'owing' ? 'Nobody in this building owes rent.' : 'Try another filter or search.',
                 ),
               ),
-            for (final u in shown)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: Theme.of(context).colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(b.radiusMd),
-                    side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    leading: CodeBadge(u.code),
-                    title: Text(u.tenantName ?? (u.occupied ? 'Tenant' : 'No tenant'), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(
-                      u.status == 'notice' && u.moveOutDate != null
-                          ? 'Moving out ${friendlyDay(u.moveOutDate!)}'
-                          : owing(u)
-                          ? 'Owing · ${u.balance.ageing(DateTime.now()).label.toLowerCase()} late'
-                          : u.statusLabel,
-                      maxLines: 1,
+            ResponsiveTiles(
+              minTileWidth: 360,
+              gap: 8,
+              children: [
+                for (final u in shown)
+                  Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(b.radiusMd),
+                      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
                     ),
-                    trailing: owing(u)
-                        ? Text(
-                            kes(u.balance.totalCents),
-                            style: t.titleSmall?.copyWith(
-                              color: ageingColor(u.balance.ageing(DateTime.now())),
-                              fontWeight: FontWeight.w700,
-                            ),
-                          )
-                        : (u.occupied
-                              ? StatusPill(label: 'Paid up', color: b.success)
-                              : StatusPill(label: u.statusLabel, color: b.textMuted)),
-                    onTap: () => _unitSheet(context, u),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                      leading: CodeBadge(u.code),
+                      title: Text(u.tenantName ?? (u.occupied ? 'Tenant' : 'No tenant'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        u.status == 'notice' && u.moveOutDate != null
+                            ? 'Moving out ${friendlyDay(u.moveOutDate!)}'
+                            : owing(u)
+                            ? 'Owing · ${u.balance.ageing(DateTime.now()).label.toLowerCase()} late'
+                            : u.statusLabel,
+                        maxLines: 1,
+                      ),
+                      trailing: owing(u)
+                          ? Text(
+                              kes(u.balance.totalCents),
+                              style: t.titleSmall?.copyWith(
+                                color: ageingColor(u.balance.ageing(DateTime.now())),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            )
+                          : (u.occupied
+                                ? StatusPill(label: 'Paid up', color: b.success)
+                                : StatusPill(label: u.statusLabel, color: b.textMuted)),
+                      onTap: () => _unitSheet(context, u),
+                    ),
                   ),
-                ),
-              ),
+              ],
+            ),
           ],
         );
       },
@@ -241,7 +263,9 @@ class _UnitsState extends State<_Units> {
   void _unitSheet(BuildContext context, Unit unit) {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
-    showAppSheet(context, builder: (_) => LiveUnit(unit: unit, agency: widget.agency, builder: (u) => SafeArea(
+    showAdaptiveSheet(
+      context,
+      builder: (_) => LiveUnit(unit: unit, agency: widget.agency, builder: (u) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(
@@ -258,7 +282,10 @@ class _UnitsState extends State<_Units> {
                       children: [
                         Text(u.tenantName ?? 'No tenant', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                         Text(
-                          [if (u.floor != null) 'Floor ${u.floor}', u.propertyName].where((s) => s.isNotEmpty).join(' · '),
+                          [
+                            if (u.floor != null && u.floor!.trim().isNotEmpty) floorLabel(u.floor!),
+                            u.propertyName,
+                          ].where((s) => s.isNotEmpty).join(' · '),
                           style: t.bodySmall,
                         ),
                       ],
@@ -296,7 +323,9 @@ class _UnitsState extends State<_Units> {
                 label: const Text('Report a repair'),
                 onPressed: () {
                   Navigator.pop(context);
-                  showAppSheet(context, builder: (_) => ReportRepairSheet(agency: widget.agency, unitId: u.code),
+                  showAdaptiveSheet(
+                    context,
+                    builder: (_) => ReportRepairSheet(agency: widget.agency, unitId: u.code, byStaff: true),
                   );
                 },
               ),
@@ -367,7 +396,9 @@ class _ReadingsState extends State<_Readings> {
   Future<void> _enterFrom(List<(Unit, num?)> todo, int start, String period) async {
     for (var i = start; i < todo.length; i++) {
       final (u, last) = todo[i];
-      final r = await showAppSheet<(double, bool)>(context, builder: (_) => _ReadingSheet(unit: u, last: last, period: period, hasNext: i + 1 < todo.length),
+      final r = await showAdaptiveSheet<(double, bool)>(
+        context,
+        builder: (_) => _ReadingSheet(unit: u, last: last, period: period, hasNext: i + 1 < todo.length),
       );
       if (r == null) return;
       _save(u, period, r.$1);
@@ -402,8 +433,9 @@ class _ReadingsState extends State<_Readings> {
           final done = list.length - todo.length;
           // Unread first, then the rest in unit order.
           final ordered = [...todo.map((e) => e.$1), ...list.where((u) => nowOf(u) != null)];
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          return ResidentPage(
+            title: isPhone(context) ? null : 'Water meters',
+            subtitle: 'Read every occupied unit once a month. Enter moves to the next unit.',
             children: [
               Panel(
                 title: 'Water readings · ${formatMonth(period)}',
@@ -441,44 +473,50 @@ class _ReadingsState extends State<_Readings> {
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
-              for (final u in ordered)
-                Builder(
-                  builder: (context) {
-                    final now = nowOf(u);
-                    final last = lastOf(u);
-                    final status = now?.data()['status'] as String?;
-                    final pending = now?.metadata.hasPendingWrites == true;
-                    return Card(
-                      margin: const EdgeInsets.only(top: 8),
-                      child: ListTile(
-                        leading: CodeBadge(u.code),
-                        title: Text(u.tenantName ?? u.code, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(
-                          now == null
-                              ? (last == null ? 'No reading yet' : 'Last month: $last m³')
-                              : pending
-                              ? '${now['readingM3']} m³ · saved on phone, waiting for signal'
-                              : switch (status) {
-                                  'ok' => '${now['readingM3']} m³ · used ${now['consumptionM3']} m³',
-                                  'baseline' => '${now['readingM3']} m³ · first reading',
-                                  'check' => '${now['readingM3']} m³ · office will check: ${now['reason']}',
-                                  _ => '${now['readingM3']} m³ · checking…',
-                                },
-                        ),
-                        trailing: now == null
-                            ? FilledButton.tonal(
-                                onPressed: () => _enterFrom(todo, todo.indexWhere((e) => e.$1.code == u.code), period),
-                                child: const Text('Read'),
-                              )
-                            : Icon(
-                                status == 'check' ? Icons.error_outline : (pending ? Icons.cloud_upload_outlined : Icons.check_circle),
-                                color: status == 'check' ? context.brand.warning : context.brand.success,
-                              ),
-                      ),
-                    );
-                  },
-                ),
+              const SizedBox(height: 12),
+              ResponsiveTiles(
+                minTileWidth: 380,
+                gap: 8,
+                children: [
+                  for (final u in ordered)
+                    Builder(
+                      builder: (context) {
+                        final now = nowOf(u);
+                        final last = lastOf(u);
+                        final status = now?.data()['status'] as String?;
+                        final pending = now?.metadata.hasPendingWrites == true;
+                        return Card(
+                          margin: EdgeInsets.zero,
+                          child: ListTile(
+                            leading: CodeBadge(u.code),
+                            title: Text(u.tenantName ?? u.code, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                              now == null
+                                  ? (last == null ? 'No reading yet' : 'Last month: $last m³')
+                                  : pending
+                                  ? '${now['readingM3']} m³ · saved on phone, waiting for signal'
+                                  : switch (status) {
+                                      'ok' => '${now['readingM3']} m³ · used ${now['consumptionM3']} m³',
+                                      'baseline' => '${now['readingM3']} m³ · first reading',
+                                      'check' => '${now['readingM3']} m³ · office will check: ${now['reason']}',
+                                      _ => '${now['readingM3']} m³ · checking…',
+                                    },
+                            ),
+                            trailing: now == null
+                                ? FilledButton.tonal(
+                                    onPressed: () => _enterFrom(todo, todo.indexWhere((e) => e.$1.code == u.code), period),
+                                    child: const Text('Read'),
+                                  )
+                                : Icon(
+                                    status == 'check' ? Icons.error_outline : (pending ? Icons.cloud_upload_outlined : Icons.check_circle),
+                                    color: status == 'check' ? context.brand.warning : context.brand.success,
+                                  ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ],
           );
         },
@@ -594,13 +632,11 @@ class _RepairsState extends State<_Repairs> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+    return ResidentPage(
+      title: 'Repairs',
+      subtitle: 'Start a job when you begin, mark it fixed when done. The tenant sees each step.',
+      maxWidth: 860,
       children: [
-        Text('Repairs', style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-        Text('Start a job when you begin, mark it fixed when done. The tenant sees each step.', style: t.bodySmall),
-        const SizedBox(height: 12),
         ChipRow<String>(
           options: const {'open': 'To do', 'done': 'Fixed', 'all': 'All'},
           selected: _show,

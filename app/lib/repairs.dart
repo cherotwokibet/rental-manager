@@ -274,7 +274,10 @@ class _Photos extends StatelessWidget {
 class ReportRepairSheet extends StatefulWidget {
   final DocumentReference agency;
   final String unitId;
-  const ReportRepairSheet({super.key, required this.agency, required this.unitId});
+
+  /// A caretaker or office person reporting it, not the tenant: the words change.
+  final bool byStaff;
+  const ReportRepairSheet({super.key, required this.agency, required this.unitId, this.byStaff = false});
   @override
   State<ReportRepairSheet> createState() => _ReportRepairSheetState();
 }
@@ -337,7 +340,9 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context, true);
-        messenger.showSnackBar(const SnackBar(content: Text('Sent. You can follow it under Repairs.')));
+        messenger.showSnackBar(
+          SnackBar(content: Text(widget.byStaff ? 'Logged. It is on the Repairs list.' : 'Sent. You can follow it under Repairs.')),
+        );
       }
     } on FirebaseException catch (e) {
       setState(() => _error = e.message ?? e.code);
@@ -387,7 +392,10 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
               decoration: const InputDecoration(labelText: 'Details (optional)', hintText: 'Where it is, since when, best time to come in'),
             ),
             const SizedBox(height: 14),
-            Text('Photos help the caretaker bring the right tools', style: t.labelLarge),
+            Text(
+              widget.byStaff ? 'Photos help whoever fixes it bring the right tools' : 'Photos help the caretaker bring the right tools',
+              style: t.labelLarge,
+            ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -442,7 +450,7 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
               icon: _busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.send_rounded),
-              label: Text(_busy ? 'Sending…' : 'Send to the caretaker'),
+              label: Text(_busy ? 'Sending…' : (widget.byStaff ? 'Log the repair' : 'Send to the caretaker')),
             ),
           ],
         ),
