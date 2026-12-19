@@ -303,7 +303,10 @@ class _SignInScreenState extends State<SignInScreen> {
             controller: _email,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(hintText: 'you@agency.co.ke', prefixIcon: Icon(Icons.mail_outline, size: 20), labelText: 'Email'),
+            decoration: const InputDecoration(
+                hintText: tenantOnly || caretakerOnly || residentOnly ? 'e.g. jane.wanjiku@gmail.com' : 'you@agency.co.ke',
+                prefixIcon: Icon(Icons.mail_outline, size: 20),
+                labelText: 'Email'),
           ),
           TextField(
             controller: _password,

@@ -84,13 +84,16 @@ export function tenancyStatement(tenancy: TenancyInfo, entries: LedgerEntry[], r
     if (range.to && e.period > range.to) break;
     running += e.amountCents;
     if (range.from && e.period < range.from) { opening = running; continue; }
+    // A balance brought forward at import is where the tenancy started, not a charge or a payment:
+    // it goes into the opening balance (else "Payments" counts a carried-over credit as money paid).
+    if (e.type === "opening_balance" && rows.length === 0) { opening = running; continue; }
     const desc = (e.description ?? "").trim();
     rows.push({
       date: (e.effectiveAt ?? "").slice(0, 10),
       period: e.period,
       title: lineTitle(e),
       // "Rent November 2026" under a November rent invoice says nothing new.
-      detail: desc && !desc.includes(monthName(e.period)) && !desc.includes(e.period) ? desc : "",
+      detail: desc && desc !== lineTitle(e) && !desc.includes(monthName(e.period)) && !desc.includes(e.period) ? desc : "",
       chargeCents: e.amountCents > 0 ? e.amountCents : 0,
       paidCents: e.amountCents < 0 ? -e.amountCents : 0,
       balanceCents: running,
