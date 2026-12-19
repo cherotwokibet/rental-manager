@@ -15,6 +15,8 @@ import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
+import 'agreements.dart' show MyAgreementsCard;
+import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
 import 'vacancies.dart' show StatusActions;
 
 String thisPeriod() {
@@ -254,7 +256,7 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
           onShown: _load,
           onNeedAll: () => widget.propertyIds.forEach(_load),
         ),
-        1 => _Units(key: ValueKey('u$_property'), agency: agency, propertyId: _property, query: units),
+        1 => _Units(key: ValueKey('u$_property'), agency: agency, agencyId: widget.agencyId, propertyId: _property, query: units),
         2 => _Readings(key: ValueKey('r$_property'), agency: agency, propertyId: _property, units: units),
         _ => _Repairs(key: ValueKey('p$_property'), agency: agency, propertyId: _property),
       },
@@ -300,9 +302,9 @@ class _SideBuilding extends StatelessWidget {
 
 class _Units extends StatefulWidget {
   final DocumentReference agency;
-  final String propertyId;
+  final String propertyId, agencyId;
   final Query<Map<String, dynamic>> query;
-  const _Units({super.key, required this.agency, required this.propertyId, required this.query});
+  const _Units({super.key, required this.agency, required this.agencyId, required this.propertyId, required this.query});
   @override
   State<_Units> createState() => _UnitsState();
 }
@@ -321,6 +323,28 @@ class _UnitsState extends State<_Units> {
           buildingId: widget.propertyId,
           units: snap.data!.docs.map(Unit.fromDoc).toList(),
           onOpen: (u) => _unitSheet(context, u),
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CaretakerNoticesCard(agency: widget.agency, propertyId: widget.propertyId),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('caretaker-agreements'),
+                  icon: const Icon(Icons.description_outlined, size: 18),
+                  label: const Text('My agreement and house rules'),
+                  onPressed: () => showAdaptiveSheet(
+                    context,
+                    builder: (_) => SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                      child: MyAgreementsCard(agencyId: widget.agencyId, tenant: false),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         );
       },
     );
@@ -381,6 +405,7 @@ class _UnitsState extends State<_Units> {
                   ],
                 ),
               ),
+              if (u.legalNotice != null) ...[const SizedBox(height: 10), NoticeBanner(notice: u.legalNotice!)],
               const SizedBox(height: 16),
               StatusActions(agency: widget.agency, unitId: u.code, status: u.status),
               const SizedBox(height: 8),

@@ -13,6 +13,8 @@ import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
 import 'ui/widgets.dart';
 import 'repairs.dart';
+import 'agreements.dart' show MyAgreementsCard;
+import 'tenancy_notices.dart' show TenantNoticeCard;
 import 'statements.dart' show functions;
 
 /// Phone screens for a tenant: what they owe and by when, how to pay, their
@@ -137,6 +139,7 @@ class _Overview extends StatelessWidget {
               title: phone ? null : 'Home',
               subtitle: 'What you owe, how to pay, and your latest payments.',
               children: [
+                TenantNoticeCard(agency: home.agency, leaseId: home.widget.leaseId),
                 LayoutBuilder(
                   builder: (context, c) {
                     if (c.maxWidth < 820) {
@@ -169,6 +172,8 @@ class _Overview extends StatelessWidget {
                     );
                   },
                 ),
+                const SizedBox(height: 12),
+                MyAgreementsCard(agencyId: home.widget.agencyId),
               ],
             );
           },
