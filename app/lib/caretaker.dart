@@ -697,7 +697,7 @@ class _RepairsState extends State<_Repairs> {
   Widget build(BuildContext context) {
     return ResidentPage(
       title: 'Repairs',
-      subtitle: 'Start a job when you begin, mark it fixed when done. The tenant sees each step.',
+      subtitle: 'Start a job when you begin, mark it fixed when done. The tenant sees each step. Add a charge for parts or labour, or when the tenant must pay.',
       maxWidth: 860,
       children: [
         ChipRow<String>(
@@ -709,6 +709,8 @@ class _RepairsState extends State<_Repairs> {
         RepairList(
           agency: widget.agency,
           canUpdate: true,
+          canCost: true,
+          caretaker: true,
           statuses: switch (_show) {
             'open' => {'open', 'in_progress'},
             'done' => {'done'},

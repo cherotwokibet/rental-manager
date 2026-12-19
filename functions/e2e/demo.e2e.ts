@@ -414,6 +414,41 @@ test("a repair cost is deducted on the landlord's statement for its month, with 
   assert.match(st.expenseItems[0].description, /^Repair: Leaking kitchen tap/);
 });
 
+test("caretaker adds repair charges: landlord's this month, or billed to the tenant; only in their buildings", async () => {
+  const caretaker = (await getAuthUser(CARETAKER)).customClaims as { propertyIds: string[] };
+  const occupied = (await A.collection("units").where("status", "==", "occupied").get()).docs;
+  const mine = occupied.find((u) => caretaker.propertyIds.includes(u.get("propertyId")))!;
+  const other = occupied.find((u) => !caretaker.propertyIds.includes(u.get("propertyId")));
+  const { id } = await callAs(CARETAKER, "reportRepairTicket", { unitId: mine.id, title: "Broken window" });
+
+  const thisMonth = new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 7);
+  const l = await callAs(CARETAKER, "addRepairCost", { repairId: id, amountKes: 1500, description: "glass", period: "2027-09" });
+  assert.equal(l.payer, "landlord");
+  assert.equal(l.period, thisMonth, "a caretaker's charge goes on this month, whatever month is sent");
+  const exp = (await A.collection("expenses").doc(l.expenseId).get()).data()!;
+  assert.equal(exp.amountCents, 150_000);
+  assert.equal(exp.recordedByRole, "caretaker");
+
+  await assert.rejects(callAs(CARETAKER, "addRepairCost", { repairId: id, amountKes: 500, payer: "tenant" }), /what the tenant is paying for/);
+  const before = (await unit(mine.id)).balance.totalCents;
+  const t = await callAs(CARETAKER, "addRepairCost", { repairId: id, amountKes: 700, description: "broke it playing ball", payer: "tenant" });
+  assert.equal(t.payer, "tenant");
+  assert.equal(t.expenseId, null);
+  assert.match(t.invoiceId, /-damage-\d+$/);
+  const after = await waitFor(async () => { const b = (await unit(mine.id)).balance.totalCents; return b !== before ? b : undefined; });
+  assert.equal(after - before, 70_000);
+  const r = (await A.collection("repairs").doc(id).get()).data()!;
+  assert.equal(r.totalCostCents, 150_000);
+  assert.equal(r.tenantChargedCents, 70_000);
+  assert.deepEqual(r.costs.map((c: { payer: string }) => c.payer), ["landlord", "tenant"]);
+
+  if (other) {
+    const o = await call("reportRepairTicket", { unitId: other.id, title: "Elsewhere" });
+    await assert.rejects(callAs(CARETAKER, "addRepairCost", { repairId: o.id, amountKes: 100 }), /Not your building/);
+  }
+  await assert.rejects(callAs(TENANT, "addRepairCost", { repairId: id, amountKes: 100 }), /permission|Not allowed/i);
+});
+
 test("tenant pays with an M-Pesa prompt: posted once by receipt, even if the paybill also reports it", async () => {
   const T = "tenant@demo.test";
   const unitId = (await getAuthUser(T)).customClaims!.unitId as string;
