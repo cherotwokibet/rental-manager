@@ -62,7 +62,8 @@ test("caretaker of one building or all, and back to the office", async () => {
   assert.equal(c1.role, "caretaker");
   assert.deepEqual(c1.propertyIds, [one]);
   const all = await withToken((await call(admin, "demoSignIn", { as: "caretaker" })).token);
-  assert.equal(claimsOf(all).propertyIds.length, props.size);
+  // Every building is ["*"]: a list of ids would not fit in the 1,000-byte claims.
+  assert.deepEqual(claimsOf(all).propertyIds, ["*"]);
 
   // From the caretaker app straight to a tenant, then back to the office as the same admin.
   const lease = (await A.collection("leases").where("status", "==", "active").limit(1).get()).docs[0];
