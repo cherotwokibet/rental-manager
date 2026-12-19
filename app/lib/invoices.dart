@@ -328,7 +328,7 @@ class _InvoiceDayDialogState extends State<InvoiceDayDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Invoice day: ${widget.landlord['name']}'),
       content: SizedBox(
         width: 400,
@@ -400,7 +400,7 @@ class _SendNowDialogState extends State<_SendNowDialog> {
     final t = Theme.of(context).textTheme;
     final now = DateTime.now();
     final months = [for (final k in [-1, 0, 1]) _period(DateTime(now.year, now.month + k, 1))];
-    return AlertDialog(
+    return AppDialog(
       title: Text('Send ${widget.landlord['name']}\'s invoices now'),
       content: SizedBox(
         width: 400,
@@ -711,7 +711,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text('Contact: ${_name ?? widget.unitId}'),
       content: SizedBox(
         width: 400,
@@ -730,7 +730,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
                       labelText: 'Email (optional)', hintText: 'for invoice PDFs', prefixIcon: Icon(Icons.mail_outline, size: 20)),
                 ),
                 const SizedBox(height: 8),
-                Text('Monthly invoices go by SMS to the phone and, with the PDF, to the email.', style: t.bodySmall),
+                Text('Monthly invoices go by SMS to the phone and, with the PDF, to the email. The tenant can sign in to the tenant app with either: with the email, they tap "Set your password" the first time.', style: t.bodySmall),
                 if (_error != null) Text(_error!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
               ]),
       ),

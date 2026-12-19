@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'email_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,24 @@ const useEmulators = bool.fromEnvironment('USE_EMULATORS', defaultValue: true);
 const agencyId = String.fromEnvironment('AGENCY_ID', defaultValue: 'demo');
 /// Shows the Demo screen (mock M-Pesa, invoicing, reminders). Backend must also have DEMO_MODE=true.
 const demoControls = bool.fromEnvironment('DEMO', defaultValue: useEmulators);
+
+/// Which app this build is. The office and the tenant/caretaker app are built and hosted apart:
+///   office: staff only (admin, accounts), on the agency's private office link; email sign-in only.
+///   resident: tenants and caretakers together, on the public link; no office screens in the download.
+///   tenant: tenants only, on their own link; caretaker: caretakers only, on theirs.
+///   all: everything in one (local development, tests).
+const appKind = String.fromEnvironment('APP_KIND', defaultValue: 'all');
+const officeOnly = appKind == 'office';
+const residentOnly = appKind == 'resident';
+const tenantOnly = appKind == 'tenant';
+const caretakerOnly = appKind == 'caretaker';
+/// Any of the public apps: never the office screens.
+const publicApp = residentOnly || tenantOnly || caretakerOnly;
+
+/// The public apps' addresses, shown to anyone who opens the wrong one.
+const residentSiteUrl = String.fromEnvironment('RESIDENT_SITE_URL');
+const tenantSiteUrl = String.fromEnvironment('TENANT_SITE_URL', defaultValue: residentSiteUrl);
+const caretakerSiteUrl = String.fromEnvironment('CARETAKER_SITE_URL', defaultValue: residentSiteUrl);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -132,17 +151,26 @@ class _RoleHomeState extends State<RoleHome> {
     );
   }
 
-  Widget _home(Map<String, dynamic> c, String agency) => switch (c['role']) {
-          'admin' || 'accounts' => BoardScreen(
+  Widget _home(Map<String, dynamic> c, String agency) {
+    final staff = c['role'] == 'admin' || c['role'] == 'accounts';
+    // Demo passes and "Sign in as" open tenant and caretaker screens inside the office, on purpose.
+    final demo = c['demoAsBy'] is String || PassInfo.isPass(c);
+    if (publicApp && staff) return const WrongAppPage(WrongApp.staffOnPublicApp);
+    if (officeOnly && !staff && !demo) return const WrongAppPage(WrongApp.residentOnOffice);
+    if (tenantOnly && c['role'] == 'caretaker') return const WrongAppPage(WrongApp.caretakerOnTenantApp);
+    if (caretakerOnly && c['role'] != 'caretaker') return const WrongAppPage(WrongApp.tenantOnCaretakerApp);
+    return switch (c['role']) {
+          // Never in a public app's download (a constant, so the office code is left out).
+          'admin' || 'accounts' when !publicApp => BoardScreen(
               agencyId: agency,
               passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
               manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c),
               isAdmin: c['role'] == 'admin'),
-          'caretaker' when (c['propertyIds'] as List?)?.isNotEmpty == true =>
+          'caretaker' when !tenantOnly && (c['propertyIds'] as List?)?.isNotEmpty == true =>
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
-          'tenant' when c['leaseId'] != null =>
+          'tenant' when !caretakerOnly && c['leaseId'] != null =>
             TenantHome(agencyId: agency, unitId: c['unitId'] as String, leaseId: c['leaseId'] as String),
-          _ when widget.user.phoneNumber != null => LinkTenancy(onLinked: refresh),
+          _ when widget.user.phoneNumber != null && !officeOnly && !caretakerOnly => LinkTenancy(onLinked: refresh),
           _ => Scaffold(
               body: Center(
                 child: Padding(
@@ -163,6 +191,57 @@ class _RoleHomeState extends State<RoleHome> {
               ),
             ),
         };
+  }
+}
+
+enum WrongApp { staffOnPublicApp, residentOnOffice, caretakerOnTenantApp, tenantOnCaretakerApp }
+
+/// Someone opened another app's link: staff on a public app, a tenant or caretaker on the office link,
+/// or a caretaker on the tenant app and the other way round.
+class WrongAppPage extends StatelessWidget {
+  final WrongApp which;
+  const WrongAppPage(this.which, {super.key});
+
+  static String _goTo(String who, String app, String url) =>
+      url.isEmpty ? '$who use the $app. Ask the agency office for its link.' : '$who use the $app:\n$url';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final (title, body) = switch (which) {
+      WrongApp.staffOnPublicApp => (
+          tenantOnly ? 'This is the tenant app' : caretakerOnly ? 'This is the caretaker app' : 'This is the tenant and caretaker app',
+          'Office staff sign in on the agency\'s private office link, from your invite. Sign out here and open that link.',
+        ),
+      WrongApp.residentOnOffice => ('This link is for office staff', _goTo('Tenants and caretakers', 'tenant app', residentSiteUrl)),
+      WrongApp.caretakerOnTenantApp => ('This is the tenant app', _goTo('Caretakers', 'caretaker app', caretakerSiteUrl)),
+      WrongApp.tenantOnCaretakerApp => ('This is the caretaker app', _goTo('Tenants', 'tenant app', tenantSiteUrl)),
+    };
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Panel(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.swap_horiz_rounded, size: 36),
+                  const SizedBox(height: 12),
+                  Text(title, key: const Key('wrong-app'), style: t.titleLarge, textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  SelectableText(body, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: FirebaseAuth.instance.signOut, child: const Text('Sign out')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SignInScreen extends StatefulWidget {
@@ -179,6 +258,8 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _phoneMode = false;
 
   Future<void> _signIn() async {
+    if (!looksLikeEmail(_email.text)) return setState(() => _error = 'Enter your email address.');
+    if (_password.text.isEmpty) return setState(() => _error = 'Enter your password. First time here? Tap "Set your password".');
     setState(() {
       _busy = true;
       _error = null;
@@ -187,7 +268,8 @@ class _SignInScreenState extends State<SignInScreen> {
       await FirebaseAuth.instance
           .signInWithEmailAndPassword(email: _email.text.trim(), password: _password.text);
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      final hint = suggestEmail(_email.text);
+      setState(() => _error = signInErrorText(e.code, tenantApp: tenantOnly || residentOnly) + (hint == null ? '' : ' Did you mean $hint?'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -203,9 +285,19 @@ class _SignInScreenState extends State<SignInScreen> {
       constraints: const BoxConstraints(maxWidth: 400),
       child: AutofillGroup(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Welcome back', style: t.headlineMedium),
+          Text(officeOnly ? 'Office sign-in' : tenantOnly ? 'Tenant sign-in' : caretakerOnly ? 'Caretaker sign-in' : 'Welcome back', style: t.headlineMedium),
           const SizedBox(height: 4),
-          Text('Sign in to manage units, rent and repairs.', style: t.bodyLarge?.copyWith(color: b.textMuted)),
+          Text(
+              officeOnly
+                  ? 'For agency staff: units, rent, statements and repairs.'
+                  : residentOnly
+                      ? 'Caretakers with an email sign in here. Tenants: use your phone below.'
+                      : tenantOnly
+                          ? 'Use the email your agency office has for you. First time? Tap "Set your password". Or use your phone below.'
+                          : caretakerOnly
+                              ? 'Sign in with the email from your invite, or with your phone below.'
+                              : 'Sign in to manage units, rent and repairs.',
+              style: t.bodyLarge?.copyWith(color: b.textMuted)),
           const SizedBox(height: 28),
           TextField(
             controller: _email,
@@ -252,6 +344,8 @@ class _SignInScreenState extends State<SignInScreen> {
                   : const Text('Sign in'),
             ),
           ),
+          // The office link has no phone sign-in: staff use email and password.
+          if (!officeOnly) ...[
           const SizedBox(height: 20),
           Row(children: [
             const Expanded(child: Divider()),
@@ -263,15 +357,27 @@ class _SignInScreenState extends State<SignInScreen> {
             height: 48,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.phone_iphone, size: 20),
-              label: const Text('Tenant or caretaker? Sign in with your phone'),
+              label: Text(publicApp && !residentOnly ? 'Sign in with your phone' : 'Tenant or caretaker? Sign in with your phone'),
               onPressed: () => setState(() => _phoneMode = true),
             ),
           ),
+          ],
           const SizedBox(height: 18),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(Icons.verified_user_outlined, size: 16, color: b.textMuted),
             const SizedBox(width: 6),
-            Flexible(child: Text('Agency staff, caretakers and tenants', style: t.bodySmall)),
+            Flexible(
+                child: Text(
+                    officeOnly
+                        ? 'Agency office staff only'
+                        : residentOnly
+                            ? 'Tenants and caretakers'
+                            : tenantOnly
+                                ? 'Tenants'
+                                : caretakerOnly
+                                    ? 'Caretakers'
+                                    : 'Agency staff, caretakers and tenants',
+                    style: t.bodySmall)),
           ]),
         ]),
       ),
@@ -342,12 +448,29 @@ class BrandPanel extends StatelessWidget {
           const Spacer(),
           Text('Every unit. Every balance.', style: t.displaySmall?.copyWith(color: on)),
           const SizedBox(height: 10),
-          Text('Rent, arrears, vacancies and landlord payouts for the buildings you manage.',
+          Text(
+              residentOnly
+                  ? 'Your rent, payments and repairs, or the buildings you look after.'
+                  : tenantOnly
+                      ? 'Your rent, payments and repairs in one place.'
+                      : caretakerOnly
+                          ? 'The units, repairs and water meters in the buildings you look after.'
+                          : 'Rent, arrears, vacancies and landlord payouts for the buildings you manage.',
               style: t.titleMedium?.copyWith(color: on.withValues(alpha: 0.85), fontWeight: FontWeight.w400)),
           const SizedBox(height: 16),
-          point(Icons.grid_view_rounded, 'See who has paid and who owes, at a glance'),
-          point(Icons.phone_iphone, 'M-Pesa payments matched to units automatically'),
-          point(Icons.request_quote_outlined, 'Landlord statements ready at month end'),
+          if (caretakerOnly) ...[
+            point(Icons.apartment_outlined, 'Every unit in your buildings, who lives there and who owes'),
+            point(Icons.build_outlined, 'Repairs to log, follow up and close'),
+            point(Icons.water_drop_outlined, 'Water meter readings, even with weak signal'),
+          ] else if (residentOnly || tenantOnly) ...[
+            point(Icons.receipt_long_outlined, 'See what you owe and every payment'),
+            point(Icons.phone_iphone, 'Pay rent by M-Pesa to your unit number'),
+            point(Icons.build_outlined, 'Report repairs and follow them up'),
+          ] else ...[
+            point(Icons.grid_view_rounded, 'See who has paid and who owes, at a glance'),
+            point(Icons.phone_iphone, 'M-Pesa payments matched to units automatically'),
+            point(Icons.request_quote_outlined, 'Landlord statements ready at month end'),
+          ],
           const Spacer(),
           Text('© ${DateTime.now().year} Rental manager', style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.7))),
         ]),
@@ -366,8 +489,8 @@ class SetPasswordDialog extends StatefulWidget {
 
 class _SetPasswordDialogState extends State<SetPasswordDialog> {
   late final _email = TextEditingController(text: widget.email);
-  bool _busy = false, _sent = false;
-  String? _error;
+  bool _busy = false, _sent = false, _confirmed = false;
+  String? _error, _suggestion;
 
   @override
   void dispose() {
@@ -376,22 +499,39 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
   }
 
   Future<void> _send() async {
-    final email = _email.text.trim();
-    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(email)) return setState(() => _error = 'Enter the email address the office added you with.');
+    final email = _email.text.trim().toLowerCase();
+    if (!looksLikeEmail(email)) return setState(() => _error = 'Enter the email address the office has for you.');
     setState(() {
       _busy = true;
       _error = null;
+      _suggestion = null;
     });
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      setState(() => _sent = true);
-    } on FirebaseAuthException catch (e) {
-      // Do not say whether an account exists: the same answer either way.
-      if (e.code == 'user-not-found') {
-        setState(() => _sent = true);
-      } else {
-        setState(() => _error = e.code == 'too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message ?? e.code));
+      // First ask whether the email is on file (a staff account, or the contact email on a
+      // current tenancy; a tenant's email gets its account here), so a typo is caught
+      // instead of a link going nowhere. The server limits how often one caller may ask.
+      bool? found;
+      try {
+        final r = await FirebaseFunctions.instanceFor(region: 'africa-south1').httpsCallable('prepareTenantPassword').call({'email': email});
+        found = (r.data as Map?)?['found'] as bool?;
+      } on FirebaseFunctionsException catch (e) {
+        if (e.code == 'resource-exhausted' || e.code == 'invalid-argument') return setState(() => _error = e.message);
+        // Any other failure: still try the reset email below.
       }
+      if (found == false) {
+        return setState(() {
+          _error = 'We could not find $email. Check the spelling, or ask your agency office which email they have for you.'
+              '${officeOnly ? '' : ' You can also sign in with your phone.'}';
+          _suggestion = suggestEmail(email);
+        });
+      }
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      setState(() {
+        _sent = true;
+        _confirmed = found == true;
+      });
+    } on FirebaseAuthException catch (e) {
+      setState(() => _error = e.code == 'too-many-requests' ? 'Too many tries. Wait a few minutes and try again.' : (e.message ?? e.code));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -401,37 +541,60 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     if (_sent) {
-      return AlertDialog(
+      return AppDialog(
         title: const Text('Check your email'),
         content: SizedBox(
           width: 420,
           child: Text(
-            'If ${_email.text.trim()} has an account, we have emailed it a link to choose your password. '
-            'It can take a minute; look in Spam too. Then come back here and sign in.',
+            _confirmed
+                ? 'We have emailed a link to ${_email.text.trim().toLowerCase()} to choose your password. '
+                    'It can take a minute; look in Spam too. Then come back here and sign in.'
+                : 'If ${_email.text.trim()} has an account, we have emailed it a link to choose your password. '
+                    'It can take a minute; look in Spam too. Then come back here and sign in.',
             style: t.bodyMedium,
           ),
         ),
         actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
       );
     }
-    return AlertDialog(
+    return AppDialog(
       title: const Text('Set your password'),
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('For staff the office has added, and if you forgot your password. We email you a link to choose one.', style: t.bodyMedium),
+          Text(
+              tenantOnly
+                  ? 'Use the email your agency office has on your tenancy. We email you a link to choose a password; the same if you forgot it.'
+                  : officeOnly || caretakerOnly
+                      ? 'For people the office has added, and if you forgot your password. We email you a link to choose one.'
+                      : 'Tenants: use the email the office has on your tenancy. Staff: the email you were added with. We email you a link to choose a password.',
+              style: t.bodyMedium),
           TextField(
             key: const Key('set-password-email'),
             controller: _email,
             autofocus: true,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline, size: 20)),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = _suggestion = null);
+            },
             onSubmitted: (_) => _send(),
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            Text(_error!, key: const Key('set-password-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
+          if (_suggestion != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _email.text = _suggestion!;
+                  _error = _suggestion = null;
+                }),
+                child: Text('Did you mean $_suggestion?'),
+              ),
+            ),
         ]),
       ),
       actions: [

@@ -41,3 +41,15 @@ void downloadText(String fileName, String text, {String type = 'text/csv'}) {
     ..click();
   Timer(const Duration(seconds: 5), () => web.URL.revokeObjectURL(url));
 }
+
+/// Saves bytes (a PDF) as a file in the browser's downloads. On phones the
+/// browser offers to open it.
+void downloadBytes(String fileName, Uint8List bytes, {String type = 'application/pdf'}) {
+  final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: type));
+  final url = web.URL.createObjectURL(blob);
+  web.HTMLAnchorElement()
+    ..href = url
+    ..download = fileName
+    ..click();
+  Timer(const Duration(seconds: 30), () => web.URL.revokeObjectURL(url));
+}

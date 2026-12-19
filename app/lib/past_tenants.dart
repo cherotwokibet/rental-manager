@@ -12,6 +12,7 @@ import 'damage.dart' show DepositDialog;
 import 'invoices.dart' show TenantContactDialog;
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'tenant_statement.dart' show StatementButton;
 import 'ui/format.dart' show friendlyDay;
 import 'ui/pager.dart';
 import 'ui/theme.dart';
@@ -372,6 +373,7 @@ class PastTenancyDialog extends StatelessWidget {
                           showDialog(context: context, builder: (_) => TenantContactDialog(agency: agency, leaseId: leaseId, unitId: p.unitId)),
                       child: const Text('Phone and email'),
                     ),
+                    StatementButton(agencyId: agency.id, unitId: p.unitId, leaseId: leaseId, outlined: true),
                   ]),
                   const SizedBox(height: 16),
                   Text('Statement', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -479,7 +481,7 @@ class _FormerTenantSmsDialogState extends State<FormerTenantSmsDialog> {
     final n = widget.tenancies.length;
     final ex = widget.tenancies.first;
     final first = (ex.tenantName ?? 'Tenant').split(' ').first;
-    return AlertDialog(
+    return AppDialog(
       title: Text(n == 1 ? 'Ask ${ex.tenantName ?? 'them'} to pay' : 'SMS $n past tenants who owe'),
       content: SizedBox(
         width: 480,

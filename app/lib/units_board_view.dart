@@ -431,24 +431,7 @@ class _Toolbar extends StatelessWidget {
         onChanged: onQuery,
       ),
     );
-    final buildingButton = SizedBox(
-      height: 46,
-      child: OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          foregroundColor: scheme.onSurface,
-          side: BorderSide(color: building == null ? scheme.outlineVariant : scheme.primary),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd)),
-        ),
-        icon: Icon(Icons.apartment_outlined, size: 20, color: building == null ? b.textMuted : scheme.primary),
-        label: Row(children: [
-          Expanded(child: Text(building ?? 'All buildings', overflow: TextOverflow.ellipsis, style: t.bodyMedium)),
-          Icon(Icons.arrow_drop_down, color: b.textMuted),
-        ]),
-        onPressed: onPickBuilding,
-      ),
-    );
+    final buildingButton = BuildingButton(label: building ?? 'All buildings', picked: building != null, onPressed: onPickBuilding);
     final sortButton = PopupMenuButton<UnitSort>(
       tooltip: 'Sort units',
       initialValue: sort,

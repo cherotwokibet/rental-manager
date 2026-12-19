@@ -28,6 +28,8 @@ grep -q EMAIL_ENV functions/.env.local || echo EMAIL_ENV=mock >> functions/.env.
 grep -q STK_ENV functions/.env.local || echo STK_ENV=mock >> functions/.env.local
 grep -q APP_SITE_URL functions/.env.local || echo APP_SITE_URL=http://localhost:8090 >> functions/.env.local
 grep -q DEMO_SITE_URL functions/.env.local || echo DEMO_SITE_URL=http://localhost:8090 >> functions/.env.local
+grep -q OFFICE_SITE_URL functions/.env.local || echo OFFICE_SITE_URL=http://localhost:8090 >> functions/.env.local
+grep -q CARETAKER_SITE_URL functions/.env.local || echo CARETAKER_SITE_URL=http://localhost:8090 >> functions/.env.local
 [ -f functions/.secret.local ] || printf 'DARAJA_CALLBACK_TOKEN=local-dev-token\nAT_API_KEY=not-used-in-mock\n' > functions/.secret.local
 
 echo "3/5 Starting emulators (log: /tmp/rental-emulators.log)"

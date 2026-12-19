@@ -32,7 +32,8 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
-import { claimTenancy, TenancyError } from "./tenantLogin";
+import { claimTenancy, prepareTenantEmail, TenancyError } from "./tenantLogin";
+import { callerIp, takeTry } from "./throttle";
 import { changePass, createPass, openPass, PassError, sweepPasses } from "./demoPass";
 import { CallerToken, DemoAsError, demoSignInAs } from "./demoSignIn";
 import { chargeDamage, DamageError, previewSettlement, recordRefundPaid, settleDeposit } from "./damage";
@@ -47,6 +48,8 @@ import { agencyChecks } from "./checks";
 import { ignorePayment, InboxError, inboxSuggestions, matchPayment, reopenPayment } from "./inbox";
 import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
+import { makeTenantStatement, unitTenancies } from "./tenantStatements";
+import { checkRange, TenantStatementError } from "./domain/tenantStatement";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
@@ -459,6 +462,35 @@ export const linkMyTenancy = onCall({ region: REGION }, async (req) => {
     .catch((e) => { if (e instanceof TenancyError) throw new HttpsError("failed-precondition", e.message); throw e; });
 });
 
+/**
+ * "Set your password", before Firebase sends the reset email: says whether the email
+ * is on file (a staff account, or the contact email on a current tenancy), so the app
+ * can warn about a typo. A tenant's email gets its tenant account here. Each caller
+ * may ask only a few times (EMAIL_CHECKS_PER_WINDOW per 15 minutes), so the answer
+ * cannot be used to test lists of emails.
+ */
+const EMAIL_CHECKS_PER_WINDOW = 10;
+export const prepareTenantPassword = onCall({ region: REGION }, async (req) => {
+  const email = String(req.data?.email ?? "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) {
+    throw new HttpsError("invalid-argument", "That does not look like an email address.");
+  }
+  const t = await takeTry(db, "email-check", callerIp(req.rawRequest as never), EMAIL_CHECKS_PER_WINDOW, 15 * 60_000);
+  if (!t.allowed) {
+    throw new HttpsError("resource-exhausted", `Too many tries. Wait ${t.waitMinutes} minute${t.waitMinutes === 1 ? "" : "s"} and try again, or sign in with your phone.`);
+  }
+  let found = false;
+  try {
+    found = (await prepareTenantEmail(db, getAuth(), email)) !== "none";
+    // Staff (and anyone else with a role). An account whose tenancy email was changed has none.
+    if (!found) found = !!(await getAuth().getUserByEmail(email).catch(() => null))?.customClaims?.role;
+  } catch (e) {
+    logger.error("prepareTenantPassword", e);
+    return { ok: true, found: null }; // unknown: the app still tries the reset email
+  }
+  return { ok: true, found };
+});
+
 /** The tenant's paybill and account number, so the app can show how to pay. */
 export const tenantPaymentInfo = onCall({ region: REGION }, async (req) => {
   const { agencyId } = req.data ?? {};
@@ -577,7 +609,7 @@ export const resendInvoice = onCall({ region: REGION, secrets: [atApiKey] }, asy
 export const updateTenantContact = onCall({ region: REGION }, async (req) => {
   const { agencyId, leaseId, phone, email } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid).catch(invoiceErr);
+  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid, getAuth()).catch(invoiceErr);
 });
 
 /** Office: one SMS to the tenants picked (by lease), with {name}, {unit}, {balance}, {paybill} filled in. */
@@ -796,6 +828,11 @@ export const sweepDemoPasses = onSchedule(
 // Users: office staff and caretakers, added by an agency admin (team.ts).
 const appSiteUrl = defineString("APP_SITE_URL", { default: "" });
 const appSite = () => appSiteUrl.value() || `https://${process.env.GCLOUD_PROJECT}.web.app`;
+// The office's private link (staff only). Kept out of anything tenants or caretakers can read.
+const officeSiteUrl = defineString("OFFICE_SITE_URL", { default: "" });
+// The caretakers' own app (falls back to the shared tenant and caretaker app).
+const caretakerSiteUrl = defineString("CARETAKER_SITE_URL", { default: "" });
+const sites = () => ({ office: officeSiteUrl.value() || appSite(), resident: appSite(), caretaker: caretakerSiteUrl.value() || appSite() });
 const teamError = (e: unknown) => (e instanceof TeamError ? new HttpsError(e.code, e.message) : e);
 /** Admins of the agency, signed in for real (a demo pass cannot add real accounts). */
 function requireTeamAdmin(req: CallableRequest, agencyId: string) {
@@ -814,7 +851,7 @@ export const listAgencyUsers = onCall({ region: REGION }, async (req) => {
 export const inviteAgencyUser = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireTeamAdmin(req, agencyId);
-  try { return await inviteMember(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+  try { return await inviteMember(db, getAuth(), teamSenders(), uid, agencyId, input, sites()); } catch (e) { throw teamError(e); }
 });
 
 export const updateAgencyUser = onCall({ region: REGION }, async (req) => {
@@ -826,7 +863,7 @@ export const updateAgencyUser = onCall({ region: REGION }, async (req) => {
 export const changeAgencyUserAccess = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireTeamAdmin(req, agencyId);
-  try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, appSite()); } catch (e) { throw teamError(e); }
+  try { return await changeAccess(db, getAuth(), teamSenders(), uid, agencyId, input, sites()); } catch (e) { throw teamError(e); }
 });
 
 // ---------------------------------------------------------------------------
@@ -936,4 +973,42 @@ export const removeAgencyUnit = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, restore } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
   return (restore === true ? restoreUnit : removeUnit)(db, agencyId, String(unitId), uid).catch(propertyErr);
+});
+
+// ---------------------------------------------------------------------------
+// Tenant and unit statements (office staff and caretakers)
+// ---------------------------------------------------------------------------
+const statementErr = (e: unknown): never => {
+  if (e instanceof TenantStatementError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Office staff, or the caretaker of the unit's building. Returns who is asking. */
+async function requireStatementAccess(req: CallableRequest, agencyId: string, unitId: string) {
+  requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  if (!unitId) throw new HttpsError("invalid-argument", "Which unit?");
+  await requireUnitAccess(req, agencyId, unitId);
+  const t = req.auth!.token as { name?: string; email?: string; role?: string };
+  return { uid: req.auth!.uid, name: t.name || t.email || (t.role === "caretaker" ? "the caretaker" : "the office"), role: t.role ?? "" };
+}
+
+/** A unit's tenancies, current and past, to choose whose statement to make. */
+export const listUnitTenancies = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId } = req.data ?? {};
+  await requireStatementAccess(req, agencyId, String(unitId ?? ""));
+  return { tenancies: await unitTenancies(db, agencyId, String(unitId)).catch(statementErr) };
+});
+
+/** A statement PDF for one tenancy (current or past) or for every tenant a unit has had. */
+export const generateTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, unitId, leaseId, scope, from, to } = req.data ?? {};
+  const by = await requireStatementAccess(req, agencyId, String(unitId ?? ""));
+  try {
+    const range = checkRange(from, to);
+    const s = scope === "unit" ? "unit" : "tenancy";
+    if (s === "tenancy" && !leaseId) throw new TenantStatementError("Which tenancy?");
+    return await makeTenantStatement(db, agencyId, { unitId: String(unitId), leaseId: leaseId ? String(leaseId) : undefined, scope: s, range }, by);
+  } catch (e) {
+    return statementErr(e);
+  }
 });

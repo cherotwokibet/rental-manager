@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkChange, inviteText, kenyanMobile, localPhone, memberInput, memberStatus } from "../src/domain/team";
+import { checkChange, inviteText, kenyanMobile, localPhone, memberInput, memberStatus, siteFor } from "../src/domain/team";
 
 const PROPS = ["kil-a", "kil-b"];
 
@@ -37,6 +37,28 @@ test("the invite says how to sign in, with no password or link that expires", ()
   const byPhone = inviteText({ name: "Otieno", agencyName: "Graneko", role: "caretaker", email: null, phone: "+254712345678", appUrl: "https://app.test", buildings: ["Kilimani A", "Kilimani B"] });
   assert.match(byPhone, /as caretaker for Kilimani A and Kilimani B\./);
   assert.match(byPhone, /Sign in with your phone" and enter 0712 345 678/);
+  assert.doesNotMatch(byPhone, /office staff only/);
+});
+
+test("office staff need an email: the office link has no phone sign-in", () => {
+  assert.throws(() => memberInput({ name: "Jane", phone: "0712345678", role: "admin" }, PROPS), /office link: add their email/);
+  assert.throws(() => memberInput({ name: "Jane", phone: "0712345678", role: "accounts" }, PROPS), /office link/);
+  assert.equal(memberInput({ name: "Jane", email: "j@x.co.ke", phone: "0712345678", role: "admin" }, PROPS).phone, "+254712345678");
+});
+
+test("staff are sent the private office link, caretakers the public app", () => {
+  const sites = { office: "https://office.test", resident: "https://app.test" };
+  assert.equal(siteFor("admin", sites), "https://office.test");
+  assert.equal(siteFor("accounts", sites), "https://office.test");
+  assert.equal(siteFor("caretaker", sites), "https://app.test");
+  assert.equal(siteFor("caretaker", { ...sites, caretaker: "https://caretakers.test" }), "https://caretakers.test");
+  assert.equal(siteFor("admin", { ...sites, caretaker: "https://caretakers.test" }), "https://office.test");
+  const staff = inviteText({ name: "Jane", agencyName: "Graneko", role: "admin", email: "jane@x.co.ke", phone: "+254712345678", appUrl: sites.office });
+  assert.match(staff, /Open https:\/\/office\.test and tap "First time\? Set your password"/);
+  assert.doesNotMatch(staff, /Sign in with your phone/, "no phone sign-in on the office link");
+  assert.match(staff, /Graneko office staff only\. Bookmark it and do not share it\./);
+  const caretaker = inviteText({ name: "Otieno", agencyName: "Graneko", role: "caretaker", email: "o@x.co.ke", phone: "+254712345678", appUrl: sites.resident });
+  assert.match(caretaker, /Or tap "Sign in with your phone"/);
 });
 
 test("nobody locks themselves out, and the owner is left alone", () => {

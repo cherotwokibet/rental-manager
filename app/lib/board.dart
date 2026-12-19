@@ -10,6 +10,7 @@ import 'demo_pass.dart' show DemoPassesScreen;
 import 'demo_sign_in.dart' show demoSignIn;
 import 'landlords.dart';
 import 'statements.dart';
+import 'tenant_statement.dart';
 import 'vacancies.dart';
 import 'repairs.dart';
 import 'dashboard.dart';
@@ -82,13 +83,14 @@ class _BoardScreenState extends State<BoardScreen> {
     _Section('Properties and units', Icons.apartment_outlined, Icons.apartment, 'Properties', short: 'Properties'),
     _Section('Tenant invoices', Icons.request_quote_outlined, Icons.request_quote, 'Tenants', short: 'Invoices'),
     _Section('Past tenants', Icons.history_outlined, Icons.history, 'Tenants', short: 'Past tenants'),
+    _Section('Tenant statements', Icons.picture_as_pdf_outlined, Icons.picture_as_pdf, 'Tenants', short: 'Tenant statements'),
   ];
 
   /// Phone bottom bar: the four pages used most, then "More" for the drawer.
   static const _bottom = [0, 1, 4, 5];
 
   /// Sidebar order (new pages are appended to [_sections], so their index stays put).
-  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 7, 9, 10, 11];
+  static const _order = [0, 1, 2, 3, 12, 14, 4, 5, 6, 8, 13, 15, 16, 17, 7, 9, 10, 11];
 
   List<int> get _visible => [for (final i in _order) if ((i != 9 || widget.manageUsers) && (i != 10 || demoControls) && (i != 11 || widget.passOwner)) i];
 
@@ -117,6 +119,7 @@ class _BoardScreenState extends State<BoardScreen> {
         14 => PropertiesScreen(agency: agency, isAdmin: widget.isAdmin),
         15 => InvoicesScreen(agency: agency, isAdmin: widget.isAdmin),
         16 => PastTenantsScreen(agency: agency),
+        17 => TenantStatementsScreen(agency: agency),
         _ => ExpensesScreen(agency: agency),
       };
 
@@ -508,7 +511,11 @@ class UnitDetailBody extends StatelessWidget {
           ),
         ),
       const SizedBox(height: 14),
-      Text('Statement', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      Row(children: [
+        Expanded(child: Text('Statement', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+        if (lease != null || unit.lastLeaseId != null)
+          StatementButton(agencyId: agency.id, unitId: unit.code, leaseId: lease ?? unit.lastLeaseId),
+      ]),
       const SizedBox(height: 8),
       if (lease == null)
         Text(unit.lastLeaseId == null ? 'No tenant at the moment.' : 'No tenant at the moment. Past tenants and what they owe are below.',

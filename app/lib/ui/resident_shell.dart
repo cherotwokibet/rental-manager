@@ -374,7 +374,7 @@ class ResponsiveTiles extends StatelessWidget {
 /// close button on wide screens, so a form never stretches across a laptop.
 Future<T?> showAdaptiveSheet<T>(BuildContext context, {required WidgetBuilder builder, double maxWidth = 540}) {
   if (isPhone(context)) {
-    return showModalBottomSheet<T>(context: context, isScrollControlled: true, useSafeArea: true, builder: builder);
+    return showAppSheet<T>(context, builder: builder);
   }
   return showDialog<T>(
     context: context,

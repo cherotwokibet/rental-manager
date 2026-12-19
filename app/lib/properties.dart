@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'properties_view.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -43,12 +44,11 @@ class PropertiesScreen extends StatefulWidget {
   State<PropertiesScreen> createState() => _PropertiesScreenState();
 }
 
+/// Feeds [PropertiesView] from Firestore and opens the add/edit dialogs.
 class _PropertiesScreenState extends State<PropertiesScreen> {
   late final _props = widget.agency.collection('properties').snapshots();
   late final _landlords = widget.agency.collection('landlords').orderBy('name').snapshots();
   late final _units = widget.agency.collection('units').snapshots();
-  bool _showArchived = false;
-  String _query = '';
 
   @override
   Widget build(BuildContext context) {
@@ -70,142 +70,87 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
   }
 
   Widget _body(BuildContext context, List<Doc> landlords, List<Doc> props, List<Doc> units) {
-    final byProperty = <String, List<Doc>>{};
-    for (final u in units) {
-      byProperty.putIfAbsent(u.data()['propertyId'] as String? ?? '', () => []).add(u);
-    }
     final landlordById = {for (final l in landlords) l.id: l};
-    final q = _query.toLowerCase();
-    final archivedCount = props.where((p) => p.data()['archived'] == true).length;
-    final shown = props.where((p) {
-      if (p.data()['archived'] == true && !_showArchived) return false;
-      if (q.isEmpty) return true;
-      final l = landlordById[p.data()['landlordId']]?.data()['name'] as String? ?? '';
-      return '${p.data()['name']} $l ${p.data()['prefix'] ?? ''}'.toLowerCase().contains(q) ||
-          (byProperty[p.id] ?? []).any((u) => u.id.toLowerCase().contains(q));
-    }).toList()
-      ..sort((a, b) => (a.data()['name'] as String? ?? '').compareTo(b.data()['name'] as String? ?? ''));
-    final live = units.where((u) => u.data()['status'] != 'archived').length;
-    final phone = isPhone(context);
+    final propById = {for (final p in props) p.id: p};
+    final unitDocs = {for (final u in units) u.id: u};
+    final byProperty = <String, List<PropertyUnit>>{};
+    final docsByProperty = <String, List<Doc>>{};
+    for (final u in units) {
+      final pid = u.data()['propertyId'] as String? ?? '';
+      byProperty.putIfAbsent(pid, () => []).add(PropertyUnit(Unit.fromDoc(u), unitType: u.data()['unitType'] as String?));
+      docsByProperty.putIfAbsent(pid, () => []).add(u);
+    }
+    final buildings = [
+      for (final p in props)
+        () {
+          final d = p.data();
+          final l = landlordById[d['landlordId']]?.data();
+          return PropertyBuilding(
+            id: p.id,
+            name: d['name'] as String? ?? p.id,
+            landlordName: l?['name'] as String?,
+            paybill: (l?['paybill'] as Map?)?['shortcode']?.toString(),
+            location: d['location'] as String?,
+            prefix: d['prefix'] as String?,
+            archived: d['archived'] == true,
+            hasLandlord: l != null,
+          );
+        }(),
+    ];
+    final takenKeys = {for (final u in units) accountKey(u.id)};
 
-    return ListView(padding: pagePadding(context), children: [
-      PageHeader(
-        title: 'Properties and units',
-        leading: StatusPill(label: '${props.length - archivedCount} buildings · $live units', color: Theme.of(context).colorScheme.primary),
-        subtitle: 'Add buildings and their units, set the asking rent and deposit, and take units out of use. '
-            'A unit\'s code is the account tenants type at M-Pesa.',
-        actions: [
-          if (widget.isAdmin)
-            OutlinedButton.icon(
-              key: const Key('add-landlord'),
-              icon: const Icon(Icons.person_add_alt_outlined, size: 18),
-              label: const Text('Add landlord'),
-              onPressed: () => showDialog(context: context, builder: (_) => LandlordDialog(agency: widget.agency)),
-            ),
-          if (widget.isAdmin)
-            FilledButton.icon(
-              key: const Key('add-property'),
-              icon: const Icon(Icons.add_business_outlined, size: 18),
-              label: const Text('Add building'),
-              onPressed: () => showDialog(context: context, builder: (_) => PropertyDialog(agency: widget.agency, landlords: landlords)),
-            ),
-        ],
+    /// The building's code prefix; for imported buildings without one, the part before
+    /// the dash that all its units share (JF in JF-101).
+    String? prefixOf(PropertyBuilding b) {
+      if (b.prefix != null && b.prefix!.isNotEmpty) return b.prefix;
+      final heads = {for (final u in docsByProperty[b.id] ?? const <Doc>[]) u.id.contains('-') ? u.id.split('-').first : ''};
+      return heads.length == 1 && heads.first.isNotEmpty ? heads.first : null;
+    }
+
+    final agency = widget.agency;
+    final admin = widget.isAdmin;
+    return PropertiesView(
+      buildings: buildings,
+      units: byProperty,
+      isAdmin: admin,
+      hasLandlords: landlords.isNotEmpty,
+      actions: PropertyActions(
+        addLandlord: admin ? () => showDialog(context: context, builder: (_) => LandlordDialog(agency: agency)) : null,
+        addBuilding: admin ? () => showDialog(context: context, builder: (_) => PropertyDialog(agency: agency, landlords: landlords)) : null,
+        addUnits: (b) => showDialog(
+            context: context,
+            builder: (_) => AddUnitsDialog(agency: agency, property: propById[b.id]!, prefix: prefixOf(b), takenKeys: takenKeys)),
+        uploadSheet: (b) => showDialog(
+            context: context,
+            builder: (_) => UploadUnitsDialog(agency: agency, property: propById[b.id]!, prefix: prefixOf(b), takenKeys: takenKeys)),
+        editBuilding: admin
+            ? (b) => showDialog(context: context, builder: (_) => PropertyDialog(agency: agency, landlords: landlords, existing: propById[b.id]))
+            : null,
+        editLandlord: admin
+            ? (b) {
+                final l = landlordById[propById[b.id]?.data()['landlordId']];
+                if (l != null) showDialog(context: context, builder: (_) => LandlordDialog(agency: agency, existing: l));
+              }
+            : null,
+        archive: admin ? (b) => _archive(b, false) : null,
+        restore: admin ? (b) => _archive(b, true) : null,
+        editUnit: (u) {
+          final d = unitDocs[u.code];
+          if (d != null) showDialog(context: context, builder: (_) => EditUnitDialog(agency: agency, unit: d));
+        },
+        removeUnit: (u) => _removeUnit(u.unit),
+        restoreUnit: (u) => _call(context, 'removeAgencyUnit', {'agencyId': agency.id, 'unitId': u.code, 'restore': true},
+            '${u.code} is back in use, as vacant.'),
       ),
-      if (landlords.isEmpty)
-        Panel(
-          child: EmptyState(
-            icon: Icons.person_add_alt_outlined,
-            line: widget.isAdmin
-                ? 'Start by adding a landlord (the owner, with their paybill), then their building, then its units.'
-                : 'No landlords yet. An office admin adds landlords and buildings.',
-          ),
-        )
-      else ...[
-        Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          SizedBox(
-            width: phone ? double.infinity : 320,
-            child: TextField(
-              decoration: toolbarInput(context, icon: Icons.search, hint: 'Search building, landlord or unit'),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
-          if (archivedCount > 0)
-            FilterChip(
-              label: Text('Show $archivedCount no longer managed'),
-              selected: _showArchived,
-              onSelected: (v) => setState(() => _showArchived = v),
-            ),
-        ]),
-        const SizedBox(height: 16),
-        if (props.isEmpty)
-          Panel(
-            child: EmptyState(
-              icon: Icons.apartment_outlined,
-              line: widget.isAdmin ? 'No buildings yet. Add building to start.' : 'No buildings yet. An office admin adds them.',
-            ),
-          ),
-        for (final p in shown)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: PropertyCard(
-              agency: widget.agency,
-              property: p,
-              landlord: landlordById[p.data()['landlordId']],
-              landlords: landlords,
-              units: byProperty[p.id] ?? const [],
-              allUnits: units,
-              isAdmin: widget.isAdmin,
-            ),
-          ),
-      ],
-    ]);
-  }
-}
-
-/// One building: who owns it, its units, and what can be done with them.
-class PropertyCard extends StatefulWidget {
-  const PropertyCard({
-    super.key,
-    required this.agency,
-    required this.property,
-    required this.landlord,
-    required this.landlords,
-    required this.units,
-    required this.allUnits,
-    required this.isAdmin,
-  });
-  final DocumentReference agency;
-  final Doc property;
-  final Doc? landlord;
-  final List<Doc> landlords, units, allUnits;
-  final bool isAdmin;
-  @override
-  State<PropertyCard> createState() => _PropertyCardState();
-}
-
-class _PropertyCardState extends State<PropertyCard> {
-  bool _open = false;
-  bool _showArchivedUnits = false;
-
-  /// Codes in use anywhere in the agency (a code is a unit's id, and M-Pesa ignores dashes).
-  Set<String> get _takenKeys => {for (final u in widget.allUnits) accountKey(u.id)};
-
-  /// The building's code prefix; for imported buildings without one, the part before
-  /// the dash that all its units share (JF in JF-101).
-  String? get _prefix {
-    final set = widget.property.data()['prefix'] as String?;
-    if (set != null && set.isNotEmpty) return set;
-    final heads = {for (final u in widget.units) u.id.contains('-') ? u.id.split('-').first : ''};
-    return heads.length == 1 && heads.first.isNotEmpty ? heads.first : null;
+    );
   }
 
-  Future<void> _archive(bool restore) async {
-    final name = widget.property.data()['name'];
+  Future<void> _archive(PropertyBuilding b, bool restore) async {
     final ok = restore ||
         await showDialog<bool>(
               context: context,
-              builder: (c) => AlertDialog(
-                title: Text('Stop managing $name?'),
+              builder: (c) => AppDialog(
+                title: Text('Stop managing ${b.name}?'),
                 content: const SizedBox(
                   width: 420,
                   child: Text('Every unit must be empty. Units that were never let are deleted; the others are kept, '
@@ -221,211 +166,15 @@ class _PropertyCardState extends State<PropertyCard> {
     if (!ok || !mounted) return;
     await _call(context, 'archiveAgencyProperty', {
       'agencyId': widget.agency.id,
-      'propertyId': widget.property.id,
+      'propertyId': b.id,
       'restore': restore,
-    }, restore ? '$name is back in use.' : '$name is no longer managed.');
+    }, restore ? '${b.name} is back in use.' : '${b.name} is no longer managed.');
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.property.data();
-    final t = Theme.of(context).textTheme;
-    final b = context.brand;
-    final archived = p['archived'] == true;
-    final live = widget.units.where((u) => u.data()['status'] != 'archived').toList()..sort(_byCode);
-    final gone = widget.units.where((u) => u.data()['status'] == 'archived').toList()..sort(_byCode);
-    final occupied = live.where((u) => ['occupied', 'notice'].contains(u.data()['status'])).length;
-    final vacant = live.where((u) => u.data()['status'] == 'vacant').length;
-    final l = widget.landlord?.data();
-    final paybill = (l?['paybill'] as Map?)?['shortcode'];
-    final phone = isPhone(context);
-    final details = [
-      l?['name'] ?? 'No landlord',
-      paybill == null ? 'no paybill yet' : 'paybill $paybill',
-      if (p['location'] != null) p['location'],
-      if (p['prefix'] != null) 'codes ${p['prefix']}-…',
-    ].join(' · ');
-
-    final actions = <Widget>[
-      if (!archived)
-        FilledButton.tonalIcon(
-          key: Key('add-units-${widget.property.id}'),
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add units'),
-          onPressed: () => showDialog(
-              context: context,
-              builder: (_) => AddUnitsDialog(agency: widget.agency, property: widget.property, prefix: _prefix, takenKeys: _takenKeys)),
-        ),
-      if (!archived)
-        OutlinedButton.icon(
-          key: Key('upload-units-${widget.property.id}'),
-          icon: const Icon(Icons.upload_file_outlined, size: 18),
-          label: const Text('Upload sheet'),
-          onPressed: () => showDialog(
-              context: context,
-              builder: (_) => UploadUnitsDialog(agency: widget.agency, property: widget.property, prefix: _prefix, takenKeys: _takenKeys)),
-        ),
-      if (widget.isAdmin)
-        PopupMenuButton<String>(
-          tooltip: 'More',
-          onSelected: (v) => switch (v) {
-            'edit' => showDialog(
-                context: context,
-                builder: (_) => PropertyDialog(agency: widget.agency, landlords: widget.landlords, existing: widget.property)),
-            'landlord' when widget.landlord != null =>
-              showDialog(context: context, builder: (_) => LandlordDialog(agency: widget.agency, existing: widget.landlord)),
-            'archive' => _archive(false),
-            'restore' => _archive(true),
-            _ => null,
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'edit', child: Text('Edit building')),
-            if (widget.landlord != null) const PopupMenuItem(value: 'landlord', child: Text('Edit landlord and paybill')),
-            if (archived)
-              const PopupMenuItem(value: 'restore', child: Text('Manage again'))
-            else
-              const PopupMenuItem(value: 'archive', child: Text('Stop managing this building')),
-          ],
-        ),
-    ];
-
-    return Panel(
-      padding: EdgeInsets.all(phone ? 14 : 18),
-      color: archived ? b.surfaceAlt : null,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 10,
-          children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: b.primarySoft,
-                child: Icon(Icons.apartment_rounded, color: Theme.of(context).colorScheme.primary, size: 22),
-              ),
-              const SizedBox(width: 12),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: phone ? 240 : 460),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(p['name'] ?? widget.property.id, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  Text(details, style: t.bodySmall),
-                ]),
-              ),
-            ]),
-            Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 6, children: [
-          if (archived) StatusPill(label: 'No longer managed', color: b.textMuted, icon: Icons.inventory_2_outlined),
-          StatusPill(label: '${live.length} units', color: Theme.of(context).colorScheme.primary),
-          StatusPill(label: '$occupied let', color: b.success),
-          StatusPill(label: '$vacant vacant', color: b.warning),
-          if (gone.isNotEmpty) StatusPill(label: '${gone.length} out of use', color: b.textMuted),
-        ]),
-        if (live.isNotEmpty || gone.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: Key('toggle-units-${widget.property.id}'),
-              icon: Icon(_open ? Icons.expand_less : Icons.expand_more),
-              label: Text(_open ? 'Hide units' : 'Show units'),
-              onPressed: () => setState(() => _open = !_open),
-            ),
-          ),
-        ] else if (!archived)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text('No units yet. Use Add units for one or a range (B1 to B10), or Upload sheet for an Excel list.',
-                style: t.bodySmall),
-          ),
-        if (_open) ...[
-          const Divider(),
-          for (final u in live) _UnitRow(agency: widget.agency, unit: u),
-          if (gone.isNotEmpty) ...[
-            TextButton(
-              onPressed: () => setState(() => _showArchivedUnits = !_showArchivedUnits),
-              child: Text(_showArchivedUnits ? 'Hide units out of use' : 'Show ${gone.length} units out of use'),
-            ),
-            if (_showArchivedUnits)
-              for (final u in gone) _UnitRow(agency: widget.agency, unit: u, buildingArchived: archived),
-          ],
-        ],
-      ]),
-    );
-  }
-
-  static int _byCode(Doc a, Doc b) {
-    final la = a.id.replaceAll(RegExp(r'\d'), ''), lb = b.id.replaceAll(RegExp(r'\d'), '');
-    if (la != lb) return la.compareTo(lb);
-    final na = int.tryParse(a.id.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    final nb = int.tryParse(b.id.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    return na.compareTo(nb);
-  }
-}
-
-class _UnitRow extends StatelessWidget {
-  const _UnitRow({required this.agency, required this.unit, this.buildingArchived = false});
-  final DocumentReference agency;
-  final Doc unit;
-  final bool buildingArchived;
-
-  @override
-  Widget build(BuildContext context) {
-    final u = Unit.fromDoc(unit);
-    final d = unit.data();
-    final b = context.brand;
-    final archived = u.status == 'archived';
-    final let = u.occupied;
-    final deposit = d['depositCents'] as num?;
-    return ListRow(
-      leading: CodeBadge(u.code, width: 86),
-      title: [
-        if (u.label != u.code) u.label,
-        if (d['unitType'] != null) d['unitType'],
-        if (u.floor != null) u.floor!.toLowerCase().contains('floor') ? u.floor! : 'floor ${u.floor}',
-        if (u.label == u.code && d['unitType'] == null && u.floor == null) useLabels[u.use] ?? u.use,
-      ].join(' · '),
-      subtitle: [
-        '${kes(u.baseRentCents)} / month',
-        if (deposit != null) 'deposit ${kes(deposit.toInt())}',
-        if (u.tenantName != null) u.tenantName!,
-      ].join(' · '),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        StatusPill(
-          label: archived ? 'Out of use' : u.statusLabel,
-          color: archived ? b.textMuted : (let ? b.success : (u.status == 'vacant' ? b.warning : b.textMuted)),
-        ),
-        if (!archived)
-          IconButton(
-            tooltip: 'Edit ${u.code}',
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            onPressed: () => showDialog(context: context, builder: (_) => EditUnitDialog(agency: agency, unit: unit)),
-          ),
-        if (!archived && !let)
-          IconButton(
-            key: Key('remove-${u.code}'),
-            tooltip: 'Remove ${u.code}',
-            icon: const Icon(Icons.delete_outline, size: 20),
-            onPressed: () => _remove(context, u),
-          ),
-        if (archived && !buildingArchived)
-          TextButton(
-            onPressed: () => _call(context, 'removeAgencyUnit', {'agencyId': agency.id, 'unitId': u.code, 'restore': true},
-                '${u.code} is back in use, as vacant.'),
-            child: const Text('Use again'),
-          ),
-      ]),
-    );
-  }
-
-  Future<void> _remove(BuildContext context, Unit u) async {
+  Future<void> _removeUnit(Unit u) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AppDialog(
         title: Text('Remove ${u.code}?'),
         content: const SizedBox(
           width: 400,
@@ -438,8 +187,8 @@ class _UnitRow extends StatelessWidget {
         ],
       ),
     );
-    if (ok != true || !context.mounted) return;
-    await _call(context, 'removeAgencyUnit', {'agencyId': agency.id, 'unitId': u.code}, null, done: (r) {
+    if (ok != true || !mounted) return;
+    await _call(context, 'removeAgencyUnit', {'agencyId': widget.agency.id, 'unitId': u.code}, null, done: (r) {
       final deleted = (r['deleted'] as List?)?.isNotEmpty == true;
       return deleted ? '${u.code} deleted.' : '${u.code} is now out of use (kept for its history).';
     });
@@ -485,7 +234,7 @@ class _FormDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return AppDialog(
       title: Text(title),
       scrollable: true,
       content: SizedBox(

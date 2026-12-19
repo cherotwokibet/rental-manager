@@ -56,6 +56,24 @@ so tenant sign-in needs no real SMS), and a service account key with deploy righ
 to the script as `FIREBASE_SA_KEY` (never in the repo). The first run loads the mock
 agency `demo` and the demo logins; later runs keep its data unless you pass `--reseed`.
 
+## Office link and tenant app: two separate sites
+
+The web app is built twice from the same code, with `--dart-define=APP_KIND=...`:
+
+| Build | Who | Where | Sign-in |
+|---|---|---|---|
+| `office` | office admins and accounts | a private site with a random name (`rmo-xxxxxxxxxxxx.web.app` on the demo) | email and password only |
+| `resident` | tenants and caretakers | the public site (`<projectId>.web.app`, later the agency's own domain) | phone code, or email for caretakers |
+| `tenant` | tenants only | `rent-tenant-home.web.app` on the demo (`TENANT_SITE`) | phone code (or email) |
+| `caretaker` | caretakers only | `rent-caretaker-desk.web.app` on the demo (`CARETAKER_SITE`) | email or phone code |
+| `all` (default) | everyone | local development and tests | both |
+
+- The tenant and caretaker download does not contain the office screens (the `residentOnly` constant lets the compiler drop them).
+- Staff who open a public app, tenants or caretakers who open the office link, and caretakers or tenants who open each other's app, see "This is the ... app" and a Sign out button. Demo passes and "Sign in as" still open tenant and caretaker screens inside the office.
+- Invites send office staff the office link (`OFFICE_SITE_URL`) and caretakers their own app (`CARETAKER_SITE_URL`, else `APP_SITE_URL`). Office staff need an email address, because the office link has no phone sign-in.
+- The office site sends `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, is not added to Firebase's authorised sign-in domains (that list can be read with the app's public key), and is never written into `.firebaserc` in the repo: `deploy-demo.sh` finds or creates it and puts `.firebaserc` back afterwards.
+- A secret link is a second lock, not the first: the Firestore rules and functions check every user's role whatever site they come from.
+
 ## Personal demo passes (for prospects)
 
 A pass is a link for one prospect, like `https://rent-office-preview.web.app/demo/NA3jdV6Vex5X`:

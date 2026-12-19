@@ -22,12 +22,7 @@ Future<String?> pickBuilding(BuildContext context, List<BuildingChoice> building
   final sorted = [...buildings]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   final body = _BuildingPicker(buildings: sorted, current: current, allDetail: allDetail);
   if (isPhone(context)) {
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.8, child: body),
-    );
+    return showAppSheet<String>(context, builder: (_) => SizedBox(height: MediaQuery.sizeOf(context).height * 0.8 - 48, child: body));
   }
   return showDialog<String>(
     context: context,
@@ -75,7 +70,10 @@ class _BuildingPickerState extends State<_BuildingPicker> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Choose a building', style: t.titleLarge),
+        Row(children: [
+          Expanded(child: Text('Choose a building', style: t.titleLarge)),
+          if (!isPhone(context)) const PopupCloseButton(),
+        ]),
         const SizedBox(height: 12),
         TextField(
           autofocus: !isPhone(context),
@@ -124,4 +122,40 @@ class PinnedToolbar extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(PinnedToolbar old) => true;
+}
+
+/// Height of a toolbar control (search, building, sort), so a row of them lines up.
+const toolbarHeight = 46.0;
+
+/// The "All buildings" control in a toolbar: looks like the search box beside
+/// it and opens [pickBuilding]. Outlined in the brand colour once a building is picked.
+class BuildingButton extends StatelessWidget {
+  const BuildingButton({super.key, required this.label, required this.onPressed, this.picked = false});
+  final String label;
+  final bool picked;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final b = context.brand;
+    return SizedBox(
+      height: toolbarHeight,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          foregroundColor: scheme.onSurface,
+          side: BorderSide(color: picked ? scheme.primary : scheme.outlineVariant),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd)),
+        ),
+        icon: Icon(Icons.apartment_outlined, size: 20, color: picked ? scheme.primary : b.textMuted),
+        label: Row(children: [
+          Expanded(child: Text(label, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium)),
+          Icon(Icons.arrow_drop_down, color: b.textMuted),
+        ]),
+        onPressed: onPressed,
+      ),
+    );
+  }
 }

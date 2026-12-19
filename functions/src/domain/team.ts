@@ -20,6 +20,15 @@ export const ROLE_SCOPE: Record<TeamRole, string> = {
   caretaker: "units, repairs and water meters in their buildings, on their phone",
 };
 
+/** Roles that work in the office app, on its own private link (the rest use the tenant and caretaker app). */
+export const OFFICE_ROLES: readonly TeamRole[] = ["admin", "accounts"];
+export const OFFICE_NEEDS_EMAIL = "Office staff sign in with email and password on the office link: add their email address.";
+
+/** Where each kind of user signs in: office staff on the private office link, everyone else on the public app. */
+export interface Sites { office: string; resident: string; caretaker?: string }
+export const siteFor = (role: TeamRole, sites: Sites) =>
+  OFFICE_ROLES.includes(role) ? sites.office : role === "caretaker" ? sites.caretaker || sites.resident : sites.resident;
+
 export class TeamError extends Error {
   constructor(public code: "invalid-argument" | "not-found" | "permission-denied" | "already-exists" | "failed-precondition", message: string) {
     super(message);
@@ -61,6 +70,7 @@ export function memberInput(input: { name?: unknown; email?: unknown; phone?: un
   if (!rawEmail && !phone) throw new TeamError("invalid-argument", "Give an email address or a mobile number to sign in with.");
   const role = input.role as TeamRole;
   if (!TEAM_ROLES.includes(role)) throw new TeamError("invalid-argument", "Choose a role: office admin, office accounts or caretaker.");
+  if (OFFICE_ROLES.includes(role) && !rawEmail) throw new TeamError("invalid-argument", OFFICE_NEEDS_EMAIL);
   const propertyIds = role === "caretaker" ? buildings(input.propertyIds, knownProperties) : [];
   return { name, email: rawEmail || null, phone, role, propertyIds };
 }
@@ -80,11 +90,14 @@ export function buildings(ids: unknown, knownProperties: string[]): string[] {
 export function inviteText(o: { name: string; agencyName: string; role: TeamRole; email: string | null; phone: string | null; appUrl: string; buildings?: string[] }): string {
   const first = o.name.trim().split(/\s+/)[0] || o.name.trim();
   const where = o.role === "caretaker" && o.buildings?.length ? ` for ${listAnd(o.buildings)}` : "";
+  const office = OFFICE_ROLES.includes(o.role);
   const how = o.email
     ? `Open ${o.appUrl} and tap "First time? Set your password". Enter ${o.email} and we will email you a link to choose your password.`
-      + (o.phone ? ` Or tap "Sign in with your phone" and use ${localPhone(o.phone)}: we send a code by SMS.` : "")
+      + (o.phone && !office ? ` Or tap "Sign in with your phone" and use ${localPhone(o.phone)}: we send a code by SMS.` : "")
     : `Open ${o.appUrl}, tap "Sign in with your phone" and enter ${localPhone(o.phone!)}. We send you a code by SMS; no password needed.`;
-  return `Hello ${first}, you have been added to ${o.agencyName} on the rental manager as ${ROLE_LABEL[o.role].toLowerCase()}${where}.\n\n${how}`;
+  // The office link is private: it is only for staff, and tenants and caretakers have their own app.
+  const keep = office ? `\n\nThis link is for ${o.agencyName} office staff only. Bookmark it and do not share it.` : "";
+  return `Hello ${first}, you have been added to ${o.agencyName} on the rental manager as ${ROLE_LABEL[o.role].toLowerCase()}${where}.\n\n${how}${keep}`;
 }
 
 function listAnd(xs: string[]): string {

@@ -2,7 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'main.dart' show demoControls, useEmulators;
+import 'main.dart' show caretakerOnly, demoControls, residentOnly, tenantOnly, useEmulators;
 import 'ui/widgets.dart';
 
 import 'statements.dart' show functions;
@@ -18,8 +18,9 @@ String? toE164(String input) {
 
 /// Tenants (and caretakers added by phone) sign in with the phone number the agency has for them: an SMS code, no password.
 class PhoneSignIn extends StatefulWidget {
-  final VoidCallback onBack;
-  const PhoneSignIn({super.key, required this.onBack});
+  /// Back to the email form; null where there is none (the tenant app outside the demo).
+  final VoidCallback? onBack;
+  const PhoneSignIn({super.key, this.onBack});
   @override
   State<PhoneSignIn> createState() => _PhoneSignInState();
 }
@@ -27,7 +28,8 @@ class PhoneSignIn extends StatefulWidget {
 /// The hosted demo (mock data): its sample numbers get no SMS code.
 const _demoSite = demoControls && !useEmulators;
 const _demoHint = 'This is the demo: sample numbers get no SMS code. Sign in to the office by email, '
-    'then open Demo controls and pick "Sign in as" any tenant or caretaker.';
+    'then open Demo controls and pick "Sign in as" any tenant or caretaker.'
+    '${residentOnly ? ' Or sign in here with tenant@demo.test or caretaker@demo.test.' : tenantOnly ? ' Or sign in here with tenant@demo.test.' : caretakerOnly ? ' Or sign in here with caretaker@demo.test.' : ''}';
 
 class _PhoneSignInState extends State<PhoneSignIn> {
   final _phone = TextEditingController();
@@ -86,7 +88,11 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                 const SizedBox(height: 20),
                 Text('Sign in with your phone', style: t.headlineSmall),
                 const SizedBox(height: 4),
-                Text('Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.', style: t.bodyMedium),
+                Text(
+                    tenantOnly
+                        ? 'Use the phone number on your lease. We send you a code by SMS; no password needed.'
+                        : 'Tenants and caretakers: use the number the agency has for you. We send you a code by SMS.',
+                    style: t.bodyMedium),
                 if (_demoSite) ...[
                   const SizedBox(height: 8),
                   Text('Demo: to see any tenant\'s or caretaker\'s app, sign in to the office and use Demo controls, "Sign in as".',
@@ -119,10 +125,11 @@ class _PhoneSignInState extends State<PhoneSignIn> {
                   onPressed: _busy ? null : (_pending == null ? _send : _confirm),
                   child: Text(_pending == null ? 'Send code' : 'Sign in'),
                 ),
-                TextButton(
-                  onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
-                  child: Text(_pending == null ? 'Back to email sign-in' : 'Use a different number'),
-                ),
+                if (_pending != null || widget.onBack != null)
+                  TextButton(
+                    onPressed: _busy ? null : (_pending == null ? widget.onBack : () => setState(() => _pending = null)),
+                    child: Text(_pending == null ? 'Back to email sign-in' : 'Use a different number'),
+                  ),
               ]),
             ),
           ),

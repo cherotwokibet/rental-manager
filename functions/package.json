@@ -18,7 +18,9 @@
     "e2e:invoices": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 node --test --test-concurrency=1 lib/e2e/invoices.e2e.js",
     "e2e:past": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/pastTenants.e2e.js",
     "e2e:inbox": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/inbox.e2e.js",
-    "e2e:as": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demoSignIn.e2e.js"
+    "e2e:statements": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/tenantStatements.e2e.js",
+    "e2e:as": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demoSignIn.e2e.js",
+    "e2e:tenantEmail": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/tenantEmail.e2e.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.1",

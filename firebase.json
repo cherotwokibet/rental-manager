@@ -20,7 +20,7 @@
   "hosting": [
     {
       "target": "app",
-      "public": "app/build/web",
+      "public": "app/build/resident",
       "ignore": [
         "firebase.json",
         "**/.*"
@@ -44,8 +44,8 @@
       ]
     },
     {
-      "target": "pass",
-      "public": "app/build/web",
+      "target": "tenant",
+      "public": "app/build/tenant",
       "ignore": [
         "firebase.json",
         "**/.*"
@@ -63,6 +63,97 @@
             {
               "key": "Cache-Control",
               "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "caretaker",
+      "public": "app/build/caretaker",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "office",
+      "public": "app/build/office",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "X-Robots-Tag",
+              "value": "noindex, nofollow"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "no-referrer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "pass",
+      "public": "app/build/office",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "X-Robots-Tag",
+              "value": "noindex, nofollow"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "no-referrer"
             }
           ]
         }
