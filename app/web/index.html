@@ -18,7 +18,7 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Rent, balances and repairs for the buildings your agency manages.">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -31,11 +31,13 @@
     which is what `SafeArea` is for.
   -->
   <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+  <!-- Plain viewport so the loading screen below is phone-sized; Flutter sets its own once it starts. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="rental_admin">
+  <meta name="apple-mobile-web-app-title" content="Rental manager">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
@@ -46,6 +48,16 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- Shown while the app downloads (a few seconds on a slow phone); removed on the app's first frame. -->
+  <style>
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: #fff; font-family: system-ui, sans-serif; color: #6b6b6b; font-size: 14px; }
+    #loading .mark { width: 56px; height: 56px; border-radius: 14px; background: #5E0202; }
+    #loading .bar { width: 120px; height: 3px; border-radius: 2px; background: #f0e4e4; overflow: hidden; }
+    #loading .bar::after { content: ""; display: block; width: 40%; height: 100%; background: #5E0202; animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  </style>
+  <div id="loading" aria-label="Loading"><div class="mark"></div><div class="bar"></div><div>Loading…</div></div>
+  <script>window.addEventListener('flutter-first-frame', function () { var l = document.getElementById('loading'); if (l) l.remove(); });</script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

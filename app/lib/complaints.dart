@@ -742,7 +742,7 @@ class _ComplaintThreadState extends State<ComplaintThread> {
             TextButton(
               key: const Key('complaint-close'),
               onPressed: _busy ? null : () => _do({'status': 'closed'}),
-              child: const Text('Close'),
+              child: const Text('Close complaint'),
             ),
         ],
       ),

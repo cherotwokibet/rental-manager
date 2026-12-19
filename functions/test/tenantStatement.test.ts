@@ -49,6 +49,21 @@ test("a month range starts from what was owed before it", () => {
   assert.equal(s.chargedCents, 10500_00);
 });
 
+test("a balance brought forward at import opens the statement, not counted as paid", () => {
+  const imported = [
+    e("2026-10", "opening_balance", "rent", -500, "31", "Balance brought forward"),
+    e("2026-11", "invoice", "rent", 12000, "01"),
+    e("2026-11", "payment", "rent", -4800, "15"),
+    e("2026-11", "payment", "rent", -4800, "16"),
+  ];
+  const s = tenancyStatement(t, imported, { from: null, to: null });
+  assert.equal(s.openingCents, -50000);
+  assert.equal(s.rows.length, 3);
+  assert.equal(s.chargedCents, 1200000);
+  assert.equal(s.paidCents, 960000);
+  assert.equal(s.closingCents, 190000);
+});
+
 test("line titles match the app", () => {
   assert.equal(lineTitle({ type: "payment", account: "rent", amountCents: -1 }), "Payment · Rent");
   assert.equal(lineTitle({ type: "adjustment", account: "water", amountCents: -1 }), "Water credit");
