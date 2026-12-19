@@ -1,6 +1,7 @@
 // Repair tickets reported by tenants and caretakers, handled by the office.
 import { Firestore } from "firebase-admin/firestore";
 import { chargeDamage } from "./damage";
+import { coversBuilding } from "./domain/team";
 
 export class RepairError extends Error {}
 
@@ -18,7 +19,7 @@ export async function reportRepair(
   if (!unitId) throw new RepairError("Which unit?");
   const unit = await a.collection("units").doc(unitId).get();
   if (!unit.exists) throw new RepairError(`no unit ${unitId}`);
-  if (who.role === "caretaker" && !(who.propertyIds ?? []).includes(unit.get("propertyId"))) {
+  if (who.role === "caretaker" && !coversBuilding(who.propertyIds, unit.get("propertyId"))) {
     throw new RepairError("This unit is not in your buildings");
   }
   const title = String(input.title ?? "").trim().slice(0, 120);
@@ -48,7 +49,7 @@ export async function updateRepair(
   await db.runTransaction(async (tx) => {
     const r = await tx.get(ref);
     if (!r.exists) throw new RepairError("No such repair");
-    if (who.role === "caretaker" && !(who.propertyIds ?? []).includes(r.get("propertyId"))) throw new RepairError("Not your building");
+    if (who.role === "caretaker" && !coversBuilding(who.propertyIds, r.get("propertyId"))) throw new RepairError("Not your building");
     const now = new Date().toISOString();
     tx.update(ref, {
       status, updatedAt: now,
@@ -86,7 +87,7 @@ export async function recordRepairCost(
 
   const first = await ref.get();
   if (!first.exists) throw new RepairError("No such repair");
-  if (role === "caretaker" && !((who as Reporter).propertyIds ?? []).includes(first.get("propertyId"))) {
+  if (role === "caretaker" && !coversBuilding((who as Reporter).propertyIds, first.get("propertyId"))) {
     throw new RepairError("Not your building");
   }
   if (first.get("status") === "cancelled") throw new RepairError("This repair was cancelled");

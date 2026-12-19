@@ -41,7 +41,7 @@ import { settlementText } from "./domain/deposit";
 import { firstName } from "./domain/reminders";
 import { getAuth } from "firebase-admin/auth";
 import { changeAccess, inviteMember, listTeam, updateMember } from "./team";
-import { TeamError } from "./domain/team";
+import { coversBuilding, TeamError } from "./domain/team";
 import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAdvance, recordExpense, stopRecurringExpense } from "./payouts";
 import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
@@ -50,6 +50,10 @@ import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, sa
 import { PropertyError } from "./domain/property";
 import { makeTenantStatement, unitTenancies } from "./tenantStatements";
 import { checkRange, TenantStatementError } from "./domain/tenantStatement";
+import { answerComplaint, fileComplaint, tenantComplaintAction } from "./complaints";
+import { ComplaintError } from "./domain/complaints";
+import { acknowledgeNotice, closeNotice, issueNotice, NoticeError as TenancyNoticeError, recordService } from "./tenancyNotices";
+import { AgreementError, makeTenancyDraft, myAgreements, openAgreement, saveAgreement, updateAgreement } from "./agreements";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
@@ -100,7 +104,7 @@ async function requireUnitAccess(req: CallableRequest, agencyId: string, unitId:
   const t = claims(req);
   if (t.role !== "caretaker") return;
   const u = await db.doc(`agencies/${agencyId}/units/${unitId}`).get();
-  if (!(t.propertyIds ?? []).includes(u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
+  if (!coversBuilding(t.propertyIds, u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
 }
 
 /** Bank or cash payment entered by agency staff, with proof reference. */
@@ -1003,6 +1007,71 @@ export const listUnitTenancies = onCall({ region: REGION }, async (req) => {
   return { tenancies: await unitTenancies(db, agencyId, String(unitId)).catch(statementErr) };
 });
 
+/** How many statements one tenant may download in an hour (each is a PDF made on the server). */
+const TENANT_STATEMENTS_PER_HOUR = 20;
+
+/**
+ * The tenant's own statement as a PDF, for any months. Only their own tenancy:
+ * the unit and tenancy come from their sign-in, never from what the app sends.
+ */
+export const myTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, from, to } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const t = claims(req);
+  if (!t.leaseId || !t.unitId) throw new HttpsError("permission-denied", "Your sign-in has no tenancy");
+  const left = await takeTry(db, "tenant-statement", req.auth!.uid, TENANT_STATEMENTS_PER_HOUR, 60 * 60_000);
+  if (!left.allowed) {
+    throw new HttpsError("resource-exhausted", `You have downloaded many statements in the last hour. Try again in ${left.waitMinutes} minute${left.waitMinutes === 1 ? "" : "s"}.`);
+  }
+  try {
+    const range = checkRange(from, to);
+    const lease = await db.doc(`agencies/${agencyId}/leases/${t.leaseId}`).get();
+    const name = (lease.get("tenantName") as string | undefined) ?? "the tenant";
+    return await makeTenantStatement(
+      db, agencyId, { unitId: t.unitId, leaseId: t.leaseId, scope: "tenancy", range },
+      { uid: req.auth!.uid, name: `${name} (tenant app)`, role: "tenant" },
+    );
+  } catch (e) {
+    return statementErr(e);
+  }
+});
+
+const complaintErr = (e: unknown) => {
+  if (e instanceof ComplaintError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Complaints one tenant may send in a day: enough for real problems, not a flood. */
+const COMPLAINTS_PER_DAY = 10;
+
+/** A tenant sends a complaint that is not a repair (noise, security, bills, staff...). */
+export const fileTenantComplaint = onCall({ region: REGION }, async (req) => {
+  const { agencyId, category, title, details, officeOnly, photoPaths } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  const left = await takeTry(db, "complaint", req.auth!.uid, COMPLAINTS_PER_DAY, 24 * 60 * 60_000);
+  if (!left.allowed) throw new HttpsError("resource-exhausted", "You have sent many complaints today. Call the office if it is urgent.");
+  return fileComplaint(db, agencyId, { uid: req.auth!.uid, ...claims(req), role: "tenant" }, { category, title, details, officeOnly, photoPaths })
+    .catch(complaintErr);
+});
+
+/** The office or caretaker answers a complaint and/or moves it on. */
+export const answerTenantComplaint = onCall({ region: REGION }, async (req) => {
+  const { agencyId, complaintId, status, text } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  const tok = req.auth!.token as { name?: string; email?: string; role?: string };
+  const role = claims(req).role!;
+  const name = role === "caretaker" ? (tok.name || "The caretaker") : (tok.name || "The office");
+  return answerComplaint(db, agencyId, { uid, ...claims(req), role, name }, String(complaintId ?? ""), { status, text }).catch(complaintErr);
+});
+
+/** The tenant adds to their complaint, confirms it is sorted, reopens or withdraws it. */
+export const tenantComplaintReply = onCall({ region: REGION }, async (req) => {
+  const { agencyId, complaintId, action, text } = req.data ?? {};
+  requireStaff(req, agencyId, ["tenant"]);
+  return tenantComplaintAction(db, agencyId, { uid: req.auth!.uid, ...claims(req), role: "tenant" }, String(complaintId ?? ""), { action, text })
+    .catch(complaintErr);
+});
+
 /** A statement PDF for one tenancy (current or past) or for every tenant a unit has had. */
 export const generateTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
   const { agencyId, unitId, leaseId, scope, from, to } = req.data ?? {};
@@ -1015,4 +1084,81 @@ export const generateTenantStatement = onCall({ region: REGION, memory: "512MiB"
   } catch (e) {
     return statementErr(e);
   }
+});
+
+// ---- Agreements and tenancy notices --------------------------------------------
+
+const noticeErr = (e: unknown): never => {
+  if (e instanceof TenancyNoticeError || e instanceof AgreementError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+const callerName = (req: CallableRequest) => {
+  const t = req.auth!.token as { name?: string; email?: string };
+  return t.name || t.email || "the office";
+};
+
+/** Office admin: a notice to remedy a breach, or (after an unremedied one) a notice to vacate, on the landlord's instruction. */
+export const issueTenancyNotice = onCall({ region: REGION, secrets: [atApiKey], memory: "512MiB" }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return issueNotice(db, senders(), agencyId, { ...input, today: undefined }, { uid, name: callerName(req) }).catch(noticeErr);
+});
+
+/** Office: the notice was also delivered by hand or by registered post. */
+export const recordNoticeService = onCall({ region: REGION }, async (req) => {
+  const { agencyId, noticeId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return recordService(db, agencyId, String(noticeId), input, uid).catch(noticeErr);
+});
+
+/** Office: close a notice (remedied, moved out; admins also withdrawn or gone to court). */
+export const closeTenancyNotice = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, noticeId, outcome, note } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, outcome === "withdrawn" || outcome === "court" ? ["admin"] : ["admin", "accounts"]);
+  return closeNotice(db, { sms: smsProvider() }, agencyId, String(noticeId), { outcome, note }, uid).catch(noticeErr);
+});
+
+/** Tenant: "I have received this notice". */
+export const acknowledgeTenancyNotice = onCall({ region: REGION }, async (req) => {
+  const { agencyId, noticeId } = req.data ?? {};
+  const t = claims(req);
+  if (t.role !== "tenant" || t.agencyId !== agencyId || !t.leaseId) throw new HttpsError("permission-denied", "Tenants only");
+  return acknowledgeNotice(db, agencyId, String(noticeId), t.leaseId).catch(noticeErr);
+});
+
+/** Office: file an uploaded signed agreement (tenancy, landlord's, caretaker's, house rules). */
+export const saveAgreementFile = onCall({ region: REGION }, async (req) => {
+  const { agencyId, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return saveAgreement(db, getStorage().bucket(), agencyId, input, { uid, role: claims(req).role ?? "" }).catch(noticeErr);
+});
+
+/** Office: share a landlord's or caretaker's agreement with tenants (or stop), or retire one. */
+export const updateAgreementFile = onCall({ region: REGION }, async (req) => {
+  const { agencyId, id, ...input } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return updateAgreement(db, agencyId, String(id), input, { uid, role: claims(req).role ?? "" }).catch(noticeErr);
+});
+
+/** Office: a draft tenancy agreement made from the tenancy's figures (PDF to print and sign). */
+export const makeTenancyAgreementDraft = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, leaseId } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  return makeTenancyDraft(db, getStorage().bucket(), agencyId, String(leaseId), uid).catch(noticeErr);
+});
+
+/** Tenant or caretaker: the agreements they can open, and (tenants) who looks after their home. */
+export const listMyAgreements = onCall({ region: REGION }, async (req) => {
+  const { agencyId } = req.data ?? {};
+  const t = claims(req);
+  if (t.agencyId !== agencyId || (t.role !== "tenant" && t.role !== "caretaker")) throw new HttpsError("permission-denied", "Not allowed");
+  return myAgreements(db, agencyId, { uid: req.auth!.uid, role: t.role, leaseId: t.leaseId, unitId: t.unitId, propertyIds: t.propertyIds }).catch(noticeErr);
+});
+
+/** Anyone in the agency allowed to see it: the agreement file. */
+export const openAgreementFile = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
+  const { agencyId, id } = req.data ?? {};
+  const t = claims(req);
+  if (!req.auth || t.agencyId !== agencyId) throw new HttpsError("permission-denied", "Not allowed");
+  return openAgreement(db, getStorage().bucket(), agencyId, String(id), { uid: req.auth.uid, role: t.role ?? "", leaseId: t.leaseId, unitId: t.unitId, propertyIds: t.propertyIds }).catch(noticeErr);
 });
