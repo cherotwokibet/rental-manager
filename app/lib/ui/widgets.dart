@@ -598,6 +598,10 @@ class _PopupLaneScope extends InheritedWidget {
   bool updateShouldNotify(_PopupLaneScope old) => old.lane != lane;
 }
 
+/// A pop-up's list in [PopupBody] on a computer, so its scrollbar runs under
+/// the X; on phones (bottom sheets) as it is.
+Widget popupLane(bool phone, Widget child) => phone ? child : PopupBody(child: child);
+
 /// Scrolling inside pop-ups: on a computer, a slim rounded scrollbar in its own
 /// lane (see [PopupBody]); on phones, the usual scrolling with no lane.
 class PopupScrollBehavior extends MaterialScrollBehavior {

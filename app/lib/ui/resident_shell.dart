@@ -387,19 +387,21 @@ Future<T?> showAdaptiveSheet<T>(BuildContext context, {required WidgetBuilder bu
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
+            const Align(
               alignment: Alignment.centerRight,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 4, 4, 0),
-                child: IconButton(
-                  tooltip: 'Close',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(c),
-                ),
+                padding: EdgeInsets.fromLTRB(0, 8, PopupGeometry.closeInset, 0),
+                child: PopupCloseButton(),
               ),
             ),
-            Flexible(child: builder(c)),
+            // The sheet's scrollbar runs in a lane straight under the X; the left
+            // inset matches the gutter the lane leaves on the right.
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(PopupGeometry.gutter + PopupGeometry.closeInset, 0, PopupGeometry.closeInset, 0),
+                child: PopupBody(child: builder(c)),
+              ),
+            ),
           ],
         ),
       ),

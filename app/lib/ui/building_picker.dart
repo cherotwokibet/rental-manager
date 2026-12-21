@@ -67,22 +67,28 @@ class _BuildingPickerState extends State<_BuildingPicker> {
       );
     }
 
+    // On a computer the list's scrollbar runs in its own lane under the X.
+    final phone = isPhone(context);
+    final edge = EdgeInsets.only(right: phone ? 0 : PopupGeometry.gutter);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: EdgeInsets.fromLTRB(16, 16, phone ? 16 : PopupGeometry.closeInset, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: Text('Choose a building', style: t.titleLarge)),
           if (!isPhone(context)) const PopupCloseButton(),
         ]),
         const SizedBox(height: 12),
-        TextField(
-          autofocus: !isPhone(context),
-          decoration: toolbarInput(context, icon: Icons.search, hint: 'Building or landlord'),
-          onChanged: (v) => setState(() => _q = v),
+        Padding(
+          padding: edge,
+          child: TextField(
+            autofocus: !phone,
+            decoration: toolbarInput(context, icon: Icons.search, hint: 'Building or landlord'),
+            onChanged: (v) => setState(() => _q = v),
+          ),
         ),
         const SizedBox(height: 8),
         Expanded(
-          child: ListView.builder(
+          child: popupLane(phone, ListView.builder(
             itemCount: list.length + 1,
             itemBuilder: (_, i) {
               if (i == 0) return tile(id: null, title: 'All buildings', subtitle: widget.allDetail);
@@ -94,7 +100,7 @@ class _BuildingPickerState extends State<_BuildingPicker> {
                 trailing: x.trailing,
               );
             },
-          ),
+          )),
         ),
       ]),
     );
