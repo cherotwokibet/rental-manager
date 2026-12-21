@@ -1,9 +1,12 @@
 // Writing to one tenant from their unit: SMS and/or email, ready-made
 // messages filled in for them, an exact preview with the SMS count, and every
 // earlier message to this tenancy (invoices, receipts, reminders, the office's).
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'invoices.dart' show TenantContactDialog;
@@ -32,8 +35,11 @@ Future<void> openTenantMessage(BuildContext context, DocumentReference agency, U
     context: context,
     builder: (c) => Dialog(
       clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 620, maxHeight: MediaQuery.sizeOf(c).height * 0.9),
+      // The same size as the unit pop-up it usually opens from, so it covers that
+      // one exactly: one X and one scrollbar in view, not two side by side.
+      child: SizedBox(
+        width: 720,
+        height: math.min(720, MediaQuery.sizeOf(c).height - 48),
         child: body,
       ),
     ),
@@ -51,7 +57,19 @@ class TenantMessageSheet extends StatefulWidget {
 class _TenantMessageSheetState extends State<TenantMessageSheet> {
   final _text = TextEditingController();
   final _subject = TextEditingController();
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _history;
+  final _scroll = ScrollController();
+  // 0: write a message, 1: earlier messages.
+  int _tab = 0;
+  // Earlier messages come a page at a time, newest first, however many there
+  // are: [_older] holds the last message of each page before this one.
+  static const _page = 20;
+  String _filter = 'all';
+  final _older = <DocumentSnapshot>[];
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _history;
+  late Future<int?> _total;
+  // Every message to this tenancy, for the tab's label.
+  late Future<int?> _allCount;
+  final _open = <String>{};
   String? _phone, _email, _paybill, _template, _error;
   bool _loaded = false, _busy = false, _sms = true, _byEmail = false;
 
@@ -60,13 +78,69 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
   @override
   void initState() {
     super.initState();
-    _history = widget.agency
-        .collection('messages')
-        .where('leaseId', isEqualTo: _leaseId)
-        .orderBy('createdAt', descending: true)
-        .limit(30)
-        .liveSnapshots();
+    _refresh();
+    _countAll();
     _load();
+  }
+
+  void _countAll() => _allCount = widget.agency
+      .collection('messages')
+      .where('leaseId', isEqualTo: _leaseId)
+      .count()
+      .get()
+      .then<int?>((a) => a.count)
+      .catchError((_) => null);
+
+  Query<Map<String, dynamic>> _base() {
+    Query<Map<String, dynamic>> q = widget.agency.collection('messages').where('leaseId', isEqualTo: _leaseId);
+    final f = _messageFilters.firstWhere((f) => f.key == _filter);
+    if (f.kinds != null) q = q.where('kind', whereIn: f.kinds);
+    if (f.key == 'failed') q = q.where('status', isEqualTo: 'failed');
+    return q.orderBy('createdAt', descending: true);
+  }
+
+  /// Opens the current page (one extra message tells whether older ones exist) and recounts.
+  void _refresh({bool recount = true}) {
+    var q = _base().limit(_page + 1);
+    if (_older.isNotEmpty) q = q.startAfterDocument(_older.last);
+    _history = q.liveSnapshots();
+    if (recount) {
+      _total = _base().count().get().then<int?>((a) => a.count).catchError((_) => null);
+    }
+  }
+
+  void _setFilter(String key) => setState(() {
+        _filter = key;
+        _older.clear();
+        _open.clear();
+        _refresh();
+      });
+
+  void _turnPage(List<QueryDocumentSnapshot<Map<String, dynamic>>> page, {required bool older}) {
+    setState(() {
+      if (older) {
+        _older.add(page.last);
+      } else {
+        _older.removeLast();
+      }
+      _open.clear();
+      _refresh(recount: false);
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _text.dispose();
+    _subject.dispose();
+    super.dispose();
+  }
+
+  void _showTab(int tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _load() async {
@@ -153,6 +227,8 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
         _text.clear();
         _subject.clear();
         _template = null;
+        _countAll();
+        _refresh();
       });
       messenger.showSnackBar(SnackBar(content: Text('${widget.unit.code}: ${said[0].toUpperCase()}${said.substring(1)}.')));
     } on FirebaseFunctionsException catch (e) {
@@ -178,8 +254,8 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
     final phone = isPhone(context);
 
     final header = Padding(
-      padding: EdgeInsets.fromLTRB(20, phone ? 0 : 18, 8, 8),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      padding: EdgeInsets.fromLTRB(20, phone ? 0 : 16, phone ? 8 : PopupGeometry.closeInset, 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         CircleAvatar(
           radius: 20,
           backgroundColor: b.primarySoft,
@@ -213,7 +289,7 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
             onPressed: () => launchUrl(whatsAppLink(_phone!, _text.text), mode: LaunchMode.externalApplication),
           ),
         ],
-        if (!phone) IconButton(icon: const Icon(Icons.close), tooltip: 'Close', onPressed: () => Navigator.pop(context)),
+        if (!phone) const PopupCloseButton(),
       ]),
     );
 
@@ -315,31 +391,145 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
       ),
     ]);
 
+    final filters = Wrap(spacing: 6, runSpacing: 6, children: [
+      for (final f in _messageFilters)
+        ChoiceChip(
+          key: Key('msg-filter-${f.key}'),
+          label: Text(f.label),
+          selected: _filter == f.key,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => _setFilter(f.key),
+        ),
+    ]);
+
     final history = StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _history,
       builder: (context, snap) {
-        if (snap.hasError) return Text('${snap.error}', style: t.bodySmall);
-        if (!snap.hasData) return const SizedBox(height: 40, child: Center(child: CircularProgressIndicator()));
-        final docs = snap.data!.docs;
+        Widget list;
+        List<QueryDocumentSnapshot<Map<String, dynamic>>> page = const [];
+        var hasOlder = false;
+        if (snap.hasError) {
+          list = Text('${snap.error}', style: t.bodySmall);
+        } else if (!snap.hasData) {
+          list = const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()));
+        } else {
+          final docs = snap.data!.docs;
+          hasOlder = docs.length > _page;
+          page = docs.take(_page).toList();
+          if (page.isEmpty) {
+            list = Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Column(children: [
+                Icon(Icons.forum_outlined, size: 32, color: b.textMuted),
+                const SizedBox(height: 8),
+                Text(_filter == 'all' ? 'No messages to this tenant yet.' : 'No messages of this kind.',
+                    style: t.bodyMedium?.copyWith(color: b.textMuted)),
+              ]),
+            );
+          } else {
+            // A heading for each month, so a long history is easy to find your way in.
+            String? month;
+            list = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final d in page) ...[
+                if (_monthOf(d.data()) != month) ...[
+                  Padding(
+                    padding: EdgeInsets.only(top: month == null ? 0 : 8, bottom: 6),
+                    child: Text(month = _monthOf(d.data()),
+                        style: t.labelMedium?.copyWith(color: b.textMuted, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+                  ),
+                ],
+                _Bubble(
+                  d.data(),
+                  key: ValueKey(d.id),
+                  open: _open.contains(d.id),
+                  onTap: () => setState(() => _open.contains(d.id) ? _open.remove(d.id) : _open.add(d.id)),
+                ),
+              ],
+            ]);
+          }
+        }
+        final first = _older.length * _page + 1;
+        final pager = (page.isEmpty && _older.isEmpty)
+            ? const SizedBox.shrink()
+            : Row(children: [
+                Expanded(
+                  child: FutureBuilder<int?>(
+                    future: _total,
+                    builder: (context, c) => Text(
+                      page.isEmpty
+                          ? ''
+                          : '$first–${first + page.length - 1}${c.data == null ? '' : ' of ${c.data}'} · newest first',
+                      key: const Key('msg-range'),
+                      style: t.bodySmall?.copyWith(color: b.textMuted),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('msg-newer'),
+                  tooltip: 'Newer messages',
+                  onPressed: _older.isEmpty ? null : () => _turnPage(page, older: false),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                IconButton(
+                  key: const Key('msg-older'),
+                  tooltip: 'Older messages',
+                  onPressed: hasOlder ? () => _turnPage(page, older: true) : null,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ]);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(docs.isEmpty ? 'No messages to this tenant yet.' : 'Earlier messages to this tenant',
-              style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          for (final d in docs) _Bubble(d.data()),
+          filters,
+          const SizedBox(height: 10),
+          pager,
+          const SizedBox(height: 6),
+          list,
+          if (hasOlder || _older.isNotEmpty) ...[const SizedBox(height: 4), pager],
         ]);
       },
     );
 
-    return Column(children: [
+    // Two tabs: writing a message, and the messages already sent. The tab row
+    // stays put under the header; only the part below it scrolls.
+    final tabs = FutureBuilder<int?>(
+      future: _allCount,
+      builder: (context, snap) {
+        final n = snap.data;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 4, phone ? 20 : 24, 12),
+          child: SegmentedButton<int>(
+            key: const Key('msg-tabs'),
+            showSelectedIcon: false,
+            segments: [
+              const ButtonSegment(value: 0, icon: Icon(Icons.edit_outlined, size: 18), label: Text('Write')),
+              ButtonSegment(
+                value: 1,
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: Text(n == null || n == 0 ? (phone ? 'Earlier' : 'Earlier messages') : (phone ? 'Earlier ($n)' : 'Earlier messages ($n)')),
+              ),
+            ],
+            selected: {_tab},
+            onSelectionChanged: (v) => _showTab(v.first),
+          ),
+        );
+      },
+    );
+
+    // One scroll view for both tabs, so its scrollbar keeps its lane under the X.
+    Widget body = ListView(
+      controller: _scroll,
+      padding: EdgeInsets.fromLTRB(20, 16, phone ? 20 : 0, 24),
+      children: [_tab == 0 ? compose : history],
+    );
+    if (!phone) {
+      body = Padding(padding: const EdgeInsets.only(right: PopupGeometry.closeInset), child: PopupBody(child: body));
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
+      tabs,
       const Divider(height: 1),
-      Expanded(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
-          compose,
-          const SizedBox(height: 22),
-          history,
-        ]),
-      ),
+      Expanded(child: body),
     ]);
   }
 }
@@ -347,7 +537,9 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
 /// One earlier message: what kind, how it went, when, and the text.
 class _Bubble extends StatelessWidget {
   final Map<String, dynamic> m;
-  const _Bubble(this.m);
+  final bool open;
+  final VoidCallback onTap;
+  const _Bubble(this.m, {super.key, required this.open, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +552,9 @@ class _Bubble extends StatelessWidget {
       'receipt' => 'Receipt',
       'bill' => 'New bill',
       'notice' => 'Building notice',
+      'tenancy_notice' => 'Tenancy notice',
+      'deposit' => 'Deposit',
+      'tenant_statement' => 'Statement',
       'due_soon' => 'Reminder: due in 3 days',
       'overdue_1' => 'Reminder: 1 day overdue',
       'overdue_5' => 'Reminder: 5 days overdue',
@@ -367,14 +562,9 @@ class _Bubble extends StatelessWidget {
     };
     final status = '${m['status'] ?? ''}';
     final statusColor = switch (status) { 'sent' || 'delivered' => b.success, 'failed' => b.danger, _ => b.textMuted };
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: m['kind'] == 'direct' ? b.primarySoft.withValues(alpha: 0.5) : b.surfaceAlt,
-        borderRadius: BorderRadius.circular(b.radiusMd),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final text = '${m['text'] ?? ''}';
+    // Two lines until tapped, so a long list of invoices and reminders stays easy to scan.
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
           Icon(email ? Icons.mail_outline : Icons.sms_outlined, size: 16, color: b.textMuted),
           Text(kind, style: t.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
@@ -386,10 +576,46 @@ class _Bubble extends StatelessWidget {
           Text('${m['subject']}', style: t.titleSmall),
         ],
         const SizedBox(height: 4),
-        Text('${m['text'] ?? ''}', style: t.bodyMedium, maxLines: email ? 5 : null, overflow: TextOverflow.fade),
+        Text(text, style: t.bodyMedium, maxLines: open ? null : 2, overflow: open ? null : TextOverflow.ellipsis),
         if (status == 'failed' && m['error'] != null)
           Text('${m['error']}', style: t.bodySmall?.copyWith(color: b.danger)),
-      ]),
+      ]);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: m['kind'] == 'direct' ? b.primarySoft.withValues(alpha: 0.5) : b.surfaceAlt,
+        borderRadius: BorderRadius.circular(b.radiusMd),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(b.radiusMd),
+          onTap: onTap,
+          child: Padding(padding: const EdgeInsets.all(12), child: body),
+        ),
+      ),
     );
   }
 }
+
+final _monthName = DateFormat('MMMM yyyy');
+
+/// "December 2026" for a message, from its createdAt.
+String _monthOf(Map<String, dynamic> m) {
+  final d = DateTime.tryParse('${m['createdAt'] ?? ''}');
+  return d == null ? 'Earlier' : _monthName.format(d.toLocal());
+}
+
+/// The filters above earlier messages. [kinds] null means any kind.
+class _MessageFilter {
+  const _MessageFilter(this.key, this.label, [this.kinds]);
+  final String key, label;
+  final List<String>? kinds;
+}
+
+const _messageFilters = [
+  _MessageFilter('all', 'All'),
+  _MessageFilter('office', 'From the office',
+      ['direct', 'former_tenant', 'notice', 'tenancy_notice', 'deposit', 'tenant_statement']),
+  _MessageFilter('bills', 'Bills and invoices', ['invoice', 'bill']),
+  _MessageFilter('reminders', 'Reminders', ['due_soon', 'overdue_1', 'overdue_5']),
+  _MessageFilter('receipts', 'Receipts', ['receipt']),
+  _MessageFilter('failed', 'Not delivered'),
+];
