@@ -19,6 +19,8 @@ import 'ui/date_picker.dart';
 import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
+import 'notice_clauses.dart';
 
 const breachLabels = {
   'rent_arrears': 'Rent not paid',
@@ -118,7 +120,7 @@ class TenancyNoticesDialog extends StatefulWidget {
 }
 
 class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
-  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   String? _form; // 'remedy' | 'vacate'
 
   @override
@@ -138,11 +140,14 @@ class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
                 child: Row(children: [
                   Expanded(child: Text('Breach and vacate notices: ${widget.unit.code}', style: t.titleLarge)),
-                  IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                  const PopupCloseButton(),
                 ]),
               ),
               Expanded(
-                child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: [
+                child: Padding(
+                  padding: const EdgeInsets.only(right: PopupGeometry.closeInset),
+                  child: PopupBody(
+                    child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 0, 20), children: [
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: context.brand.surfaceAlt, borderRadius: BorderRadius.circular(context.brand.radiusMd)),
@@ -211,6 +216,8 @@ class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
                       ),
                   ],
                 ]),
+                  ),
+                ),
               ),
             ]);
           },
@@ -462,10 +469,36 @@ class _NoticeFormState extends State<_NoticeForm> {
 
   DateTime get _earliestVacate => DateTime(_today.year, _today.month + 2, 0);
 
+  /// Clause numbers from the tenancy's agreement, once read (null: none to fill in).
+  AgreementClauses? _clauses;
+
   @override
   void initState() {
     super.initState();
     if (widget.stage == 'remedy' && widget.unit.balance.totalCents > 0) _rows['rent_arrears'] = _BreachRow('rent_arrears');
+    _readClauses();
+  }
+
+  Future<void> _readClauses() async {
+    try {
+      final q = await widget.agency.collection('agreements').where('leaseId', isEqualTo: widget.leaseId).get();
+      final c = agreementClauses([for (final d in q.docs) d.data()]);
+      if (!mounted || c == null) return;
+      setState(() {
+        _clauses = c;
+        for (final r in _rows.values) {
+          _fillClause(r);
+        }
+      });
+    } catch (_) {
+      // Not essential: the office types the clause in.
+    }
+  }
+
+  _BreachRow _fillClause(_BreachRow r) {
+    final n = _clauses?.clauseFor(r.type);
+    if (n != null && r.clause.text.trim().isEmpty) r.clause.text = n;
+    return r;
   }
 
   Future<void> _send() async {
@@ -530,7 +563,7 @@ class _NoticeFormState extends State<_NoticeForm> {
                 selected: _rows.containsKey(e.key),
                 onSelected: e.key == 'rent_arrears' && widget.unit.balance.totalCents <= 0
                     ? null
-                    : (v) => setState(() => v ? _rows[e.key] = _BreachRow(e.key) : _rows.remove(e.key)),
+                    : (v) => setState(() => v ? _rows[e.key] = _fillClause(_BreachRow(e.key)) : _rows.remove(e.key)),
               ),
           ]),
           for (final r in _rows.values)
@@ -551,6 +584,11 @@ class _NoticeFormState extends State<_NoticeForm> {
                   ),
                 ),
               ]),
+            ),
+          if (_clauses != null && _rows.values.any((r) => _clauses!.clauseFor(r.type) != null))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_clauses!.note, style: Theme.of(context).textTheme.bodySmall),
             ),
           if (widget.regime == 'land_act' && _rows.keys.any((k) => k != 'rent_arrears'))
             Padding(
@@ -674,7 +712,7 @@ class TenantNoticeCard extends StatefulWidget {
 }
 
 class _TenantNoticeCardState extends State<TenantNoticeCard> {
-  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   bool _busy = false;
 
   @override

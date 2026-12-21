@@ -18,6 +18,7 @@ import 'tenant_statement.dart' show MyStatementSheet;
 import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show TenantNoticeCard;
 import 'statements.dart' show functions;
+import 'ui/live.dart';
 
 /// Phone screens for a tenant: what they owe and by when, how to pay, their
 /// statement month by month with invoice PDFs, and repairs.
@@ -35,7 +36,7 @@ class _TenantHomeState extends State<TenantHome> {
       .httpsCallable('tenantPaymentInfo')
       .call({'agencyId': widget.agencyId})
       .then((r) => (r.data as Map).cast<String, dynamic>());
-  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _lease = agency.collection('leases').doc(widget.leaseId).snapshots();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _lease = agency.collection('leases').doc(widget.leaseId).liveSnapshots();
 
   void go(int tab) => setState(() => _tab = tab);
 
@@ -56,7 +57,7 @@ class _TenantHomeState extends State<TenantHome> {
 
   late final complaintsQuery =
       agency.collection('complaints').where('leaseId', isEqualTo: widget.leaseId).orderBy('createdAt', descending: true);
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _complaints = complaintsQuery.snapshots();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _complaints = complaintsQuery.liveSnapshots();
 
   @override
   Widget build(BuildContext context) {
@@ -529,8 +530,8 @@ class _Statement extends StatefulWidget {
 }
 
 class _StatementState extends State<_Statement> {
-  late final _entries = widget.home.agency.collection('leases').doc(widget.home.widget.leaseId).collection('ledgerEntries').snapshots();
-  late final _invoices = widget.home.agency.collection('invoices').where('leaseId', isEqualTo: widget.home.widget.leaseId).snapshots();
+  late final _entries = widget.home.agency.collection('leases').doc(widget.home.widget.leaseId).collection('ledgerEntries').liveSnapshots();
+  late final _invoices = widget.home.agency.collection('invoices').where('leaseId', isEqualTo: widget.home.widget.leaseId).liveSnapshots();
   String _show = 'all';
 
   Future<void> _openInvoice(String invoiceId, String period) async {

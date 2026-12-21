@@ -21,6 +21,9 @@ import 'ui/resident_shell.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
+/// "1 unit", "3 units".
+String nOf(int n, String noun) => '$n ${n == 1 ? noun : '${noun}s'}';
+
 /// What one building needs from the caretaker. [loaded] is false until its
 /// units, readings and repairs have arrived; the counts are 0 till then.
 class CaretakerBuilding {
@@ -200,8 +203,8 @@ class _CaretakerBuildingsViewState extends State<CaretakerBuildingsView> {
     return ResidentPage(
       title: phone ? null : 'Your buildings',
       subtitle: everyLoaded
-          ? '${all.length} buildings · ${sum((x) => x.units)} units · ${sum((x) => x.metersLeft)} meters to read · '
-                '${sum((x) => x.openRepairs)} repairs open'
+          ? '${nOf(all.length, 'building')} · ${nOf(sum((x) => x.units), 'unit')} · ${nOf(sum((x) => x.metersLeft), 'meter')} to read · '
+                '${nOf(sum((x) => x.openRepairs), 'repair')} open'
           : '${all.length} buildings. Open one to see its units, meters and repairs.',
       children: [
         if (phone)
@@ -347,7 +350,7 @@ class CaretakerBuildingRow extends StatelessWidget {
                     ),
                     if (x.loaded)
                       Text(
-                        ['${x.units} units', if (x.empty > 0) '${x.empty} empty', if (x.owing > 0) '${x.owing} owing'].join(' · '),
+                        [nOf(x.units, 'unit'), if (x.empty > 0) '${x.empty} empty', if (x.owing > 0) '${x.owing} owing'].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.bodySmall,
@@ -524,7 +527,7 @@ class _CaretakerUnitsViewState extends State<CaretakerUnitsView> {
     return ResidentPage(
       title: phone ? null : 'Units',
       subtitle:
-          '${units.length} units · ${units.where(isOwing).length} owing · ${units.where(isEmptyUnit).length} empty. '
+          '${nOf(units.length, 'unit')} · ${units.where(isOwing).length} owing · ${units.where(isEmptyUnit).length} empty. '
           'Open a unit to record a notice, a move-out or a repair.',
       children: [
         if (widget.header != null) ...[widget.header!, const SizedBox(height: 12)],

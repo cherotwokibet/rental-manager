@@ -241,21 +241,27 @@ class _MultiBuildingPickerState extends State<_MultiBuildingPicker> {
     }
     final allShownOn = shown.isNotEmpty && shown.every((o) => _on.contains(o.id));
     final fits = buildingIdsFit(_on);
+    // On a computer: an X in the corner and the list's scrollbar in a lane under it.
+    final phone = isPhone(context);
+    final edge = EdgeInsets.only(right: phone ? 0 : PopupGeometry.gutter);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: EdgeInsets.fromLTRB(16, phone ? 0 : 14, phone ? 16 : PopupGeometry.closeInset, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Choose buildings', style: t.titleLarge),
+          Row(children: [
+            Expanded(child: Text('Choose buildings', style: t.titleLarge)),
+            if (!phone) const PopupCloseButton(),
+          ]),
           const SizedBox(height: 12),
-          TextField(
+          Padding(padding: edge, child: TextField(
             key: const Key('buildings-search'),
             autofocus: !isPhone(context),
             decoration: toolbarInput(context, icon: Icons.search, hint: 'Building or landlord'),
             onChanged: (v) => setState(() => _q = v),
-          ),
+          )),
           const SizedBox(height: 8),
-          Wrap(
+          Padding(padding: edge, child: Wrap(
             spacing: 8,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -274,12 +280,12 @@ class _MultiBuildingPickerState extends State<_MultiBuildingPicker> {
               ),
               if (_on.isNotEmpty) TextButton(onPressed: () => setState(_on.clear), child: const Text('Clear')),
             ],
-          ),
+          )),
           const Divider(height: 12),
           Expanded(
             child: shown.isEmpty
                 ? Center(child: Text('No building matches.', style: t.bodyMedium))
-                : ListView.builder(
+                : popupLane(phone, ListView.builder(
                     itemCount: rows.length,
                     itemBuilder: (context, i) {
                       final r = rows[i];
@@ -317,18 +323,18 @@ class _MultiBuildingPickerState extends State<_MultiBuildingPicker> {
                         onChanged: (v) => setState(() => v == true ? _on.add(o.id) : _on.remove(o.id)),
                       );
                     },
-                  ),
+                  )),
           ),
           const Divider(height: 12),
           if (!fits)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 6).add(edge),
               child: Text(
                 '${_on.length} is too many to pick one by one. Choose fewer, or close this and use All buildings.',
                 style: t.bodySmall?.copyWith(color: b.danger),
               ),
             ),
-          Row(
+          Padding(padding: edge, child: Row(
             children: [
               Expanded(
                 child: Text(
@@ -340,7 +346,7 @@ class _MultiBuildingPickerState extends State<_MultiBuildingPicker> {
               const SizedBox(width: 8),
               FilledButton(key: const Key('buildings-done'), onPressed: () => Navigator.pop(context, {..._on}), child: const Text('Done')),
             ],
-          ),
+          )),
         ],
       ),
     );

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { monthlyLines, penaltyCents, penaltyDate, validatePenalty, PENALTY_OFF } from "../src/domain/charges";
+import { chargeName, chargesFromList, chargeTypeId, chargeTypeName, monthlyLines, penaltyCents, penaltyDate, validatePenalty, PENALTY_OFF } from "../src/domain/charges";
 import { buildStatement } from "../src/domain/statement";
 
 test("monthly bill: rent then service charge and garbage", () => {
@@ -49,4 +49,30 @@ test("payment terms: landlord's own day and fee win over the agency's; an exempt
   assert.equal(lateFeeText(noFee.penalty, "2027-01", 5), null);
   assert.equal(validateDueDay(28), null);
   assert.ok(validateDueDay(29));
+});
+
+test("custom charge types: named lines on the bill, on the service account", () => {
+  const l = monthlyLines(800_000, [{ kind: "security", name: "Security", amountCents: 30_000 }, { kind: "parking", amountCents: 10_000 }], "2027-02");
+  assert.deepEqual(l.slice(1).map((x) => [x.account, x.description]), [["service", "Security 2027-02"], ["service", "parking 2027-02"]]);
+  assert.equal(chargeName({ kind: "garbage" }), "Garbage collection");
+});
+
+test("charges typed by staff", () => {
+  assert.deepEqual(chargesFromList([
+    { kind: "service", amountKes: "1,500" }, { kind: "garbage", amountKes: 0 }, { kind: "security", name: " Night  guard ", amountKes: 300 },
+  ]), [
+    { kind: "service", name: "Service charge", amountCents: 150_000 },
+    { kind: "security", name: "Night guard", amountCents: 30_000 },
+  ]);
+  assert.deepEqual(chargesFromList(undefined), []);
+  assert.throws(() => chargesFromList([{ kind: "service", amountKes: 1 }, { kind: "service", amountKes: 2 }]), /twice/);
+  assert.throws(() => chargesFromList([{ kind: "service", amountKes: -1 }]), /zero or more/);
+  assert.throws(() => chargesFromList([{ kind: "Bad Id", amountKes: 1 }]), /charge type/);
+});
+
+test("new charge type names", () => {
+  assert.equal(chargeTypeName("  Security   & CCTV "), "Security & CCTV");
+  assert.equal(chargeTypeId("Security & CCTV"), "security-cctv");
+  assert.throws(() => chargeTypeName("x"), /Type a name/);
+  assert.throws(() => chargeTypeName("Deposit top-up"), /own place/);
 });

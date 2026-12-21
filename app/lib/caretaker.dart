@@ -19,6 +19,7 @@ import 'repairs.dart';
 import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
 import 'vacancies.dart' show StatusActions;
+import 'ui/live.dart';
 
 String thisPeriod() {
   final n = DateTime.now();
@@ -199,8 +200,8 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
             return BuildingChoice(
               id: p,
               name: s.name,
-              detail: s.loaded ? '${s.units} units${s.metersLeft > 0 ? ' · ${s.metersLeft} meters to read' : ''}' : '',
-              trailing: s.loaded && s.openRepairs > 0 ? '${s.openRepairs} repairs' : null,
+              detail: s.loaded ? '${nOf(s.units, 'unit')}${s.metersLeft > 0 ? ' · ${nOf(s.metersLeft, 'meter')} to read' : ''}' : '',
+              trailing: s.loaded && s.openRepairs > 0 ? nOf(s.openRepairs, 'repair') : null,
               rank: s.loaded ? s.openRepairs * 1000 + s.metersLeft : null,
             );
           }(),
@@ -227,7 +228,7 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
     final onBuildings = _many && _tab == 0;
     final bar = CaretakerBuildingBar(
       name: here.name,
-      detail: here.loaded ? '${here.units} units · ${widget.propertyIds.length} buildings in all' : '',
+      detail: here.loaded ? '${nOf(here.units, 'unit')} · ${nOf(widget.propertyIds.length, 'building')} in all' : '',
       onChange: _change,
       compact: isPhone(context),
     );
@@ -258,7 +259,7 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const SideMenuHeading('Working in'),
-                  _SideBuilding(name: here.name, detail: here.loaded ? '${here.units} units' : '', onChange: _change),
+                  _SideBuilding(name: here.name, detail: here.loaded ? nOf(here.units, 'unit') : '', onChange: _change),
                 ],
               ),
             )
@@ -348,7 +349,7 @@ class _Units extends StatefulWidget {
 }
 
 class _UnitsState extends State<_Units> {
-  late final _stream = widget.query.snapshots();
+  late final _stream = widget.query.liveSnapshots();
 
   @override
   Widget build(BuildContext context) {
@@ -496,7 +497,7 @@ class _Readings extends StatefulWidget {
 }
 
 class _ReadingsState extends State<_Readings> {
-  late final _units = widget.units.snapshots();
+  late final _units = widget.units.liveSnapshots();
   // Only the last few months: enough for each unit's previous reading, and
   // the download stays small however long the building has been on the system.
   late final _readings = widget.agency
@@ -504,7 +505,7 @@ class _ReadingsState extends State<_Readings> {
       .where('propertyId', isEqualTo: widget.propertyId)
       .where('period', isGreaterThanOrEqualTo: periodMonthsBack(thisPeriod(), 6))
       .snapshots(includeMetadataChanges: true);
-  late final _property = widget.agency.collection('properties').doc(widget.propertyId).snapshots();
+  late final _property = widget.agency.collection('properties').doc(widget.propertyId).liveSnapshots();
 
   void _save(Unit u, String period, double v) {
     // No await on the write: with no signal it is saved on the phone and sent when back online.

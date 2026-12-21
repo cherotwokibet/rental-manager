@@ -18,6 +18,7 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
 import 'statements.dart' show functions;
+import 'ui/live.dart';
 
 /// One thing the demo did, newest first in the Activity panel.
 class DemoEvent {
@@ -49,8 +50,8 @@ class _DemoScreenState extends State<DemoScreen> {
   final _account = TextEditingController();
   final _amount = TextEditingController(text: '6500');
   final _name = TextEditingController(text: 'DEMO TENANT');
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _landlords = widget.agency.collection('landlords').snapshots();
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _units = widget.agency.collection('units').snapshots();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _landlords = widget.agency.collection('landlords').liveSnapshots();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _units = widget.agency.collection('units').liveSnapshots();
 
   @override
   void dispose() {

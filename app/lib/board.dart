@@ -33,6 +33,7 @@ import 'units_board_view.dart';
 import 'ledger_view.dart';
 import 'ui/date_picker.dart' show formatMonth;
 import 'ui/format.dart' show friendlyDay, floorLabel;
+import 'ui/live.dart';
 export 'units_board_view.dart' show ageingColor;
 
 
@@ -66,7 +67,7 @@ class _BoardScreenState extends State<BoardScreen> {
   late final DocumentReference<Map<String, dynamic>> _agency =
       FirebaseFirestore.instance.collection('agencies').doc(widget.agencyId);
   // Kept in state: a new stream on every build would resubscribe and rebuild the page in a loop.
-  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _agencyDoc = _agency.snapshots();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _agencyDoc = _agency.liveSnapshots();
 
   static const _sections = [
     _Section('Overview', Icons.space_dashboard_outlined, Icons.space_dashboard, ''),
@@ -386,11 +387,10 @@ class UnitDetail extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              const PopupCloseButton(),
             ]),
-            Expanded(
-              child: Padding(padding: const EdgeInsets.only(right: 12), child: UnitDetailBody(unit: unit, agency: agency)),
-            ),
+            // Scrollbar in its own lane, straight under the X.
+            Expanded(child: PopupBody(child: UnitDetailBody(unit: unit, agency: agency))),
           ]),
         ),
       ),

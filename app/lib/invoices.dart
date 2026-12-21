@@ -14,6 +14,7 @@ import 'payment_terms.dart' show Terms;
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 String _ordinal(int n) {
   if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
@@ -48,10 +49,10 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   String _filter = 'all';
   // Streams kept in state: a new stream on every build would resubscribe the whole page.
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _agencyDoc =
-      widget.agency.snapshots() as Stream<DocumentSnapshot<Map<String, dynamic>>>;
+      (widget.agency as DocumentReference<Map<String, dynamic>>).liveSnapshots();
   final _sends = <String, Stream<QuerySnapshot<Map<String, dynamic>>>>{};
   Stream<QuerySnapshot<Map<String, dynamic>>> _sendsFor(String m) =>
-      _sends.putIfAbsent(m, () => widget.agency.collection('invoiceSends').where('period', isEqualTo: m).snapshots());
+      _sends.putIfAbsent(m, () => widget.agency.collection('invoiceSends').where('period', isEqualTo: m).liveSnapshots());
 
   @override
   Widget build(BuildContext context) {
@@ -447,7 +448,7 @@ class TenantSmsScreen extends StatefulWidget {
 class _TenantSmsScreenState extends State<TenantSmsScreen> {
   late final Set<String> _picked = {...widget.preselected};
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _units =
-      widget.agency.collection('units').where('status', whereIn: ['occupied', 'notice']).snapshots();
+      widget.agency.collection('units').where('status', whereIn: ['occupied', 'notice']).liveSnapshots();
   String? _building;
   String _who = 'all';
   String _search = '';

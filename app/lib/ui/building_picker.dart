@@ -352,8 +352,10 @@ class _BuildingPickerState extends State<BuildingPicker> {
         ? (found.isEmpty ? 'No building matches' : '${found.length} of ${widget.buildings.length} buildings match')
         : '${widget.buildings.length} buildings${landlords > 1 ? ' · $landlords landlords' : ''}';
 
+    // On a computer the list's scrollbar runs in its own lane under the X.
+    final edge = EdgeInsets.only(right: phone ? 0 : PopupGeometry.gutter);
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, phone ? 0 : 16, 16, 8),
+      padding: EdgeInsets.fromLTRB(16, phone ? 0 : 16, phone ? 16 : PopupGeometry.closeInset, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -364,40 +366,46 @@ class _BuildingPickerState extends State<BuildingPicker> {
             ],
           ),
           const SizedBox(height: 12),
-          Focus(
-            onKeyEvent: (n, e) => _onKey(n, e, pages),
-            child: TextField(
-              key: const Key('building-search'),
-              autofocus: !phone,
-              textInputAction: TextInputAction.go,
-              decoration: toolbarInput(context, icon: Icons.search, hint: 'Building, landlord or unit'),
-              onChanged: (v) => setState(() {
-                _q = v;
-                _page = 0;
-                // With a search the first row is the top match, so Enter takes it.
-                _active = 0;
-              }),
-              onSubmitted: (_) {
-                if (_choosable.isNotEmpty) _pick(_choosable[_active.clamp(0, _choosable.length - 1)]);
-              },
+          Padding(
+            padding: edge,
+            child: Focus(
+              onKeyEvent: (n, e) => _onKey(n, e, pages),
+              child: TextField(
+                key: const Key('building-search'),
+                autofocus: !phone,
+                textInputAction: TextInputAction.go,
+                decoration: toolbarInput(context, icon: Icons.search, hint: 'Building, landlord or unit'),
+                onChanged: (v) => setState(() {
+                  _q = v;
+                  _page = 0;
+                  // With a search the first row is the top match, so Enter takes it.
+                  _active = 0;
+                }),
+                onSubmitted: (_) {
+                  if (_choosable.isNotEmpty) _pick(_choosable[_active.clamp(0, _choosable.length - 1)]);
+                },
+              ),
             ),
           ),
           if (_big) ...[
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    summary,
-                    key: const Key('picker-summary'),
-                    style: t.bodySmall?.copyWith(color: b.textMuted, fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            Padding(
+              padding: edge,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      summary,
+                      key: const Key('picker-summary'),
+                      style: t.bodySmall?.copyWith(color: b.textMuted, fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _OrderMenu(order: order, rankLabel: _hasRank ? widget.rankLabel : null, byLandlord: _hasLandlords, onOrder: _setOrder),
-              ],
+                  const SizedBox(width: 8),
+                  _OrderMenu(order: order, rankLabel: _hasRank ? widget.rankLabel : null, byLandlord: _hasLandlords, onOrder: _setOrder),
+                ],
+              ),
             ),
           ],
           const SizedBox(height: 6),
@@ -413,19 +421,25 @@ class _BuildingPickerState extends State<BuildingPicker> {
                       ),
                     ),
                   )
-                : ListView.builder(
-                    controller: _scroll,
-                    itemCount: rows.length,
-                    itemBuilder: (_, i) {
-                      final r = rows[i];
-                      if (r is String) return heading(r);
-                      return tile(r as BuildingChoice?, rows.take(i).where((o) => o is! String).length);
-                    },
+                : popupLane(
+                    phone,
+                    ListView.builder(
+                      controller: _scroll,
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) {
+                        final r = rows[i];
+                        if (r is String) return heading(r);
+                        return tile(r as BuildingChoice?, rows.take(i).where((o) => o is! String).length);
+                      },
+                    ),
                   ),
           ),
           if (pages > 1) ...[
-            const Divider(height: 1),
-            _PickerPager(page: page, pages: pages, start: start, shown: shown.length, total: found.length, onPage: _goPage),
+            Padding(padding: edge, child: const Divider(height: 1)),
+            Padding(
+              padding: edge,
+              child: _PickerPager(page: page, pages: pages, start: start, shown: shown.length, total: found.length, onPage: _goPage),
+            ),
           ],
           if (!phone && _big)
             Padding(

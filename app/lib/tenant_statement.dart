@@ -16,6 +16,7 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'web_files.dart';
 import 'tenant_statement_choice.dart';
+import 'ui/live.dart';
 
 export 'tenant_statement_choice.dart';
 
@@ -127,7 +128,7 @@ class _StatementMakerState extends State<StatementMaker> {
     final list = _tenancies;
     final ready = _who != null && !(_period == 'pick' && _from.isEmpty && _to.isEmpty);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 20),
+      padding: const EdgeInsets.fromLTRB(20, 12, PopupGeometry.closeInset, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -141,7 +142,7 @@ class _StatementMakerState extends State<StatementMaker> {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 12),
             child: Text(
               'A PDF to print, save or send: every charge and payment with the balance after each.',
               style: t.bodySmall?.copyWith(color: b.textMuted),
@@ -226,7 +227,7 @@ class _StatementMakerState extends State<StatementMaker> {
           if (_period == 'pick') ...[
             const SizedBox(height: 10),
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: 12),
               child: FieldRow(
                 children: [
                   MonthField(label: 'From', value: _from, onChanged: (v) => setState(() => _from = v), pickerTitle: 'First month'),
@@ -329,7 +330,7 @@ class TenantStatementsScreen extends StatefulWidget {
 }
 
 class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
-  late final _stream = widget.agency.collection('leases').snapshots();
+  late final _stream = widget.agency.collection('leases').liveSnapshots();
   String _filter = 'all';
   String _search = '';
 

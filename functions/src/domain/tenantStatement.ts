@@ -88,12 +88,16 @@ export function tenancyStatement(tenancy: TenancyInfo, entries: LedgerEntry[], r
     // it goes into the opening balance (else "Payments" counts a carried-over credit as money paid).
     if (e.type === "opening_balance" && rows.length === 0) { opening = running; continue; }
     const desc = (e.description ?? "").trim();
+    const date = (e.effectiveAt ?? "").slice(0, 10);
+    // "Rent November 2026" under a November rent invoice says nothing new.
+    let detail = desc && desc !== lineTitle(e) && !desc.includes(monthName(e.period)) && !desc.includes(e.period) ? desc : "";
+    // An invoice issued in another month (on the 25th for next month's rent): say which month it bills.
+    if (!detail && e.type === "invoice" && e.period && date.slice(0, 7) !== e.period) detail = `For ${monthName(e.period)}`;
     rows.push({
-      date: (e.effectiveAt ?? "").slice(0, 10),
+      date,
       period: e.period,
       title: lineTitle(e),
-      // "Rent November 2026" under a November rent invoice says nothing new.
-      detail: desc && desc !== lineTitle(e) && !desc.includes(monthName(e.period)) && !desc.includes(e.period) ? desc : "",
+      detail,
       chargeCents: e.amountCents > 0 ? e.amountCents : 0,
       paidCents: e.amountCents < 0 ? -e.amountCents : 0,
       balanceCents: running,

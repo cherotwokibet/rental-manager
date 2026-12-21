@@ -87,9 +87,43 @@ test("a let unit cannot be removed; a never-used one is deleted; one with histor
   assert.equal((await db.doc(`agencies/demo/units/${PREFIX}-B2`).get()).get("status"), "vacant");
 });
 
+test("custom charges: a new charge type, a unit's usual charges, copied to the lease and billed", async () => {
+  const type = await call("addAgencyChargeType", { name: `Security ${stamp}` }, admin);
+  assert.equal(type.name, `Security ${stamp}`);
+  assert.deepEqual(await call("addAgencyChargeType", { name: `security ${stamp}` }, admin), type, "same name gives the same type");
+  await assert.rejects(call("addAgencyChargeType", { name: "Deposit" }, admin), /own place/);
+  await assert.rejects(call("addAgencyChargeType", { name: "Parking" }, await signIn("caretaker@demo.test")), /Not allowed/);
+
+  const code = `${PREFIX}-C1`;
+  await call("addPropertyUnits", {
+    propertyId,
+    units: [{ code, rentKes: 10000, charges: [{ kind: "service", amountKes: 1500 }, { kind: type.id, name: type.name, amountKes: "500" }] }],
+  }, admin);
+  const u = (await db.doc(`agencies/demo/units/${code}`).get()).data()!;
+  assert.deepEqual(u.charges, [
+    { kind: "service", name: "Service charge", amountCents: 150_000 },
+    { kind: type.id, name: type.name, amountCents: 50_000 },
+  ]);
+  await call("editUnit", { unitId: code, charges: [{ kind: type.id, name: type.name, amountKes: 700 }] }, admin);
+  assert.deepEqual((await db.doc(`agencies/demo/units/${code}`).get()).get("charges"), [{ kind: type.id, name: type.name, amountCents: 70_000 }]);
+
+  const lease = await call("letUnit", {
+    unitId: code, tenantName: "Charges Tenant", phone: "0712345679", rentKes: 10000, depositKes: 10000,
+    startDate: new Date().toISOString().slice(0, 10), charges: [{ kind: type.id, name: type.name, amountKes: 700 }, { kind: "garbage", amountKes: 200 }],
+  }, admin);
+  const leaseId = lease.leaseId as string;
+  assert.ok(leaseId);
+  assert.deepEqual((await db.doc(`agencies/demo/leases/${leaseId}`).get()).get("charges"), [
+    { kind: type.id, name: type.name, amountCents: 70_000 }, { kind: "garbage", name: "Garbage collection", amountCents: 20_000 },
+  ]);
+  await call("updateLeaseCharges", { leaseId, charges: [{ kind: "garbage", amountKes: 250 }] }, admin);
+  assert.deepEqual((await db.doc(`agencies/demo/leases/${leaseId}`).get()).get("charges"), [{ kind: "garbage", name: "Garbage collection", amountCents: 25_000 }]);
+  await call("updateUnitStatus", { unitId: code, to: "vacant", note: "test done" }, admin);
+});
+
 test("stopping management of the building archives it and its units", async () => {
   const r = await call("archiveAgencyProperty", { propertyId }, admin);
-  assert.deepEqual(r.archived, [`${PREFIX}-B2`]);
+  assert.deepEqual([...r.archived].sort(), [`${PREFIX}-B2`, `${PREFIX}-C1`]);
   assert.equal(r.deleted.length, 8);
   assert.equal((await db.doc(`agencies/demo/properties/${propertyId}`).get()).get("archived"), true);
   await assert.rejects(call("addPropertyUnits", { propertyId, units: [{ code: `${PREFIX}-Z1`, rentKes: 1 }] }, admin), /in use/);
@@ -105,4 +139,6 @@ test("clean up: the test landlord, building and units leave the demo agency", as
   }
   await db.doc(`agencies/demo/properties/${propertyId}`).delete();
   await db.recursiveDelete(db.doc(`agencies/demo/landlords/${landlordId}`));
+  const types = ((await db.doc("agencies/demo").get()).get("chargeTypes") ?? []) as { name: string }[];
+  await db.doc("agencies/demo").update({ chargeTypes: types.filter((t) => !t.name.endsWith(stamp)) });
 });

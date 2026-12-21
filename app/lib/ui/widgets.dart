@@ -473,6 +473,9 @@ class FriendlyEmpty extends StatelessWidget {
 }
 
 /// The close (X) button every pop-up shows in its top corner.
+///
+/// Put it [PopupGeometry.closeInset] from the pop-up's right edge: its centre
+/// then lines up with the scrollbar of a [PopupBody] below it.
 class PopupCloseButton extends StatelessWidget {
   const PopupCloseButton({super.key});
 
@@ -480,14 +483,216 @@ class PopupCloseButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
         key: const Key('popup-close'),
         tooltip: 'Close',
+        // Always 40px, whatever the screen's density, so it lines up with the scrollbar.
+        visualDensity: VisualDensity.standard,
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+        padding: EdgeInsets.zero,
         icon: const Icon(Icons.close_rounded),
         onPressed: () => Navigator.maybePop(context),
       );
 }
 
+/// How a pop-up lines up its close (X) button and scrollbar.
+///
+/// The X is a 40px button [closeInset] from the pop-up's right edge, so its
+/// centre is 28px in. A [PopupBody] ends [closeInset] from the edge too, and
+/// runs its scrollbar in a lane whose centre is [thumbCentre] in from the body's
+/// edge: the same 28px. Content keeps [gutter] clear of the body's edge (24px from
+/// the pop-up's edge, as on the left), or [lane] when there is a scrollbar.
+abstract final class PopupGeometry {
+  static const closeInset = 8.0;
+  static const thumbCentre = 20.0;
+  static const thickness = 6.0;
+  static const gutter = 16.0;
+  static const lane = 36.0;
+  /// Corner radius of every dialog.
+  static const radius = 20.0;
+}
+
+/// The scrolling part of a pop-up. Any vertical scroll view inside it gets a
+/// slim, rounded scrollbar in its own lane, straight under the close (X) button,
+/// and content never runs under the scrollbar. Without a scroll view, content
+/// keeps the usual 24px from the pop-up's right edge.
+///
+/// Place it so its right edge is [PopupGeometry.closeInset] from the pop-up's edge.
+class PopupBody extends StatefulWidget {
+  const PopupBody({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<PopupBody> createState() => _PopupBodyState();
+}
+
+class _PopupBodyState extends State<PopupBody> {
+  final _lane = _PopupLane();
+
+  @override
+  void dispose() {
+    _lane.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+        behavior: const PopupScrollBehavior(),
+        child: _PopupLaneScope(
+          lane: _lane,
+          child: ListenableBuilder(
+            listenable: _lane,
+            // The scroll view in the lane makes its own gutter; anything else gets one here.
+            builder: (context, child) => Padding(
+              padding: EdgeInsets.only(right: _lane.taken ? 0 : PopupGeometry.gutter),
+              child: child,
+            ),
+            child: widget.child,
+          ),
+        ),
+      );
+}
+
+/// Which scroll view in a [PopupBody] owns the scrollbar lane (the outermost one).
+class _PopupLane extends ChangeNotifier {
+  Object? owner;
+  bool taken = false;
+
+  bool claim(Object who) {
+    if (owner != null) return false;
+    owner = who;
+    _set(true);
+    return true;
+  }
+
+  void release(Object who) {
+    if (owner != who) return;
+    owner = null;
+    _set(false);
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _set(bool v) {
+    if (taken == v) return;
+    // Claimed while building: change the padding just after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_disposed && taken != v && (v ? owner != null : owner == null)) {
+        taken = v;
+        notifyListeners();
+      }
+    });
+  }
+}
+
+class _PopupLaneScope extends InheritedWidget {
+  const _PopupLaneScope({required this.lane, required super.child});
+  final _PopupLane lane;
+
+  static _PopupLane? of(BuildContext context) => context.getInheritedWidgetOfExactType<_PopupLaneScope>()?.lane;
+
+  @override
+  bool updateShouldNotify(_PopupLaneScope old) => old.lane != lane;
+}
+
+/// A pop-up's list in [PopupBody] on a computer, so its scrollbar runs under
+/// the X; on phones (bottom sheets) as it is.
+Widget popupLane(bool phone, Widget child) => phone ? child : PopupBody(child: child);
+
+/// Scrolling inside pop-ups: on a computer, a slim rounded scrollbar in its own
+/// lane (see [PopupBody]); on phones, the usual scrolling with no lane.
+class PopupScrollBehavior extends MaterialScrollBehavior {
+  const PopupScrollBehavior();
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    final desktop = switch (getPlatform(context)) {
+      TargetPlatform.linux || TargetPlatform.macOS || TargetPlatform.windows => true,
+      _ => false,
+    };
+    if (!desktop || axisDirectionToAxis(details.direction) != Axis.vertical) {
+      return super.buildScrollbar(context, child, details);
+    }
+    return _LaneScrollbar(controller: details.controller, child: child);
+  }
+}
+
+class _LaneScrollbar extends StatefulWidget {
+  const _LaneScrollbar({required this.controller, required this.child});
+  final ScrollController? controller;
+  final Widget child;
+
+  @override
+  State<_LaneScrollbar> createState() => _LaneScrollbarState();
+}
+
+class _LaneScrollbarState extends State<_LaneScrollbar> {
+  _PopupLane? _lane;
+  bool _inLane = false;
+  bool _overflows = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_lane == null) {
+      _lane = _PopupLaneScope.of(context);
+      _inLane = _lane?.claim(this) ?? false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _lane?.release(this);
+    super.dispose();
+  }
+
+  bool _onMetrics(ScrollMetricsNotification n) {
+    if (n.depth != 0) return false;
+    final over = n.metrics.maxScrollExtent > 0.5;
+    if (over != _overflows) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && over != _overflows) setState(() => _overflows = over);
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_inLane) {
+      return Scrollbar(controller: widget.controller, radius: const Radius.circular(PopupGeometry.thickness / 2), child: widget.child);
+    }
+    const margin = PopupGeometry.thumbCentre - PopupGeometry.thickness / 2;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: _onMetrics,
+      // The thumb's centre sits under the X; it stops short of the rounded corners.
+      child: ScrollbarTheme(
+        data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: margin, mainAxisMargin: 4),
+        child: Scrollbar(
+          controller: widget.controller,
+          thumbVisibility: _overflows,
+          thickness: PopupGeometry.thickness,
+          radius: const Radius.circular(PopupGeometry.thickness / 2),
+          child: Padding(
+            padding: EdgeInsets.only(right: _overflows ? PopupGeometry.lane : PopupGeometry.gutter),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A dialog with a title, content and buttons, and a close (X) button beside
 /// the title. Use it instead of [AlertDialog] so every dialog can be closed the
 /// same way.
+///
+/// The title, X and buttons stay put; only the content scrolls, with its
+/// scrollbar straight under the X ([PopupBody]). [scrollable] puts the content
+/// in a scroll view; content with its own scroll view leaves it off.
 class AppDialog extends StatelessWidget {
   const AppDialog({super.key, this.title, this.content, this.actions, this.scrollable = false});
   final Widget? title;
@@ -496,17 +701,21 @@ class AppDialog extends StatelessWidget {
   final bool scrollable;
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        scrollable: scrollable,
-        titlePadding: const EdgeInsets.fromLTRB(24, 14, 10, 0),
-        title: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Expanded(child: title ?? const SizedBox.shrink()),
-          const SizedBox(width: 8),
-          const PopupCloseButton(),
-        ]),
-        content: content,
-        actions: actions,
-      );
+  Widget build(BuildContext context) {
+    final body = content == null ? null : (scrollable ? SingleChildScrollView(child: content) : content!);
+    return AlertDialog(
+      titlePadding: const EdgeInsets.fromLTRB(24, 14, PopupGeometry.closeInset, 0),
+      title: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(child: title ?? const SizedBox.shrink()),
+        const SizedBox(width: 8),
+        const PopupCloseButton(),
+      ]),
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, PopupGeometry.closeInset, 8),
+      content: body == null ? null : PopupBody(child: body),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
+      actions: actions,
+    );
+  }
 }
 
 /// Opens a bottom sheet with a drag handle and a close (X) button in the top

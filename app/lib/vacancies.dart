@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'charges_editor.dart';
 import 'models.dart';
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
@@ -10,6 +11,7 @@ import 'statements.dart' show functions;
 import 'board.dart' show showUnitDetail;
 import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
 import 'vacancies_view.dart';
+import 'ui/live.dart';
 
 export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
@@ -161,7 +163,7 @@ class VacanciesScreen extends StatefulWidget {
 
 class _VacanciesScreenState extends State<VacanciesScreen> {
   // Kept in state: a new stream on every build would resubscribe in a loop.
-  late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).snapshots();
+  late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).liveSnapshots();
 
   DocumentReference get agency => widget.agency;
 
@@ -220,14 +222,28 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   final _email = TextEditingController();
   late final _rent = TextEditingController(text: (widget.baseRentCents ~/ 100).toString());
   late final _deposit = TextEditingController(text: ((widget.depositCents ?? widget.baseRentCents) ~/ 100).toString());
-  final _service = TextEditingController(text: '0');
-  final _garbage = TextEditingController(text: '0');
+  /// The unit's usual charges, loaded below; staff can change them for this tenant.
+  final _charges = ChargesController();
   DateTime _start = DateTime.now();
   DateTime? _end;
   bool _busy = false;
   String? _error;
 
   String _d(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.agency.collection('units').doc(widget.unitId).get().then((u) {
+      if (mounted && _charges.lines.isEmpty) _charges.load(u.data()?['charges']);
+    });
+  }
+
+  @override
+  void dispose() {
+    _charges.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() async {
     setState(() {
@@ -244,8 +260,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'email': _email.text.trim(),
         'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
         'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
-        'serviceKes': num.tryParse(_service.text.replaceAll(',', '')) ?? 0,
-        'garbageKes': num.tryParse(_garbage.text.replaceAll(',', '')) ?? 0,
+        'charges': _charges.toPayload(),
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
       });
@@ -289,16 +304,11 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Deposit', prefixText: 'KES ')),
             ]),
-            FieldRow(children: [
-              TextField(
-                controller: _service,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Service charge a month', prefixText: 'KES ')),
-              TextField(
-                controller: _garbage,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Garbage a month', prefixText: 'KES ')),
-            ]),
+            ChargesEditor(
+              agency: widget.agency,
+              controller: _charges,
+              note: 'From the unit\'s usual charges; change them for this tenant if agreed. Billed with rent every month.',
+            ),
             const SizedBox(height: 4),
             FieldRow(children: [
               DateField(
@@ -354,7 +364,7 @@ class _LeasesEndingState extends State<LeasesEnding> {
       .collection('leases')
       .where('status', isEqualTo: 'active')
       .where('endDate', isLessThanOrEqualTo: DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10))
-      .snapshots();
+      .liveSnapshots();
   bool _all = false;
 
   @override
@@ -396,7 +406,7 @@ class _LeasesEndingState extends State<LeasesEnding> {
 }
 
 
-/// Monthly service charge and garbage for a lease, from the next bill.
+/// A tenant's monthly charges besides rent (service charge, garbage, security…), from the next bill.
 class ChargesDialog extends StatefulWidget {
   final DocumentReference agency;
   final String leaseId, unitId;
@@ -406,8 +416,7 @@ class ChargesDialog extends StatefulWidget {
 }
 
 class _ChargesDialogState extends State<ChargesDialog> {
-  final _service = TextEditingController();
-  final _garbage = TextEditingController();
+  final _charges = ChargesController();
   bool _loaded = false, _busy = false;
   String? _error;
 
@@ -415,24 +424,28 @@ class _ChargesDialogState extends State<ChargesDialog> {
   void initState() {
     super.initState();
     widget.agency.collection('leases').doc(widget.leaseId).get().then((l) {
-      final charges = ((l.data()?['charges'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e));
-      int of(String k) => charges.where((c) => c['kind'] == k).fold(0, (s, c) => s + (c['amountCents'] as num).toInt());
-      setState(() {
-        _service.text = '${of('service') ~/ 100}';
-        _garbage.text = '${of('garbage') ~/ 100}';
-        _loaded = true;
-      });
+      if (!mounted) return;
+      _charges.load(l.data()?['charges']);
+      setState(() => _loaded = true);
     });
   }
 
+  @override
+  void dispose() {
+    _charges.dispose();
+    super.dispose();
+  }
+
   Future<void> _save() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await functions.httpsCallable('updateLeaseCharges').call({
         'agencyId': widget.agency.id,
         'leaseId': widget.leaseId,
-        'serviceKes': num.tryParse(_service.text) ?? 0,
-        'garbageKes': num.tryParse(_garbage.text) ?? 0,
+        'charges': _charges.toPayload(),
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
@@ -445,24 +458,28 @@ class _ChargesDialogState extends State<ChargesDialog> {
   @override
   Widget build(BuildContext context) => AppDialog(
         title: Text('Monthly charges · ${widget.unitId}'),
-        content: !_loaded
-            ? const LinearProgressIndicator()
-            : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                TextField(
-                    controller: _service,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Service charge', prefixText: 'KES ')),
-                TextField(
-                    controller: _garbage,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Garbage collection', prefixText: 'KES ')),
-                const SizedBox(height: 8),
-                const Text('Added to the monthly bill with rent, starting with the next one.'),
-                if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              ]),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: !_loaded
+              ? const LinearProgressIndicator()
+              : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ChargesEditor(
+                    agency: widget.agency,
+                    controller: _charges,
+                    title: 'Besides rent',
+                    note: 'Added to the monthly bill with rent, starting with the next one. Remove a charge to stop it.',
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    ),
+                ]),
+        ),
         actions: [
           TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: _busy || !_loaded ? null : _save, child: const Text('Save')),
+          FilledButton(key: const Key('charges-save'), onPressed: _busy || !_loaded ? null : _save, child: const Text('Save')),
         ],
       );
 }
