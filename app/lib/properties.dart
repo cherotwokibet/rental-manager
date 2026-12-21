@@ -8,6 +8,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'charges_editor.dart';
 import 'models.dart';
 import 'properties_view.dart';
 import 'statements.dart' show functions;
@@ -529,6 +530,7 @@ class _UnitFields {
   String use = 'residential';
   String status = 'vacant';
   bool depositSameAsRent = true;
+  final charges = ChargesController();
 
   Map<String, dynamic> row(String code) => {
         'code': code,
@@ -538,6 +540,7 @@ class _UnitFields {
         'rentKes': _kes(rent),
         'depositKes': depositSameAsRent ? _kes(rent) : _kes(deposit),
         'status': status,
+        'charges': charges.toPayload(),
       };
 }
 
@@ -688,7 +691,7 @@ class _AddUnitsDialogState extends State<AddUnitsDialog> {
         const SizedBox(height: 16),
         Text(codes.length > 1 ? 'The same for every unit (edit any one afterwards)' : 'Details', style: t.labelLarge),
         const SizedBox(height: 10),
-        _UnitFieldsForm(f: _f, onChanged: () => setState(() {})),
+        _UnitFieldsForm(agency: widget.agency, f: _f, onChanged: () => setState(() {})),
       ],
     );
   }
@@ -725,7 +728,8 @@ class _CodePreview extends StatelessWidget {
 }
 
 class _UnitFieldsForm extends StatelessWidget {
-  const _UnitFieldsForm({required this.f, required this.onChanged});
+  const _UnitFieldsForm({required this.agency, required this.f, required this.onChanged});
+  final DocumentReference agency;
   final _UnitFields f;
   final VoidCallback onChanged;
 
@@ -816,7 +820,13 @@ class _UnitFieldsForm extends StatelessWidget {
           ),
         ),
       ]),
-      const SizedBox(height: 8),
+      ChargesEditor(
+        agency: agency,
+        controller: f.charges,
+        note: 'Billed with rent every month once the unit is let (you can change them then). '
+            'Passed to the landlord; no commission is taken on them.',
+      ),
+      const SizedBox(height: 12),
       Text('Units with tenants already in them: add them here as vacant, then use "Let this unit" on each.',
           style: Theme.of(context).textTheme.bodySmall),
     ]);
@@ -1020,6 +1030,7 @@ class _EditUnitDialogState extends State<EditUnitDialog> {
   late final _deposit = TextEditingController(text: _shillings(_d['depositCents'] as num?));
   late String _use = useLabels.containsKey(_d['use']) ? _d['use'] as String : 'unknown';
   late final bool _let = _d['currentLeaseId'] != null;
+  late final _charges = ChargesController.from(_d['charges']);
   bool _busy = false;
   String? _error;
 
@@ -1038,6 +1049,7 @@ class _EditUnitDialogState extends State<EditUnitDialog> {
         'use': _use,
         if (!_let) 'rentKes': _kes(_rent),
         'depositKes': _kes(_deposit),
+        'charges': _charges.toPayload(),
       });
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -1100,6 +1112,14 @@ class _EditUnitDialogState extends State<EditUnitDialog> {
             ),
           ),
         ]),
+        ChargesEditor(
+          agency: widget.agency,
+          controller: _charges,
+          title: _let ? 'Usual monthly charges (for the next tenant)' : 'Monthly charges besides rent',
+          note: _let
+              ? 'The current tenant\'s charges are on their lease: change them under More > Monthly charges on the unit.'
+              : null,
+        ),
       ],
     );
   }

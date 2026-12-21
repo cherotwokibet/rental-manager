@@ -12,9 +12,10 @@
 import { FieldValue, Firestore, DocumentReference, Transaction } from "firebase-admin/firestore";
 import { accountKey } from "./domain/mpesa";
 import {
-  clashes, landlordInput, MAX_UNITS_PER_ADD, propertyInput, PropertyError, slug, unitInput, USES, kesToCents,
+  clashes, landlordInput, MAX_UNITS_PER_ADD, propertyInput, PropertyError, slug, unitCharges, unitInput, USES, kesToCents,
 } from "./domain/property";
 import type { UnitUse } from "./domain/types";
+import { BUILT_IN_CHARGE_TYPES, ChargeError, ChargeType, chargeTypeId, chargeTypeName, MAX_CHARGE_TYPES } from "./domain/charges";
 
 const agency = (db: Firestore, agencyId: string) => db.collection("agencies").doc(agencyId);
 const DEFAULT_COMMISSION_BPS = 1000;
@@ -148,7 +149,7 @@ export async function addUnits(db: Firestore, agencyId: string, propertyId: stri
       const uref = a.collection("units").doc(r.code);
       tx.create(uref, {
         code: r.code, accountKey: accountKey(r.code), label: r.label, floor: r.floor, use: r.use, unitType: r.unitType,
-        baseRentCents: r.baseRentCents, depositCents: r.depositCents,
+        baseRentCents: r.baseRentCents, depositCents: r.depositCents, charges: r.charges,
         landlordId, landlordName: landlord.get("name") ?? landlordId, propertyId: p.id, propertyName: p.get("name"),
         status: r.status, currentLeaseId: null, tenantName: null, moveOutDate: null,
         vacantSince: r.status === "vacant" ? today : null, createdAt: now.toISOString(), createdBy: by,
@@ -178,6 +179,8 @@ export async function updateUnit(db: Firestore, agencyId: string, unitId: string
     update.baseRentCents = c;
   }
   if (raw.depositKes !== undefined) update.depositCents = kesToCents(raw.depositKes, "Deposit");
+  // The unit's usual charges, for the next tenant. A current tenant's are on their lease.
+  if (raw.charges !== undefined) update.charges = unitCharges(raw.charges);
   await db.runTransaction(async (tx) => {
     const u = await tx.get(uref);
     if (!u.exists) throw new PropertyError(`No unit ${unitId}`, "not-found");
@@ -296,4 +299,29 @@ export async function restoreProperty(db: Firestore, agencyId: string, propertyI
   const pref = agency(db, agencyId).collection("properties").doc(propertyId);
   await pref.update({ archived: false, archivedAt: null, restoredBy: by });
   return { propertyId };
+}
+
+/**
+ * Add a charge type the agency bills besides the built-in service charge and
+ * garbage (security, parking, internet…). Kept on the agency doc as
+ * chargeTypes [{id, name}]; adding a name that exists returns that one.
+ */
+export async function addChargeType(db: Firestore, agencyId: string, rawName: unknown, by: string): Promise<ChargeType> {
+  let name: string;
+  try { name = chargeTypeName(rawName); } catch (e) {
+    if (e instanceof ChargeError) throw new PropertyError(e.message);
+    throw e;
+  }
+  const id = chargeTypeId(name);
+  const a = agency(db, agencyId);
+  return db.runTransaction(async (tx) => {
+    const doc = await tx.get(a);
+    const mine = ((doc.get("chargeTypes") as ChargeType[] | undefined) ?? []);
+    const same = [...BUILT_IN_CHARGE_TYPES, ...mine].find((t) => t.id === id || t.name.toLowerCase() === name.toLowerCase());
+    if (same) return same;
+    if (mine.length >= MAX_CHARGE_TYPES) throw new PropertyError(`At most ${MAX_CHARGE_TYPES} charge types`);
+    const type = { id, name };
+    tx.update(a, { chargeTypes: [...mine, type], chargeTypesUpdatedBy: by, chargeTypesUpdatedAt: new Date().toISOString() });
+    return type;
+  });
 }

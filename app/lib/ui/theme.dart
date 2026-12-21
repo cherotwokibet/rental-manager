@@ -241,14 +241,16 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
       // Narrow side margins so forms keep their width on phones.
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 4)),
+      // Every pop-up: soft rounded corners, content clipped to them.
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 8)),
+      clipBehavior: Clip.antiAlias,
       titleTextStyle: text.titleLarge,
     ),
     // The calendar inside pickDate (ui/date_picker.dart), and any stray showDatePicker.
     datePickerTheme: DatePickerThemeData(
       backgroundColor: c(b.surface),
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 4)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(b.radiusMd + 8)),
       headerBackgroundColor: c(b.surface),
       headerForegroundColor: c(b.ink),
       headerHeadlineStyle: text.titleLarge,
@@ -280,6 +282,12 @@ ThemeData buildBrandTheme([BrandTokens b = brandTokens]) {
       dividerColor: c(b.border),
       confirmButtonStyle: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: sm)),
       cancelButtonStyle: TextButton.styleFrom(foregroundColor: c(b.text)),
+    ),
+    // Slim scrollbars with rounded ends everywhere (pop-ups also give theirs a lane: PopupBody).
+    scrollbarTheme: ScrollbarThemeData(
+      radius: const Radius.circular(3),
+      thickness: const WidgetStatePropertyAll(6),
+      thumbColor: WidgetStatePropertyAll(c(b.textMuted).withValues(alpha: 0.45)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c(b.surface),

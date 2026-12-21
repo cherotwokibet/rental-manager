@@ -139,11 +139,14 @@ class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
                 child: Row(children: [
                   Expanded(child: Text('Breach and vacate notices: ${widget.unit.code}', style: t.titleLarge)),
-                  IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                  const PopupCloseButton(),
                 ]),
               ),
               Expanded(
-                child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), children: [
+                child: Padding(
+                  padding: const EdgeInsets.only(right: PopupGeometry.closeInset),
+                  child: PopupBody(
+                    child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 0, 20), children: [
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(color: context.brand.surfaceAlt, borderRadius: BorderRadius.circular(context.brand.radiusMd)),
@@ -212,6 +215,8 @@ class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
                       ),
                   ],
                 ]),
+                  ),
+                ),
               ),
             ]);
           },

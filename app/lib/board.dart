@@ -387,11 +387,10 @@ class UnitDetail extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              const PopupCloseButton(),
             ]),
-            Expanded(
-              child: Padding(padding: const EdgeInsets.only(right: 12), child: UnitDetailBody(unit: unit, agency: agency)),
-            ),
+            // Scrollbar in its own lane, straight under the X.
+            Expanded(child: PopupBody(child: UnitDetailBody(unit: unit, agency: agency))),
           ]),
         ),
       ),

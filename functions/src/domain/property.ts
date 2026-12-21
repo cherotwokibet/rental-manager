@@ -2,6 +2,7 @@
 // the office app. Pure functions; Firestore work is in ../property.ts.
 import { accountKey } from "./mpesa";
 import type { UnitUse } from "./types";
+import { ChargeError, chargesFromList, LeaseCharge } from "./charges";
 
 export class PropertyError extends Error {
   constructor(message: string, readonly code: "invalid-argument" | "failed-precondition" | "already-exists" | "not-found" = "invalid-argument") {
@@ -84,6 +85,18 @@ export interface UnitInput {
   /** What kind of unit: bedsitter, 1 bedroom, shop… (free text, shown on listings). */
   unitType: string | null;
   baseRentCents: number; depositCents: number | null; status: NewUnitStatus;
+  /** The unit's usual monthly charges besides rent; copied to the lease when it is let. */
+  charges: LeaseCharge[];
+}
+
+/** A unit's usual monthly charges, from [{kind, name, amountKes}]. */
+export function unitCharges(raw: unknown, code?: string): LeaseCharge[] {
+  try {
+    return chargesFromList(raw);
+  } catch (e) {
+    if (e instanceof ChargeError) throw new PropertyError(code ? `${code}: ${e.message}` : e.message);
+    throw e;
+  }
 }
 
 export function unitInput(i: Record<string, unknown>, opts: { requireRent?: boolean } = {}): UnitInput {
@@ -98,6 +111,7 @@ export function unitInput(i: Record<string, unknown>, opts: { requireRent?: bool
   return {
     code, label: text(i.label, 60) || code, floor: text(i.floor, 30) || null, use, unitType: text(i.unitType, 40) || null,
     baseRentCents: rent ?? 0, depositCents: kesToCents(i.depositKes, `${code}: deposit`), status: status as NewUnitStatus,
+    charges: unitCharges(i.charges, code),
   };
 }
 
