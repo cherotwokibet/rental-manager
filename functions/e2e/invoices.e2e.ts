@@ -9,6 +9,11 @@ import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+const AKINYI = `akinyi.${RUN}@example.com`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 process.env.FIREBASE_STORAGE_EMULATOR_HOST ??= "127.0.0.1:9199";
@@ -45,9 +50,9 @@ test("setup: a test landlord with two let units, one tenant with an email", asyn
   landlordId = (await call("saveAgencyLandlord", { name: `Invoice Owner ${stamp}`, paybill: `8${stamp}`, commissionPercent: "10" }, admin)).landlordId;
   propertyId = (await call("saveAgencyProperty", { name: `Invoice Court ${stamp}`, landlordId, prefix: PREFIX }, admin)).propertyId;
   await call("addPropertyUnits", { propertyId, units: [1, 2, 3].map((n) => ({ code: `${PREFIX}-A${n}`, rentKes: "10000" })) }, admin);
-  await call("letUnit", { unitId: `${PREFIX}-A1`, tenantName: "Akinyi Odhiambo", phone: "0711000001", email: "akinyi@example.com", rentKes: 10000, depositKes: 0, startDate: "2026-11-01", garbageKes: 300 }, admin);
-  await call("letUnit", { unitId: `${PREFIX}-A2`, tenantName: "Brian Kiprop", phone: "0711000002", rentKes: 10000, depositKes: 0, startDate: "2026-11-01" }, admin);
-  await assert.rejects(call("letUnit", { unitId: `${PREFIX}-A3`, tenantName: "X", phone: "0711000003", email: "not-an-email", rentKes: 1, depositKes: 0, startDate: "2026-11-01" }, admin), /email/);
+  await call("letUnit", { unitId: `${PREFIX}-A1`, tenantName: "Akinyi Odhiambo", phone: tel("0001"), email: AKINYI, rentKes: 10000, depositKes: 0, startDate: "2026-11-01", garbageKes: 300 }, admin);
+  await call("letUnit", { unitId: `${PREFIX}-A2`, tenantName: "Brian Kiprop", phone: tel("0002"), rentKes: 10000, depositKes: 0, startDate: "2026-11-01" }, admin);
+  await assert.rejects(call("letUnit", { unitId: `${PREFIX}-A3`, tenantName: "X", phone: tel("0003"), email: "not-an-email", rentKes: 1, depositKes: 0, startDate: "2026-11-01" }, admin), /email/);
 });
 
 test("invoice day is 1 to 28 and only an admin sets it", async () => {
@@ -72,7 +77,7 @@ test("on the 25th: next month's invoices are posted, rendered and sent by SMS an
   const s1 = await db.doc(`agencies/demo/invoiceSends/${lease(1)}-2026-12`).get();
   assert.equal(s1.get("sms.status"), "sent");
   assert.equal(s1.get("email.status"), "sent");
-  assert.equal(s1.get("email.to"), "akinyi@example.com");
+  assert.equal(s1.get("email.to"), AKINYI);
   assert.equal(s1.get("invoiceCents"), 1_030_000);
   const [exists] = await getStorage().bucket().file(s1.get("pdfPath")).exists();
   assert.ok(exists, "PDF saved");
@@ -99,8 +104,8 @@ test("running the day again sends nothing twice", async () => {
 
 test("adding an email, then sending the invoice again by email", async () => {
   await assert.rejects(call("updateTenantContact", { leaseId: lease(2), phone: "07", email: "" }, admin), /Kenyan mobile/);
-  assert.deepEqual(await call("updateTenantContact", { leaseId: lease(2), phone: "0711 000 002", email: "Brian@Example.com" }, admin),
-    { phone: "254711000002", email: "brian@example.com" });
+  assert.deepEqual(await call("updateTenantContact", { leaseId: lease(2), phone: tel("0002"), email: `Brian.${RUN}@Example.com` }, admin),
+    { phone: `254${tel("0002").slice(1)}`, email: `brian.${RUN}@example.com`, units: 1 });
   const r = await call("resendInvoice", { invoiceId: `${lease(2)}-2026-12`, channels: ["email"] }, admin);
   assert.equal(r.email.status, "sent");
   const s2 = await db.doc(`agencies/demo/invoiceSends/${lease(2)}-2026-12`).get();
@@ -128,10 +133,10 @@ test("a message to one tenant: SMS, email or both, logged on their tenancy", asy
   assert.equal(sms.get("leaseId"), lease(1));
   assert.match(sms.get("to"), /^2547/);
   const mail = await db.doc(`agencies/demo/messages/direct-${r.id}-email`).get();
-  assert.equal(mail.get("to"), "akinyi@example.com");
+  assert.equal(mail.get("to"), AKINYI);
   assert.equal(mail.get("subject"), "Rent");
   // Without an email address the SMS still goes and the email is reported missing.
-  await call("updateTenantContact", { leaseId: lease(2), phone: "0711000002", email: "" }, admin);
+  await call("updateTenantContact", { leaseId: lease(2), phone: tel("0002"), email: "" }, admin);
   const b = await call("sendTenantDirectMessage", { leaseId: lease(2), text: "Hi Brian, the caretaker visits Friday.", channels: ["sms", "email"] }, admin);
   assert.deepEqual([b.sms, b.email], ["sent", "no_email"]);
   await assert.rejects(call("sendTenantDirectMessage", { leaseId: lease(1), text: "Hi", channels: ["sms"] }, admin), /Write the message/);

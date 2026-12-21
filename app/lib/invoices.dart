@@ -15,6 +15,7 @@ import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'ui/live.dart';
+import 'tenant_identity.dart';
 
 String _ordinal(int n) {
   if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
@@ -665,6 +666,9 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
   final _email = TextEditingController();
   bool _loaded = false, _busy = false;
   String? _error, _name;
+  ClashInfo? _clash;
+  /// Units this person rents now (one record for all of them).
+  List<String> _units = const [];
 
   @override
   void initState() {
@@ -681,16 +685,19 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
       _phone.text = p.isEmpty ? '' : (p.first.startsWith('254') ? '0${p.first.substring(3)}' : p.first);
       _email.text = d['email'] ?? '';
       _name = d['name'];
+      final mine = await widget.agency.collection('leases').where('tenantId', isEqualTo: lease.get('tenantId')).get();
+      _units = mine.docs.where((l) => l.data()['status'] == 'active').map((l) => l.data()['unitId'] as String).toList()..sort();
     } catch (e) {
       _error = '$e';
     }
     if (mounted) setState(() => _loaded = true);
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool takeFromFormer = false}) async {
     setState(() {
       _busy = true;
       _error = null;
+      _clash = null;
     });
     try {
       await functions.httpsCallable('updateTenantContact').call({
@@ -698,12 +705,35 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
         'leaseId': widget.leaseId,
         'phone': _phone.text,
         'email': _email.text,
+        if (takeFromFormer) 'takeFromFormer': true,
       });
       if (!mounted) return;
       Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Contact details saved for ${widget.unitId}.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_units.length > 1
+              ? 'Contact details saved for ${_units.join(', ')}.'
+              : 'Contact details saved for ${widget.unitId}.')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      final clash = ClashInfo.from(e);
+      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// "Yes, same person": this tenancy joins the other record; their details are kept.
+  Future<void> _join(Clash c) async {
+    setState(() => _busy = true);
+    try {
+      await functions.httpsCallable('joinTenants').call({'agencyId': widget.agency.id, 'leaseId': widget.leaseId, 'intoTenantId': c.tenantId});
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${widget.unitId} is now on ${c.name}\'s record, with ${{...c.units, ...c.formerUnits}.join(', ')}. '
+              'Open Contact again to change their phone or email.')));
+    } on FirebaseFunctionsException catch (e) {
+      final clash = ClashInfo.from(e);
+      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -732,12 +762,26 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
                 ),
                 const SizedBox(height: 8),
                 Text('Monthly invoices go by SMS to the phone and, with the PDF, to the email. The tenant can sign in to the tenant app with either: with the email, they tap "Set your password" the first time.', style: t.bodySmall),
+                const SizedBox(height: 4),
+                Text(
+                    _units.length > 1
+                        ? 'One person, one record: these details are for all ${_units.length} units they rent (${_units.join(', ')}).'
+                        : 'The phone and email must be this tenant\'s own: another tenant cannot have them too.',
+                    key: const Key('contact-units-note'),
+                    style: t.bodySmall?.copyWith(fontWeight: _units.length > 1 ? FontWeight.w600 : null)),
+                if (_clash != null)
+                  ClashPanel(
+                    info: _clash!,
+                    busy: _busy,
+                    onSamePerson: _join,
+                    onDifferentPerson: () => _save(takeFromFormer: true),
+                  ),
                 if (_error != null) Text(_error!, style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
               ]),
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy || !_loaded ? null : _save, child: const Text('Save')),
+        FilledButton(onPressed: _busy || !_loaded ? null : () => _save(), child: const Text('Save')),
       ],
     );
   }

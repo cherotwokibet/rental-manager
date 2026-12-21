@@ -3,6 +3,8 @@ import type { Firestore } from "firebase-admin/firestore";
 import { Check, monthChecks } from "./domain/checks";
 import { previousPeriod } from "./domain/payouts";
 import { commissionHistory } from "./commission";
+import { sharedDetails } from "./domain/tenantIdentity";
+import { tenantContactRows } from "./tenantIdentity";
 
 export async function agencyChecks(db: Firestore, agencyId: string, period: string, today: string): Promise<Check[]> {
   const a = db.collection("agencies").doc(agencyId);
@@ -47,5 +49,6 @@ export async function agencyChecks(db: Firestore, agencyId: string, period: stri
       unitId: u.id, since: u.get("vacantSince") ?? u.get("statusChangedAt") ?? null, advertised: u.get("listing.live") === true,
     })),
     failedMessages: failed.docs.map((m) => ({ id: m.id, unitId: m.get("unitId") ?? "-", kind: m.get("kind") ?? "sms", at: m.get("createdAt") ?? "" })),
+    shared: sharedDetails(await tenantContactRows(db, agencyId)),
   });
 }

@@ -16,10 +16,16 @@ async function main() {
   initializeApp({ projectId: process.env.GCLOUD_PROJECT ?? "demo-rental-manager" });
   const tenants = await getFirestore().collection(`agencies/${agencyId}/tenants`).get();
   let n = 0, set = 0;
+  // One person, one email: two demo tenants with the same name get different addresses.
+  const used = new Set(tenants.docs.map((t) => t.get("email")).filter(Boolean));
   for (const t of tenants.docs.sort((a, b) => a.id.localeCompare(b.id))) {
     if (t.get("email") !== undefined) continue;
     const slug = String(t.get("name") ?? "tenant").toLowerCase().replace(/[^a-z]+/g, ".").replace(/^\.|\.$/g, "") || "tenant";
-    await t.ref.update({ email: n++ % 3 === 2 ? null : `${slug}@example.com` });
+    let email = `${slug}@example.com`;
+    for (let i = 2; used.has(email); i++) email = `${slug}.${i}@example.com`;
+    const none = n++ % 3 === 2;
+    if (!none) used.add(email);
+    await t.ref.update({ email: none ? null : email });
     set++;
   }
   console.log(`  demo tenant emails (${agencyId}): ${set} set`);

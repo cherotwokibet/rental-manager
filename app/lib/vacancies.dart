@@ -12,6 +12,7 @@ import 'board.dart' show showUnitDetail;
 import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
 import 'vacancies_view.dart';
 import 'ui/live.dart';
+import 'tenant_identity.dart';
 
 export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
@@ -228,8 +229,48 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   DateTime? _end;
   bool _busy = false;
   String? _error;
+  /// "Same person": the unit is let to someone who rents (or rented) with the agency, on their one record.
+  TenantMatch? _same;
+  bool _searching = false;
+  /// The details typed are another tenant's (from the server).
+  ClashInfo? _clash;
 
   String _d(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  void _useSame(TenantMatch m) => setState(() {
+        _same = m;
+        _searching = false;
+        _clash = null;
+        _error = null;
+        _name.text = m.name;
+        _phone.text = m.localPhone;
+        _email.text = m.email ?? '';
+        _id.text = m.idNumber ?? '';
+      });
+
+  void _notSame() => setState(() {
+        _same = null;
+        for (final c in [_name, _phone, _email, _id]) {
+          c.clear();
+        }
+      });
+
+  /// "Yes, same person" on a clash: load their record, then let the unit to them.
+  Future<void> _sameFromClash(Clash c) async {
+    setState(() => _busy = true);
+    try {
+      final t = await widget.agency.collection('tenants').doc(c.tenantId).get();
+      final d = t.data() ?? {};
+      final phones = ((d['phones'] as List?) ?? []).cast<String>();
+      _useSame(TenantMatch({
+        'tenantId': c.tenantId, 'name': d['name'] ?? c.name, 'phone': phones.isEmpty ? null : phones.first,
+        'email': d['email'], 'idNumber': d['idNumber'], 'units': c.units, 'formerUnits': c.formerUnits,
+      }));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    await _save();
+  }
 
   @override
   void initState() {
@@ -245,13 +286,16 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool takeFromFormer = false}) async {
     setState(() {
       _busy = true;
       _error = null;
+      _clash = null;
     });
     try {
       final r = await functions.httpsCallable('letUnit').call({
+        if (_same != null) 'tenantId': _same!.tenantId,
+        if (takeFromFormer) 'takeFromFormer': true,
         'agencyId': widget.agency.id,
         'unitId': widget.unitId,
         'tenantName': _name.text.trim(),
@@ -267,9 +311,10 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
       if (!mounted) return;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${widget.unitId} let. Move-in bill ${kes((r.data['moveInCents'] as num).toInt())} (deposit and first month).')));
+          content: Text('${widget.unitId} let${_same != null ? ' to ${_same!.name}' : ''}. Move-in bill ${kes((r.data['moveInCents'] as num).toInt())} (deposit and first month).')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      final clash = ClashInfo.from(e);
+      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -284,16 +329,51 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         width: 400,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: _name, decoration: const InputDecoration(labelText: 'Tenant name')),
-            TextField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
-            TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email (optional, for invoice PDFs)')),
-            TextField(controller: _id, decoration: const InputDecoration(labelText: 'ID number (optional)')),
+            if (_same != null)
+              _SamePersonCard(match: _same!, onChange: _busy ? null : _notSame)
+            else if (_searching) ...[
+              SamePersonSearch(agencyId: widget.agency.id, onPick: _useSame),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: () => setState(() => _searching = false), child: const Text('A new tenant instead')),
+              ),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('find-same-person'),
+                  onPressed: _busy ? null : () => setState(() => _searching = true),
+                  icon: const Icon(Icons.person_search_outlined, size: 18),
+                  label: const Text('Rents another unit with us, or rented before? Find them'),
+                ),
+              ),
+            if (!_searching) ...[
+              TextField(controller: _name, enabled: _same == null, decoration: const InputDecoration(labelText: 'Tenant name')),
+              TextField(
+                  controller: _phone,
+                  enabled: _same == null,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Phone (M-Pesa number)', hintText: '0712 345678')),
+              TextField(
+                  controller: _email,
+                  enabled: _same == null,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email (optional, for invoice PDFs)')),
+              TextField(controller: _id, enabled: _same == null, decoration: const InputDecoration(labelText: 'ID number (optional)')),
+              if (_same == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('Each tenant\'s phone, email and ID number must be their own.', style: t.bodySmall),
+                ),
+              // Right under the details it is about, so it is seen without scrolling.
+              if (_clash != null)
+                ClashPanel(
+                  info: _clash!,
+                  busy: _busy,
+                  onSamePerson: _sameFromClash,
+                  onDifferentPerson: () => _save(takeFromFormer: true),
+                ),
+            ],
             FieldRow(children: [
               TextField(
                 controller: _rent,
@@ -343,8 +423,39 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy ? null : _save, child: const Text('Let unit')),
+        FilledButton(onPressed: _busy || _searching ? null : () => _save(), child: const Text('Let unit')),
       ],
+    );
+  }
+}
+
+/// The person picked with "Same person": their units now, and a way back to a new tenant.
+class _SamePersonCard extends StatelessWidget {
+  final TenantMatch match;
+  final VoidCallback? onChange;
+  const _SamePersonCard({required this.match, required this.onChange});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final b = context.brand;
+    return Container(
+      key: const Key('same-person-card'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(color: b.primarySoft, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Icon(Icons.how_to_reg_outlined, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Same person: ${match.name}', style: t.titleSmall),
+            Text('${match.where}. This unit joins their record: one phone, email and statement contact for all their units.',
+                style: t.bodySmall),
+          ]),
+        ),
+        TextButton(onPressed: onChange, child: const Text('Change')),
+      ]),
     );
   }
 }

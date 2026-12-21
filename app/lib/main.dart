@@ -169,7 +169,12 @@ class _RoleHomeState extends State<RoleHome> {
           'caretaker' when !tenantOnly && (c['propertyIds'] as List?)?.isNotEmpty == true =>
             CaretakerHome(agencyId: agency, propertyIds: (c['propertyIds'] as List).cast<String>()),
           'tenant' when !caretakerOnly && c['leaseId'] != null =>
-            TenantHome(agencyId: agency, unitId: c['unitId'] as String, leaseId: c['leaseId'] as String),
+            TenantHome(
+                key: ValueKey(c['leaseId']),
+                agencyId: agency,
+                unitId: c['unitId'] as String,
+                leaseId: c['leaseId'] as String,
+                onSwitched: refresh),
           _ when widget.user.phoneNumber != null && !officeOnly && !caretakerOnly => LinkTenancy(onLinked: refresh),
           _ => Scaffold(
               body: Center(
