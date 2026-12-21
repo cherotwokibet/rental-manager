@@ -276,7 +276,7 @@ export async function setTenantContact(
     const tref = a.collection("tenants").doc(lease.get("tenantId"));
     const t = await tx.get(tref);
     const units = await tx.get(a.collection("leases").where("tenantId", "==", tref.id));
-    const clashes = await findClashes(tx, a, { phone, email: raw || null }, tref.id);
+    const clashes = await findClashes(tx, a, { phone, email: raw || null, name: (t.get("name") as string | undefined) ?? "" }, tref.id);
     const formerSnaps = new Map<string, FirebaseFirestore.DocumentSnapshot>();
     if (clashes.length) {
       if (!(input.takeFromFormer === true && canTakeFromFormer(clashes))) throw new ContactClashError(clashes);

@@ -16,6 +16,20 @@ export function emailKey(raw: unknown): string | null {
   return e || null;
 }
 
+/**
+ * "John  Kibera", "kibera, john" -> "john kibera": names compare without case,
+ * punctuation, extra spaces or word order. Only the same name can be "Same person".
+ */
+export function nameKey(raw: unknown): string {
+  return String(raw ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean).sort().join(" ");
+}
+
+export function sameName(a: unknown, b: unknown): boolean {
+  const ka = nameKey(a);
+  return ka !== "" && ka === nameKey(b);
+}
+
 /** 254712345678 -> the ways a number may be stored: 254712345678, 0712345678, +254712345678. */
 export function storedPhoneForms(phone254: string): string[] {
   const d = String(phone254 ?? "").replace(/\D/g, "");
@@ -39,6 +53,8 @@ export interface Clash {
   units: string[];
   /** Units they rented before (for former tenants). */
   formerUnits: string[];
+  /** Their name is the name typed (or the name on this tenancy): only then can it be "Same person". */
+  sameName?: boolean;
 }
 
 const FIELD = { phone: "phone", email: "email", idNumber: "ID number" } as const;
@@ -56,9 +72,11 @@ function who(c: Clash): string {
 export function clashMessage(clashes: Clash[]): string {
   const parts = clashes.map((c) => `${who(c)} already has this ${list(c.fields.map((f) => FIELD[f]))}`);
   const one = clashes.length === 1 ? clashes[0] : null;
-  const tail = one
+  const tail = one?.sameName
     ? ` A phone, email or ID number can belong to only one tenant. If this is ${one.name}, choose "Same person"${one.units.length ? "" : " (a returning tenant)"}; otherwise enter this tenant's own details.`
-    : " A phone, email or ID number can belong to only one tenant. Enter this tenant's own details.";
+    : one && one.sameName === false
+      ? ` The names are different, so this is a different person: a phone, email or ID number can belong to only one tenant. Enter this tenant's own details.`
+      : " A phone, email or ID number can belong to only one tenant. Enter this tenant's own details.";
   return `${parts.join("; ")}.${tail}`;
 }
 
@@ -71,10 +89,36 @@ export function canTakeFromFormer(clashes: Clash[]): boolean {
   return clashes.length > 0 && clashes.every((c) => c.units.length === 0 && !c.fields.includes("idNumber"));
 }
 
-/** Two records may be joined only if their ID numbers (when both are known) agree. */
-export function joinProblem(a: { idNumber?: string | null }, b: { idNumber?: string | null }): string | null {
+/** Two records may be joined only if the names are the same and their ID numbers (when both are known) agree. */
+export function joinProblem(a: { name?: string | null; idNumber?: string | null }, b: { name?: string | null; idNumber?: string | null }): string | null {
+  if (!sameName(a.name, b.name)) {
+    return `The names are different (${a.name ?? "no name"} and ${b.name ?? "no name"}), so these are two different people. Give each their own phone, email and ID number.`;
+  }
   const ka = idKey(a.idNumber), kb = idKey(b.idNumber);
   if (ka && kb && ka !== kb) return "Their ID numbers are different, so these are two different people.";
+  return null;
+}
+
+/**
+ * "Same person" when letting a unit: the name typed must be the record's name, and
+ * any phone, email or ID number typed must be one the record already has.
+ */
+export function samePersonProblem(
+  typed: { name: string; phone?: string | null; email?: string | null; idNumber?: string | null },
+  record: { name?: string | null; phones?: string[]; email?: string | null; idNumber?: string | null },
+): string | null {
+  const who = record.name ?? "this tenant";
+  if (!sameName(typed.name, record.name)) {
+    return `The name typed (${typed.name}) is not ${who}'s, so this is a different person. Enter this tenant's own phone, email and ID number.`;
+  }
+  const wrong: string[] = [];
+  const digits = (p: string) => p.replace(/\D/g, "").replace(/^0/, "254");
+  if (typed.phone && (record.phones ?? []).length && !(record.phones ?? []).some((p) => digits(p) === digits(typed.phone!))) wrong.push("phone");
+  if (emailKey(typed.email) && emailKey(record.email) && emailKey(typed.email) !== emailKey(record.email)) wrong.push("email");
+  if (idKey(typed.idNumber) && idKey(record.idNumber) && idKey(typed.idNumber) !== idKey(record.idNumber)) wrong.push("ID number");
+  if (wrong.length) {
+    return `The ${list(wrong)} typed ${wrong.length > 1 ? "are" : "is"} not the one on ${who}'s record. Use their details on file (change them on their contact details first if they have changed).`;
+  }
   return null;
 }
 

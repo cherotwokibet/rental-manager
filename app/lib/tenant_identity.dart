@@ -12,12 +12,15 @@ import 'ui/theme.dart';
 class Clash {
   final String tenantId, name;
   final List<String> fields, units, formerUnits;
+  /// The name matches: only then may it be "Same person".
+  final bool sameName;
   Clash(Map m)
       : tenantId = m['tenantId'] as String,
         name = (m['name'] as String?) ?? 'A tenant',
         fields = ((m['fields'] as List?) ?? []).cast<String>(),
         units = ((m['units'] as List?) ?? []).cast<String>(),
-        formerUnits = ((m['formerUnits'] as List?) ?? []).cast<String>();
+        formerUnits = ((m['formerUnits'] as List?) ?? []).cast<String>(),
+        sameName = m['sameName'] == true;
 
   bool get former => units.isEmpty;
   String get where => units.isNotEmpty
@@ -60,6 +63,7 @@ class ClashPanel extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final one = info.single;
+    final canBeSame = one != null && one.sameName;
     return Container(
       key: const Key('clash-panel'),
       margin: const EdgeInsets.only(top: 12),
@@ -85,15 +89,18 @@ class ClashPanel extends StatelessWidget {
             ]), style: t.bodyMedium),
           ),
         Text(
-          one == null
-              ? 'A phone, email or ID number can belong to only one tenant. Enter this tenant\'s own details.'
-              : 'A phone, email or ID number can belong to only one tenant. Is this ${one.name}?',
+          canBeSame
+              ? 'A phone, email or ID number can belong to only one tenant. Same name: is this ${one.name}?'
+              : one != null
+                  ? 'The names are different, so this is a different person. A phone, email or ID number can belong to only one tenant: enter this tenant\'s own details.'
+                  : 'A phone, email or ID number can belong to only one tenant. Enter this tenant\'s own details.',
+          key: const Key('clash-advice'),
           style: t.bodySmall,
         ),
-        if (one != null && (onSamePerson != null || (info.canTakeFromFormer && onDifferentPerson != null))) ...[
+        if (one != null && ((canBeSame && onSamePerson != null) || (info.canTakeFromFormer && onDifferentPerson != null))) ...[
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            if (onSamePerson != null)
+            if (canBeSame && onSamePerson != null)
               FilledButton.icon(
                 key: const Key('same-person'),
                 onPressed: busy ? null : () => onSamePerson!(one),

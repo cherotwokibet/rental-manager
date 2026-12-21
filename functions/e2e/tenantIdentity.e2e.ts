@@ -27,7 +27,7 @@ async function signIn(email: string, password = "pilot-dev-only") {
   if (j.error) throw new Error(j.error.message);
   return j.idToken as string;
 }
-type CallErr = Error & { status?: string; details?: { clashes: { tenantId: string; name: string; fields: string[]; units: string[] }[]; canTakeFromFormer: boolean } };
+type CallErr = Error & { status?: string; details?: { clashes: { tenantId: string; name: string; fields: string[]; units: string[]; sameName?: boolean }[]; canTakeFromFormer: boolean } };
 async function call(fn: string, data: object, idToken: string) {
   const r = await fetch(`${FN}/${fn}`, {
     method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${idToken}` },
@@ -105,12 +105,21 @@ test("letting a unit: a stranger with someone's phone is refused; the same perso
   await clash(call("letUnit", letData(unitId, { phone: yPhone, takeFromFormer: true }), admin));
   assert.equal((await A.collection("units").doc(unitId).get()).get("status"), "vacant");
 
-  const r = await call("letUnit", letData(unitId, { phone: yPhone, tenantId: y.get("tenantId") }), admin);
+  // Same person needs the same name, and details already on their record.
+  const name = (await A.collection("tenants").doc(y.get("tenantId")).get()).get("name") as string;
+  const e3 = await clash(call("letUnit", letData(unitId, { phone: yPhone }), admin));
+  assert.equal(e3.details!.clashes[0].sameName, false, "New Person is not " + name);
+  assert.match(e3.message, /names are different/);
+  await assert.rejects(call("letUnit", letData(unitId, { phone: yPhone, tenantId: y.get("tenantId") }), admin), /different person/);
+  await assert.rejects(call("letUnit", letData(unitId, { tenantName: name, phone: ph(7), tenantId: y.get("tenantId") }), admin), /phone typed is not/);
+  const e4 = await clash(call("letUnit", letData(unitId, { tenantName: name.toUpperCase(), phone: yPhone }), admin));
+  assert.equal(e4.details!.clashes[0].sameName, true);
+
+  const r = await call("letUnit", letData(unitId, { tenantName: name, phone: yPhone, tenantId: y.get("tenantId") }), admin);
   assert.equal(r.tenantId, y.get("tenantId"));
   const lease = await A.collection("leases").doc(r.leaseId).get();
   assert.equal(lease.get("tenantId"), y.get("tenantId"));
-  const name = (await A.collection("tenants").doc(y.get("tenantId")).get()).get("name");
-  assert.equal(lease.get("tenantName"), name, "the record's name, not what was typed");
+  assert.equal(lease.get("tenantName"), name);
   // Their phone finds both units, so the tenant app can switch between them.
   const mine = await findTenancies(db, `+254${yPhone.slice(1)}`);
   assert.deepEqual(mine.map((c) => c.leaseId).sort(), [y.id, r.leaseId].sort());
@@ -148,6 +157,12 @@ test("two records found to be one person are joined; month-end checks list share
   const c = checks.find((k) => k.id === "shared-contact")!;
   assert.ok(c.items.some((i) => i.detail.includes(shared)), "shared email listed");
 
+  // Different names: two people, never joined.
+  await assert.rejects(call("joinTenants", { agencyId: "demo", leaseId: x.id, intoTenantId: y.get("tenantId") }, admin), /names are different/);
+  // Same name (as one person typed twice): joined.
+  const yName = (await A.collection("tenants").doc(y.get("tenantId")).get()).get("name");
+  await A.collection("tenants").doc(x.get("tenantId")).update({ name: yName, idNumber: null, idKey: null });
+  await A.collection("tenants").doc(y.get("tenantId")).update({ idNumber: null, idKey: null });
   await call("joinTenants", { agencyId: "demo", leaseId: x.id, intoTenantId: y.get("tenantId") }, admin);
   assert.equal(await tenantOf(x.id), y.get("tenantId"));
   const old = await A.collection("tenants").doc(x.get("tenantId")).get();
@@ -156,7 +171,8 @@ test("two records found to be one person are joined; month-end checks list share
   assert.ok(!after.find((k) => k.id === "shared-contact")!.items.some((i) => i.detail.includes(shared)));
   // Records with different ID numbers are two people.
   const [p, q] = await twoTenancies();
-  await A.collection("tenants").doc(p.get("tenantId")).update({ idNumber: `P${stamp}` });
+  const pName = (await A.collection("tenants").doc(q.get("tenantId")).get()).get("name");
+  await A.collection("tenants").doc(p.get("tenantId")).update({ idNumber: `P${stamp}`, name: pName });
   await A.collection("tenants").doc(q.get("tenantId")).update({ idNumber: `Q${stamp}` });
   await assert.rejects(call("joinTenants", { agencyId: "demo", leaseId: p.id, intoTenantId: q.get("tenantId") }, admin), /different people/);
 });

@@ -3,7 +3,7 @@
 // same number at once cannot both save it.
 import type { DocumentReference, Firestore, Transaction } from "firebase-admin/firestore";
 import type { Auth } from "firebase-admin/auth";
-import { Clash, clashMessage, ContactField, emailKey, idKey, joinProblem, storedPhoneForms } from "./domain/tenantIdentity";
+import { Clash, clashMessage, ContactField, emailKey, idKey, joinProblem, sameName, storedPhoneForms } from "./domain/tenantIdentity";
 import { retireTenantEmail } from "./tenantLogin";
 
 export class ContactClashError extends Error {
@@ -11,7 +11,7 @@ export class ContactClashError extends Error {
 }
 export class TenantJoinError extends Error {}
 
-export interface ContactDetails { phone?: string | null; email?: string | null; idNumber?: string | null }
+export interface ContactDetails { phone?: string | null; email?: string | null; idNumber?: string | null; name?: string | null }
 
 /**
  * Other tenant records (not [exceptTenantId], not ones joined into another) that
@@ -47,7 +47,7 @@ export async function findClashes(
     const leases = await tx.get(agency.collection("leases").where("tenantId", "==", tenantId));
     const units = leases.docs.filter((l) => l.get("status") === "active").map((l) => l.get("unitId") as string).sort();
     const formerUnits = [...new Set(leases.docs.filter((l) => l.get("status") !== "active").map((l) => l.get("unitId") as string))].sort();
-    out.push({ tenantId, name: h.name, fields: [...h.fields], units, formerUnits });
+    out.push({ tenantId, name: h.name, fields: [...h.fields], units, formerUnits, ...(d.name != null ? { sameName: sameName(d.name, h.name) } : {}) });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -82,7 +82,7 @@ export async function joinTenantRecords(
     if (fromId === intoTenantId) throw new TenantJoinError("These tenancies are already on one tenant record.");
     const [from, into] = await Promise.all([tx.get(agency.collection("tenants").doc(fromId)), tx.get(agency.collection("tenants").doc(intoTenantId))]);
     if (!into.exists || into.get("mergedInto")) throw new TenantJoinError("That tenant record no longer exists.");
-    const problem = joinProblem({ idNumber: from.get("idNumber") }, { idNumber: into.get("idNumber") });
+    const problem = joinProblem({ name: from.get("name"), idNumber: from.get("idNumber") }, { name: into.get("name"), idNumber: into.get("idNumber") });
     if (problem) throw new TenantJoinError(problem);
     const fromEmail = emailKey(from.get("email")), intoEmail = emailKey(into.get("email"));
     const email = intoEmail ?? fromEmail;

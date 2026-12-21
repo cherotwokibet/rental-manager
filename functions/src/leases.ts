@@ -7,7 +7,7 @@ import { postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
 import type { ListingSink } from "./listings";
 import { ChargeError, chargesFromList, LeaseCharge } from "./domain/charges";
-import { canTakeFromFormer, emailKey, idKey } from "./domain/tenantIdentity";
+import { canTakeFromFormer, emailKey, idKey, samePersonProblem } from "./domain/tenantIdentity";
 import { ContactClashError, findClashes, takeFromFormer } from "./tenantIdentity";
 
 /**
@@ -66,7 +66,14 @@ export async function startLease(
     // One person, one record: their phone, email and ID number are theirs alone.
     const same = input.tenantId ? await tx.get(a.collection("tenants").doc(String(input.tenantId))) : null;
     if (same && (!same.exists || same.get("mergedInto"))) throw new LeaseError("That tenant record no longer exists");
-    const clashes = await findClashes(tx, a, { phone, email, idNumber }, same?.id);
+    // Same person only with the same name, and with details that are already theirs.
+    if (same) {
+      const problem = samePersonProblem({ name: input.tenantName, phone, email, idNumber }, {
+        name: same.get("name"), phones: same.get("phones"), email: same.get("email"), idNumber: same.get("idNumber"),
+      });
+      if (problem) throw new LeaseError(problem);
+    }
+    const clashes = await findClashes(tx, a, { phone, email, idNumber, name: input.tenantName }, same?.id);
     let release = false;
     if (clashes.length) {
       if (!(input.takeFromFormer && canTakeFromFormer(clashes))) throw new ContactClashError(clashes);

@@ -255,38 +255,16 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         }
       });
 
-  /// "Yes, same person" on a clash: load their record, then let the unit to them.
+  /// "Yes, same person" on a clash (offered only when the names match): let the unit to
+  /// their record with the details as typed; the server checks they are the record's own.
   Future<void> _sameFromClash(Clash c) async {
-    setState(() => _busy = true);
-    try {
-      final t = await widget.agency.collection('tenants').doc(c.tenantId).get();
-      final d = t.data() ?? {};
-      final phones = ((d['phones'] as List?) ?? []).cast<String>();
-      _useSame(TenantMatch({
-        'tenantId': c.tenantId, 'name': d['name'] ?? c.name, 'phone': phones.isEmpty ? null : phones.first,
-        'email': d['email'], 'idNumber': d['idNumber'], 'units': c.units, 'formerUnits': c.formerUnits,
-      }));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-    await _save();
+    final m = TenantMatch({'tenantId': c.tenantId, 'name': c.name, 'units': c.units, 'formerUnits': c.formerUnits});
+    setState(() => _same = m);
+    final ok = await _save();
+    if (!ok && mounted) setState(() => _same = null);
   }
 
-  @override
-  void initState() {
-    super.initState();
-    widget.agency.collection('units').doc(widget.unitId).get().then((u) {
-      if (mounted && _charges.lines.isEmpty) _charges.load(u.data()?['charges']);
-    });
-  }
-
-  @override
-  void dispose() {
-    _charges.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save({bool takeFromFormer = false}) async {
+  Future<bool> _save({bool takeFromFormer = false}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -308,13 +286,15 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
       });
-      if (!mounted) return;
+      if (!mounted) return true;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('${widget.unitId} let${_same != null ? ' to ${_same!.name}' : ''}. Move-in bill ${kes((r.data['moveInCents'] as num).toInt())} (deposit and first month).')));
+      return true;
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
       setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
