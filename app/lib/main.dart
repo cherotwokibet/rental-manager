@@ -7,7 +7,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 
 // Office screens come as their own download (see OfficeHome), so the tenant and caretaker app
-// stays small and only fetches them when the owner signs in there.
+// stays small and only fetches them when office staff sign in there.
 import 'board.dart' deferred as office;
 import 'demo_pass.dart';
 import 'demo_sign_in.dart';
@@ -157,18 +157,18 @@ class _RoleHomeState extends State<RoleHome> {
     final staff = c['role'] == 'admin' || c['role'] == 'accounts';
     // Demo passes and "Sign in as" open tenant and caretaker screens inside the office, on purpose.
     final demo = c['demoAsBy'] is String || PassInfo.isPass(c);
-    // The owner (root admin) may also use the office on the tenant and caretaker app's link.
-    // Other staff still get turned away there and use the private office link.
-    final ownerHere = residentOnly && staff && c['owner'] == true && !PassInfo.isPass(c);
-    if (publicApp && staff && !ownerHere) return const WrongAppPage(WrongApp.staffOnPublicApp);
+    // Office staff (admin, accounts) may also use the office on the tenant and caretaker app's link,
+    // as well as on the private office link. The tenant-only and caretaker-only apps still turn them away.
+    final staffHere = residentOnly && staff && !PassInfo.isPass(c);
+    if (publicApp && staff && !staffHere) return const WrongAppPage(WrongApp.staffOnPublicApp);
     if (officeOnly && !staff && !demo) return const WrongAppPage(WrongApp.residentOnOffice);
     if (tenantOnly && c['role'] == 'caretaker') return const WrongAppPage(WrongApp.caretakerOnTenantApp);
     if (caretakerOnly && c['role'] != 'caretaker') return const WrongAppPage(WrongApp.tenantOnCaretakerApp);
     return switch (c['role']) {
           // Never in the tenant-only or caretaker-only download (constants, so the office code is
           // left out there). On the tenant and caretaker app it is a separate part, fetched only
-          // when the owner signs in.
-          'admin' || 'accounts' when !publicApp || ownerHere => OfficeHome(
+          // when office staff sign in.
+          'admin' || 'accounts' when !publicApp || staffHere => OfficeHome(
               key: ValueKey('office-$agency'),
               agencyId: agency,
               passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
