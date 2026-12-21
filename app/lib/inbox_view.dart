@@ -752,16 +752,20 @@ Widget _dialogFrame(BuildContext context, {required String title, required Widge
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(phone ? 18 : 24, 20, phone ? 18 : 24, 14),
+        padding: EdgeInsets.fromLTRB(phone ? 18 : 24, 14, PopupGeometry.closeInset, 14),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
-            IconButton(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+            const PopupCloseButton(),
           ]),
           const SizedBox(height: 8),
-          Flexible(child: SingleChildScrollView(child: child)),
+          // Scrollbar in its own lane, straight under the X.
+          Flexible(child: PopupBody(child: SingleChildScrollView(child: child))),
           const SizedBox(height: 12),
-          Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: actions),
+          Padding(
+            padding: EdgeInsets.only(right: phone ? 10 : PopupGeometry.gutter),
+            child: Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: actions),
+          ),
         ]),
       ),
     ),

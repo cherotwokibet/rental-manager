@@ -86,7 +86,7 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       ["Rent billed", k(s.totals.rentBilledCents)],
       ["Rent collected", k(s.totals.rentCollectedCents)],
       ["Water collected", k(s.totals.waterCollectedCents)],
-      ...(s.totals.serviceCollectedCents ? [["Service charge and garbage collected", k(s.totals.serviceCollectedCents)] as [string, string]] : []),
+      ...(s.totals.serviceCollectedCents ? [["Service charge and other charges collected", k(s.totals.serviceCollectedCents)] as [string, string]] : []),
       ...(s.totals.penaltiesCollectedCents ? [["Late penalties collected", k(s.totals.penaltiesCollectedCents)] as [string, string]] : []),
       ...(s.totals.damageCollectedCents ? [["Damage recovered from tenants", k(s.totals.damageCollectedCents)] as [string, string]] : []),
       ...(s.totals.depositsReceivedCents ? [["Deposits received (held, not paid out)", k(s.totals.depositsReceivedCents)] as [string, string]] : []),

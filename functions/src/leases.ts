@@ -6,17 +6,25 @@ import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease }
 import { postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
 import type { ListingSink } from "./listings";
-import { LeaseCharge } from "./domain/charges";
+import { ChargeError, chargesFromList, LeaseCharge } from "./domain/charges";
 
-/** Service charge and garbage, from KES amounts typed by staff. */
+/** Service charge and garbage, from KES amounts typed by staff (older app versions). */
 export function chargesFrom(serviceKes: unknown, garbageKes: unknown): LeaseCharge[] {
-  const out: LeaseCharge[] = [];
-  for (const [kind, v] of [["service", serviceKes], ["garbage", garbageKes]] as const) {
-    const n = Number(v ?? 0);
-    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw new LeaseError(`${kind} charge must be zero or more`);
-    if (n > 0) out.push({ kind, amountCents: Math.round(n * 100) });
+  return leaseCharges({ charges: [{ kind: "service", amountKes: serviceKes }, { kind: "garbage", amountKes: garbageKes }] });
+}
+
+/**
+ * A lease's monthly charges from a request: a `charges` list of
+ * {kind, name, amountKes} (any charge type), or the older serviceKes/garbageKes.
+ */
+export function leaseCharges(data: Record<string, unknown>): LeaseCharge[] {
+  try {
+    if (data.charges !== undefined) return chargesFromList(data.charges);
+    return chargesFromList([{ kind: "service", amountKes: data.serviceKes }, { kind: "garbage", amountKes: data.garbageKes }]);
+  } catch (e) {
+    if (e instanceof ChargeError) throw new LeaseError(e.message);
+    throw e;
   }
-  return out;
 }
 
 export async function setLeaseCharges(db: Firestore, agencyId: string, leaseId: string, charges: LeaseCharge[], by: string) {

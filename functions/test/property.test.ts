@@ -42,8 +42,10 @@ test("landlords, paybills and buildings", () => {
 
 test("a new unit is vacant or not rented, with rent unless not rented", () => {
   const u = unitInput({ code: "kil-b4", rentKes: "15000", depositKes: "15,000", use: "Commercial", floor: "1st" });
-  assert.deepEqual(u, { code: "KIL-B4", label: "KIL-B4", floor: "1st", use: "commercial", unitType: null, baseRentCents: 1_500_000, depositCents: 1_500_000, status: "vacant" });
+  assert.deepEqual(u, { code: "KIL-B4", label: "KIL-B4", floor: "1st", use: "commercial", unitType: null, baseRentCents: 1_500_000, depositCents: 1_500_000, status: "vacant", charges: [] });
   assert.equal(unitInput({ code: "KIL-S1", status: "not rented" }).baseRentCents, 0);
+  assert.deepEqual(unitInput({ code: "B1", rentKes: 1, charges: [{ kind: "security", name: "Security", amountKes: 500 }] }).charges, [{ kind: "security", name: "Security", amountCents: 50_000 }]);
+  assert.throws(() => unitInput({ code: "B1", rentKes: 1, charges: [{ kind: "service", amountKes: -5 }] }), /B1: Service charge must be zero/);
   assert.throws(() => unitInput({ code: "KIL-B5" }), /type the monthly rent/);
   assert.throws(() => unitInput({ code: "KIL-B5", rentKes: 1, status: "occupied" }), /Let it afterwards/);
 });

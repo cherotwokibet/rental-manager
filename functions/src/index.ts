@@ -22,7 +22,7 @@ import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
 import { billWater, processReading } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
-import { chargesFrom, LeaseError, setLeaseCharges, startLease } from "./leases";
+import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { applyPenalties, PenaltyError, setPenaltyExempt, waivePenalty } from "./penalties";
 import { PENALTY_OFF, termsFromDocs, validateDueDay, validatePenalty } from "./domain/charges";
 import { nairobiDate } from "./domain/reminders";
@@ -46,7 +46,7 @@ import { addRecurringExpense, cancelAdvance, cancelExpense, payoutStep, recordAd
 import { ExpenseError, PayoutError } from "./domain/payouts";
 import { agencyChecks } from "./checks";
 import { ignorePayment, InboxError, inboxSuggestions, matchPayment, reopenPayment } from "./inbox";
-import { addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
+import { addChargeType, addUnits, archiveProperty, removeUnit, restoreProperty, restoreUnit, saveLandlord, saveProperty, updateUnit } from "./property";
 import { PropertyError } from "./domain/property";
 import { makeTenantStatement, unitTenancies } from "./tenantStatements";
 import { checkRange, TenantStatementError } from "./domain/tenantStatement";
@@ -328,11 +328,11 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, serviceKes, garbageKes } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
-  try { charges = chargesFrom(serviceKes, garbageKes); } catch (e) { leaseErr(e); }
+  try { charges = leaseCharges(req.data ?? {}); } catch (e) { leaseErr(e); }
   return startLease(db, listingSink(), agencyId, String(unitId), {
     charges,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
@@ -344,12 +344,12 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   });
 });
 
-/** Monthly service charge and garbage for a lease, from the next invoice. */
+/** A lease's monthly charges (service charge, garbage, or any of the agency's own charge types), from the next invoice. */
 export const updateLeaseCharges = onCall({ region: REGION }, async (req) => {
-  const { agencyId, leaseId, serviceKes, garbageKes } = req.data ?? {};
+  const { agencyId, leaseId } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   try {
-    return await setLeaseCharges(db, agencyId, String(leaseId), chargesFrom(serviceKes, garbageKes), uid);
+    return await setLeaseCharges(db, agencyId, String(leaseId), leaseCharges(req.data ?? {}), uid);
   } catch (e) {
     if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
     throw e;
@@ -969,7 +969,14 @@ export const addPropertyUnits = onCall({ region: REGION }, async (req) => {
   return addUnits(db, agencyId, String(propertyId), units, uid).catch(propertyErr);
 });
 
-/** Office: edit a unit's label, floor, use, asking rent and deposit. */
+/** Office: a new kind of monthly charge (security, parking…) the agency can put on units and leases. */
+export const addAgencyChargeType = onCall({ region: REGION }, async (req) => {
+  const { agencyId, name } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  return addChargeType(db, agencyId, name, uid).catch(propertyErr);
+});
+
+/** Office: edit a unit's label, floor, use, asking rent, deposit and usual monthly charges. */
 export const editUnit = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, ...input } = req.data ?? {};
   const uid = requireStaff(req, agencyId);

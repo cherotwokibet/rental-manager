@@ -315,7 +315,7 @@ class PastTenancyDialog extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: TenantName(agency: agency, p: p, style: t.headlineSmall)),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                    const PopupCloseButton(),
                   ]),
                   Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     StatusPill(label: label, color: color),
@@ -378,7 +378,7 @@ class PastTenancyDialog extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text('Statement', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
-                  Expanded(child: LeaseLedger(agency: agency, leaseId: leaseId)),
+                  Expanded(child: PopupBody(child: LeaseLedger(agency: agency, leaseId: leaseId))),
                 ]),
               );
             },

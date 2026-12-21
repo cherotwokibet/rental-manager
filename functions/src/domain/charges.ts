@@ -3,15 +3,79 @@
 // the rule is off until the agency sets it (advocate to confirm wording).
 import type { Cents, InvoiceLine } from "./types";
 
-export interface LeaseCharge { kind: "service" | "garbage"; amountCents: Cents }
+/**
+ * A recurring monthly charge on a lease (or a unit's usual charges, copied to
+ * the lease when it is let). [kind] is the charge type's id: "service" and
+ * "garbage" are built in; agencies add their own (security, parking…), kept on
+ * the agency doc as chargeTypes. [name] is what invoices and statements show.
+ */
+export interface LeaseCharge { kind: string; name?: string; amountCents: Cents }
 
-export const CHARGE_LABEL: Record<LeaseCharge["kind"], string> = { service: "Service charge", garbage: "Garbage collection" };
+export interface ChargeType { id: string; name: string }
 
-/** Invoice lines for a month: rent first, then each recurring charge (both on the "service" account). */
+export const BUILT_IN_CHARGE_TYPES: ChargeType[] = [
+  { id: "service", name: "Service charge" },
+  { id: "garbage", name: "Garbage collection" },
+];
+
+export const CHARGE_LABEL: Record<string, string> = Object.fromEntries(BUILT_IN_CHARGE_TYPES.map((t) => [t.id, t.name]));
+
+export const MAX_CHARGES = 12;
+export const MAX_CHARGE_TYPES = 40;
+
+export class ChargeError extends Error {}
+
+/** What a charge is called on bills: its own name, else the built-in label, else its id. */
+export function chargeName(c: { kind: string; name?: string }): string {
+  return (c.name && c.name.trim()) || CHARGE_LABEL[c.kind] || c.kind;
+}
+
+/** A charge type's id from the name staff typed: "Security & CCTV" gives "security-cctv". */
+export function chargeTypeId(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+/** A new charge type's name, tidied, or an error message for staff. */
+export function chargeTypeName(raw: unknown): string {
+  const name = String(raw ?? "").trim().replace(/\s+/g, " ");
+  if (name.length < 2) throw new ChargeError("Type a name for the charge, e.g. Security");
+  if (name.length > 40) throw new ChargeError("Keep the charge name under 40 letters");
+  if (!chargeTypeId(name)) throw new ChargeError("Use letters or numbers in the charge name");
+  if (/^rent$|deposit|penalty|late fee|^water$/i.test(name)) {
+    throw new ChargeError(`${name} has its own place in the app; pick another name`);
+  }
+  return name;
+}
+
+/**
+ * Monthly charges typed by staff: [{kind, name, amountKes}]. Zero amounts are
+ * dropped; a type may appear once.
+ */
+export function chargesFromList(raw: unknown, what = "Charge"): LeaseCharge[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) throw new ChargeError(`${what}s must be a list`);
+  const out: LeaseCharge[] = [];
+  const seen = new Set<string>();
+  for (const r of raw as Record<string, unknown>[]) {
+    const kind = String(r?.kind ?? "").trim();
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(kind)) throw new ChargeError(`${what}: choose a charge type`);
+    const name = String(r?.name ?? CHARGE_LABEL[kind] ?? "").trim().replace(/\s+/g, " ").slice(0, 40) || kind;
+    if (seen.has(kind)) throw new ChargeError(`${name} is in the list twice`);
+    seen.add(kind);
+    const v = r?.amountKes;
+    const n = typeof v === "string" ? Number(v.replace(/,/g, "")) : Number(v ?? 0);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw new ChargeError(`${name} must be zero or more (at most KES 1,000,000)`);
+    if (n > 0) out.push({ kind, name, amountCents: Math.round(n * 100) });
+  }
+  if (out.length > MAX_CHARGES) throw new ChargeError(`At most ${MAX_CHARGES} monthly charges`);
+  return out;
+}
+
+/** Invoice lines for a month: rent first, then each recurring charge (all on the "service" account). */
 export function monthlyLines(rentCents: Cents, charges: LeaseCharge[] | undefined, period: string): InvoiceLine[] {
   const lines: InvoiceLine[] = [{ account: "rent", amountCents: rentCents, description: `Rent ${period}` }];
   for (const c of charges ?? []) {
-    if (c.amountCents > 0) lines.push({ account: "service", amountCents: c.amountCents, description: `${CHARGE_LABEL[c.kind]} ${period}` });
+    if (c.amountCents > 0) lines.push({ account: "service", amountCents: c.amountCents, description: `${chargeName(c)} ${period}` });
   }
   return lines;
 }
