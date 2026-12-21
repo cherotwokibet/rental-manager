@@ -251,10 +251,13 @@ class _VacanciesViewState extends State<VacanciesView> {
                 landlord: x.landlord,
                 detail: [if (x.emptyCount > 0) '${x.emptyCount} empty', if (x.noticeCount > 0) '${x.noticeCount} on notice'].join(', '),
                 trailing: x.lost(now) > 0 ? '${kes(x.lost(now))} lost' : null,
+                rank: x.lost(now),
+                unitCodes: [for (final v in x.list) v.code],
               ),
           ],
           _property,
           allDetail: '${buildings.length} buildings · ${all.length} units',
+          rankLabel: 'Most rent lost',
         );
         if (picked != null) setState(() => _property = picked.isEmpty ? null : picked);
       },
