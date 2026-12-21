@@ -10,6 +10,7 @@ import 'statements.dart' show functions;
 import 'board.dart' show showUnitDetail;
 import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
 import 'vacancies_view.dart';
+import 'ui/live.dart';
 
 export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
@@ -161,7 +162,7 @@ class VacanciesScreen extends StatefulWidget {
 
 class _VacanciesScreenState extends State<VacanciesScreen> {
   // Kept in state: a new stream on every build would resubscribe in a loop.
-  late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).snapshots();
+  late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).liveSnapshots();
 
   DocumentReference get agency => widget.agency;
 
@@ -354,7 +355,7 @@ class _LeasesEndingState extends State<LeasesEnding> {
       .collection('leases')
       .where('status', isEqualTo: 'active')
       .where('endDate', isLessThanOrEqualTo: DateTime.now().add(const Duration(days: 60)).toIso8601String().substring(0, 10))
-      .snapshots();
+      .liveSnapshots();
   bool _all = false;
 
   @override

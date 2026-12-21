@@ -30,6 +30,9 @@ Future<bool> demoSignIn(BuildContext context,
     messenger?.showSnackBar(SnackBar(content: Text((e.message ?? e.code).replaceFirst(RegExp(r'\s*\[\d+\]$'), ''))));
   } on FirebaseAuthException catch (e) {
     messenger?.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+  } catch (e) {
+    // Anything else (no network, a browser refusing the sign-in): say so rather than do nothing.
+    messenger?.showSnackBar(SnackBar(content: Text('Could not switch: $e')));
   }
   return false;
 }

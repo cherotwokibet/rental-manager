@@ -41,6 +41,13 @@ test("whole tenancy: every line, running balance, totals", () => {
   assert.equal(s.rows[0].detail, "Deposit");
 });
 
+test("an invoice issued before its month says which month it bills", () => {
+  const early: LedgerEntry = { ...e("2026-05", "invoice", "rent", 10000), effectiveAt: "2026-04-25T09:00:00Z" };
+  const s = tenancyStatement(t, [early, e("2026-04", "invoice", "rent", 10000, "01")], { from: null, to: null });
+  assert.equal(s.rows.find((r) => r.period === "2026-05")!.detail, "For May 2026");
+  assert.equal(s.rows.find((r) => r.period === "2026-04")!.detail, "");
+});
+
 test("a month range starts from what was owed before it", () => {
   const s = tenancyStatement(t, [...lines].reverse(), { from: "2026-03", to: "2026-03" });
   assert.equal(s.openingCents, 4000_00);

@@ -19,6 +19,7 @@ import 'ui/date_picker.dart';
 import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 const breachLabels = {
   'rent_arrears': 'Rent not paid',
@@ -118,7 +119,7 @@ class TenancyNoticesDialog extends StatefulWidget {
 }
 
 class _TenancyNoticesDialogState extends State<TenancyNoticesDialog> {
-  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   String? _form; // 'remedy' | 'vacate'
 
   @override
@@ -674,7 +675,7 @@ class TenantNoticeCard extends StatefulWidget {
 }
 
 class _TenantNoticeCardState extends State<TenantNoticeCard> {
-  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _stream = widget.agency.collection('tenancyNotices').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   bool _busy = false;
 
   @override

@@ -15,6 +15,7 @@ import 'package:web/web.dart' as web;
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 /// The private demo site's host (set by scripts/deploy-demo.sh). There, only a
 /// pass's link lets anyone in: no sign-in form.
@@ -464,7 +465,7 @@ class _DemoPassesScreenState extends State<DemoPassesScreen> {
           .collection('demoPasses')
           .orderBy('createdAt', descending: true)
           .limit(100)
-          .snapshots();
+          .liveSnapshots();
 
   Future<void> _change(String code, String action, {int? hours}) async {
     try {

@@ -13,6 +13,7 @@ import 'statements.dart' show functions;
 import 'ui/format.dart' show friendlyDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 /// Opens the message sheet for the tenant of [unit]: a bottom sheet on phones,
 /// a dialog on wider screens.
@@ -64,7 +65,7 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
         .where('leaseId', isEqualTo: _leaseId)
         .orderBy('createdAt', descending: true)
         .limit(30)
-        .snapshots();
+        .liveSnapshots();
     _load();
   }
 

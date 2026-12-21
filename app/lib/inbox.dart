@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'inbox_view.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
+import 'ui/live.dart';
 
 /// Unmatched payments, live from Firestore, with suggestions from getInboxSuggestions.
 class InboxScreen extends StatefulWidget {
@@ -19,10 +20,10 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   // Kept in state: a new stream on every build would resubscribe in a loop.
-  late final _openStream = widget.agency.collection('reconciliationInbox').where('status', whereIn: ['open', 'matching']).snapshots();
+  late final _openStream = widget.agency.collection('reconciliationInbox').where('status', whereIn: ['open', 'matching']).liveSnapshots();
   // Matched and set-aside payments, newest first (only those have resolvedAt).
-  late final _doneStream = widget.agency.collection('reconciliationInbox').orderBy('resolvedAt', descending: true).limit(200).snapshots();
-  late final _unitsStream = widget.agency.collection('units').snapshots();
+  late final _doneStream = widget.agency.collection('reconciliationInbox').orderBy('resolvedAt', descending: true).limit(200).liveSnapshots();
+  late final _unitsStream = widget.agency.collection('units').liveSnapshots();
 
   final _subs = <StreamSubscription>[];
   List<InboxItem> _open = [], _done = [];

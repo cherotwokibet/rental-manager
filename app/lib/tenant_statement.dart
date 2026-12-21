@@ -16,6 +16,7 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'web_files.dart';
 import 'tenant_statement_choice.dart';
+import 'ui/live.dart';
 
 export 'tenant_statement_choice.dart';
 
@@ -329,7 +330,7 @@ class TenantStatementsScreen extends StatefulWidget {
 }
 
 class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
-  late final _stream = widget.agency.collection('leases').snapshots();
+  late final _stream = widget.agency.collection('leases').liveSnapshots();
   String _filter = 'all';
   String _search = '';
 

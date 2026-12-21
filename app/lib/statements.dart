@@ -10,6 +10,7 @@ import 'ui/date_picker.dart';
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'africa-south1');
 
@@ -196,7 +197,7 @@ class _PayoutStepsState extends State<PayoutSteps> {
   late final _payout = _agency
       .collection('payouts')
       .doc('${widget.statement['landlordId']}-${widget.statement['period']}')
-      .snapshots();
+      .liveSnapshots();
   bool _busy = false;
 
   Future<void> _step(String action, [Map<String, dynamic> extra = const {}]) async {
