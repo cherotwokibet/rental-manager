@@ -145,7 +145,10 @@ class _LedgerViewState extends State<LedgerView> {
     final detail = [
       // "Rent November 2026" under "Rent invoice" in November says nothing new.
       if (l.description != null && l.description!.trim().isNotEmpty && !friendlyPeriods(l.description!).contains(formatMonth(l.period)))
-        friendlyPeriods(l.description!.trim()),
+        friendlyPeriods(l.description!.trim())
+      // An invoice issued in another month (on the 25th for next month's rent): which month it bills.
+      else if (l.type == 'invoice' && l.effectiveAt.length >= 7 && l.effectiveAt.substring(0, 7) != l.period)
+        'For ${formatMonth(l.period)}',
       if (l.effectiveAt.length >= 10) friendlyDay(l.effectiveAt),
     ].join(' · ');
     return Padding(

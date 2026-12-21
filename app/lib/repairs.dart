@@ -14,6 +14,7 @@ import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'statements.dart' show functions;
+import 'ui/live.dart';
 
 const repairStatusLabel = {'open': 'Reported', 'in_progress': 'Being fixed', 'done': 'Fixed', 'cancelled': 'Cancelled'};
 
@@ -60,12 +61,12 @@ class RepairList extends StatefulWidget {
 
 class _RepairListState extends State<RepairList> {
   // Kept across rebuilds (filters, tab changes) so the list does not reload.
-  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = widget.query.snapshots();
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = widget.query.liveSnapshots();
 
   @override
   void didUpdateWidget(RepairList old) {
     super.didUpdateWidget(old);
-    if (old.query != widget.query) _stream = widget.query.snapshots();
+    if (old.query != widget.query) _stream = widget.query.liveSnapshots();
   }
 
   DocumentReference get agency => widget.agency;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rental_admin/ui/format.dart' show friendlyDay;
 import 'package:rental_admin/models.dart';
 import 'package:rental_admin/ui/theme.dart';
 import 'package:rental_admin/units_board_view.dart' show foldAbove;
@@ -54,7 +55,7 @@ void main() {
   testWidgets('dates are friendly, not YYYY-MM-DD', (t) async {
     await pump(t, vacancies(1));
     expect(find.text('Empty since 18 Sep'), findsOneWidget);
-    expect(find.textContaining('Moves out 20 Dec'), findsOneWidget);
+    expect(find.textContaining('Moves out ${friendlyDay('2026-12-20')}'), findsOneWidget); // "Yesterday" once that day comes
     expect(find.textContaining('2026-'), findsNothing);
   });
 

@@ -15,6 +15,7 @@ import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'web_files.dart';
+import 'ui/live.dart';
 
 const agreementKinds = {
   'tenancy': 'Tenancy agreement',
@@ -174,7 +175,7 @@ class LeaseAgreementDialog extends StatefulWidget {
 }
 
 class _LeaseAgreementDialogState extends State<LeaseAgreementDialog> {
-  late final _stream = widget.agency.collection('agreements').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _stream = widget.agency.collection('agreements').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   bool _busy = false;
 
   Future<void> _draft() async {
@@ -243,7 +244,7 @@ class AgreementsList extends StatefulWidget {
 }
 
 class _AgreementsListState extends State<AgreementsList> {
-  late final _stream = widget.agency.collection('agreements').where('status', isEqualTo: 'active').snapshots();
+  late final _stream = widget.agency.collection('agreements').where('status', isEqualTo: 'active').liveSnapshots();
   String _kind = 'all';
   String _q = '';
 

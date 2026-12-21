@@ -15,6 +15,7 @@ import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'unit_sheet.dart';
 import 'web_files.dart';
+import 'ui/live.dart';
 
 typedef Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
@@ -46,9 +47,9 @@ class PropertiesScreen extends StatefulWidget {
 
 /// Feeds [PropertiesView] from Firestore and opens the add/edit dialogs.
 class _PropertiesScreenState extends State<PropertiesScreen> {
-  late final _props = widget.agency.collection('properties').snapshots();
-  late final _landlords = widget.agency.collection('landlords').orderBy('name').snapshots();
-  late final _units = widget.agency.collection('units').snapshots();
+  late final _props = widget.agency.collection('properties').liveSnapshots();
+  late final _landlords = widget.agency.collection('landlords').orderBy('name').liveSnapshots();
+  late final _units = widget.agency.collection('units').liveSnapshots();
 
   @override
   Widget build(BuildContext context) {

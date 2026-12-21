@@ -9,6 +9,7 @@ import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 String ordinal(int n) {
   if (n % 100 >= 11 && n % 100 <= 13) return '${n}th';
@@ -211,12 +212,12 @@ class LateFeesDialog extends StatefulWidget {
 }
 
 class _LateFeesDialogState extends State<LateFeesDialog> {
-  late final _lease = widget.agency.collection('leases').doc(widget.leaseId).snapshots();
+  late final _lease = widget.agency.collection('leases').doc(widget.leaseId).liveSnapshots();
   // Read once (and again after a waiver): invoices never change after they are posted.
   late Future<QuerySnapshot<Map<String, dynamic>>> _fees = _loadFees();
   Future<QuerySnapshot<Map<String, dynamic>>> _loadFees() =>
       widget.agency.collection('invoices').where('leaseId', isEqualTo: widget.leaseId).get() as Future<QuerySnapshot<Map<String, dynamic>>>;
-  late final _waivers = widget.agency.collection('penaltyWaivers').where('leaseId', isEqualTo: widget.leaseId).snapshots();
+  late final _waivers = widget.agency.collection('penaltyWaivers').where('leaseId', isEqualTo: widget.leaseId).liveSnapshots();
   String? _error;
 
   Future<void> _exempt(bool v) async {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'board.dart' show showUnitDetail;
 import 'models.dart';
 import 'units_board_view.dart';
+import 'ui/live.dart';
 
 /// Units and balances, live from Firestore.
 class UnitsBoard extends StatefulWidget {
@@ -15,7 +16,7 @@ class UnitsBoard extends StatefulWidget {
 
 class _UnitsBoardState extends State<UnitsBoard> {
   // Kept in state: a new stream on every build would resubscribe in a loop.
-  late final _units = widget.agency.collection('units').orderBy('propertyId').snapshots();
+  late final _units = widget.agency.collection('units').orderBy('propertyId').liveSnapshots();
 
   @override
   Widget build(BuildContext context) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(

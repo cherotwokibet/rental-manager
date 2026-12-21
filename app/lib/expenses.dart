@@ -8,6 +8,7 @@ import 'ui/date_picker.dart';
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 /// Same list as functions/src/domain/payouts.ts.
 const expenseCategories = [
@@ -45,9 +46,9 @@ class ExpensesScreen extends StatefulWidget {
 class _ExpensesScreenState extends State<ExpensesScreen> {
   String _view = 'expenses';
   String _month = thisMonth();
-  late final _expenses = widget.agency.collection('expenses').orderBy('createdAt', descending: true).limit(300).snapshots();
-  late final _monthly = widget.agency.collection('recurringExpenses').snapshots();
-  late final _advances = widget.agency.collection('advances').orderBy('createdAt', descending: true).snapshots();
+  late final _expenses = widget.agency.collection('expenses').orderBy('createdAt', descending: true).limit(300).liveSnapshots();
+  late final _monthly = widget.agency.collection('recurringExpenses').liveSnapshots();
+  late final _advances = widget.agency.collection('advances').orderBy('createdAt', descending: true).liveSnapshots();
 
   @override
   Widget build(BuildContext context) {
@@ -319,7 +320,7 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
   final _desc = TextEditingController(), _amount = TextEditingController(), _paidTo = TextEditingController(), _ref = TextEditingController();
   bool _repeat = false, _busy = false;
   String? _err;
-  late final _props = widget.agency.collection('properties').orderBy('name').snapshots();
+  late final _props = widget.agency.collection('properties').orderBy('name').liveSnapshots();
 
   Future<void> _save() async {
     setState(() {
@@ -430,7 +431,7 @@ class _AdvanceDialogState extends State<_AdvanceDialog> {
   final _desc = TextEditingController(), _amount = TextEditingController(), _inst = TextEditingController(), _ref = TextEditingController();
   bool _busy = false;
   String? _err;
-  late final _landlords = widget.agency.collection('landlords').snapshots();
+  late final _landlords = widget.agency.collection('landlords').liveSnapshots();
 
   num _n(TextEditingController c) => num.tryParse(c.text.replaceAll(',', '')) ?? 0;
 

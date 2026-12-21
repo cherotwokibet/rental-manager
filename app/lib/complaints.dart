@@ -18,6 +18,7 @@ import 'ui/pager.dart';
 import 'ui/resident_shell.dart' show showAdaptiveSheet;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'ui/live.dart';
 
 export 'complaint_text.dart';
 
@@ -289,12 +290,12 @@ class ComplaintList extends StatefulWidget {
 }
 
 class _ComplaintListState extends State<ComplaintList> {
-  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = widget.query.snapshots();
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = widget.query.liveSnapshots();
 
   @override
   void didUpdateWidget(ComplaintList old) {
     super.didUpdateWidget(old);
-    if (old.query != widget.query) _stream = widget.query.snapshots();
+    if (old.query != widget.query) _stream = widget.query.liveSnapshots();
   }
 
   @override
@@ -468,7 +469,7 @@ class ComplaintThread extends StatefulWidget {
 }
 
 class _ComplaintThreadState extends State<ComplaintThread> {
-  late final _doc = widget.agency.collection('complaints').doc(widget.id).snapshots();
+  late final _doc = widget.agency.collection('complaints').doc(widget.id).liveSnapshots();
   final _text = TextEditingController();
   bool _busy = false;
   String? _error;
@@ -847,7 +848,7 @@ class ComplaintsScreen extends StatefulWidget {
 
 class _ComplaintsScreenState extends State<ComplaintsScreen> {
   late final _query = widget.agency.collection('complaints').orderBy('createdAt', descending: true).limit(500);
-  late final _stream = _query.snapshots();
+  late final _stream = _query.liveSnapshots();
   String _tab = 'answer';
   String _category = 'all';
 
