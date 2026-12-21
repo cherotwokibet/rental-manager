@@ -11,12 +11,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'invoices.dart' show TenantContactDialog;
 import 'message_text.dart';
+import 'message_pages.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/format.dart' show friendlyDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'ui/live.dart';
+import 'ui/pager.dart' show PageSlice, PagerBar;
 
 /// Opens the message sheet for the tenant of [unit]: a bottom sheet on phones,
 /// a dialog on wider screens.
@@ -57,16 +59,21 @@ class TenantMessageSheet extends StatefulWidget {
 class _TenantMessageSheetState extends State<TenantMessageSheet> {
   final _text = TextEditingController();
   final _subject = TextEditingController();
-  final _scroll = ScrollController();
+  final _historyScroll = ScrollController();
   // 0: write a message, 1: earlier messages.
   int _tab = 0;
-  // Earlier messages come a page at a time, newest first, however many there
-  // are: [_older] holds the last message of each page before this one.
-  static const _page = 20;
+  // Earlier messages come ten to a page, newest first, however many there are
+  // (see message_pages.dart): page [_pageNo], reached by [_jump] from [_at].
+  static const _page = 10;
   String _filter = 'all';
-  final _older = <DocumentSnapshot>[];
+  int _pageNo = 0;
+  PageJump _jump = PageJump.first;
+  int _take = _page;
+  DocumentSnapshot? _at;
+  // The page on screen, to move on from; and how many messages match the filter.
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _shown = const [];
+  int? _count;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _history;
-  late Future<int?> _total;
   // Every message to this tenancy, for the tab's label.
   late Future<int?> _allCount;
   final _open = <String>{};
@@ -99,48 +106,61 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
     return q.orderBy('createdAt', descending: true);
   }
 
-  /// Opens the current page (one extra message tells whether older ones exist) and recounts.
+  /// Opens the page that [_jump] points at, and (for a new list) counts it.
   void _refresh({bool recount = true}) {
-    var q = _base().limit(_page + 1);
-    if (_older.isNotEmpty) q = q.startAfterDocument(_older.last);
+    final base = _base();
+    final q = switch (_jump) {
+      PageJump.first || PageJump.upTo => base.limit(_take),
+      PageJump.after => base.startAfterDocument(_at!).limit(_take),
+      PageJump.before => base.endBeforeDocument(_at!).limitToLast(_take),
+      PageJump.last => base.limitToLast(_take),
+    };
     _history = q.liveSnapshots();
     if (recount) {
-      _total = _base().count().get().then<int?>((a) => a.count).catchError((_) => null);
+      _count = null;
+      base.count().get().then((a) {
+        if (mounted) setState(() => _count = a.count);
+      }).catchError((_) {});
     }
   }
 
   void _setFilter(String key) => setState(() {
         _filter = key;
-        _older.clear();
+        _pageNo = 0;
+        _jump = PageJump.first;
+        _take = _page;
+        _shown = const [];
         _open.clear();
         _refresh();
       });
 
-  void _turnPage(List<QueryDocumentSnapshot<Map<String, dynamic>>> page, {required bool older}) {
+  void _goTo(int to) {
+    final r = pageRequest(from: _pageNo, to: to, total: _count, size: _page, shown: _shown.length);
     setState(() {
-      if (older) {
-        _older.add(page.last);
-      } else {
-        _older.removeLast();
-      }
+      _at = switch (r.jump) {
+        PageJump.after => _shown.last,
+        PageJump.before => _shown.first,
+        _ => null,
+      };
+      _jump = r.jump;
+      _take = r.count;
+      _pageNo = to;
       _open.clear();
       _refresh(recount: false);
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_historyScroll.hasClients) _historyScroll.jumpTo(0);
   }
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _historyScroll.dispose();
     _text.dispose();
     _subject.dispose();
     super.dispose();
   }
 
   void _showTab(int tab) {
-    if (tab == _tab) return;
-    setState(() => _tab = tab);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (tab != _tab) setState(() => _tab = tab);
   }
 
   Future<void> _load() async {
@@ -228,6 +248,11 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
         _subject.clear();
         _template = null;
         _countAll();
+        // Back to the newest page, where the message just sent shows.
+        _pageNo = 0;
+        _jump = PageJump.first;
+        _take = _page;
+        _shown = const [];
         _refresh();
       });
       messenger.showSnackBar(SnackBar(content: Text('${widget.unit.code}: ${said[0].toUpperCase()}${said.substring(1)}.')));
@@ -403,20 +428,20 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
         ),
     ]);
 
-    final history = StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    // Earlier messages: the filters and the pager stay put at the top; only the
+    // page of messages under them scrolls.
+    final earlier = StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _history,
       builder: (context, snap) {
         Widget list;
-        List<QueryDocumentSnapshot<Map<String, dynamic>>> page = const [];
-        var hasOlder = false;
+        var page = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
         if (snap.hasError) {
           list = Text('${snap.error}', style: t.bodySmall);
         } else if (!snap.hasData) {
           list = const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()));
         } else {
           final docs = snap.data!.docs;
-          hasOlder = docs.length > _page;
-          page = docs.take(_page).toList();
+          page = _jump == PageJump.upTo && docs.length > _page ? docs.sublist(docs.length - _page) : docs;
           if (page.isEmpty) {
             list = Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
@@ -432,13 +457,12 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
             String? month;
             list = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final d in page) ...[
-                if (_monthOf(d.data()) != month) ...[
+                if (_monthOf(d.data()) != month)
                   Padding(
                     padding: EdgeInsets.only(top: month == null ? 0 : 8, bottom: 6),
                     child: Text(month = _monthOf(d.data()),
                         style: t.labelMedium?.copyWith(color: b.textMuted, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
                   ),
-                ],
                 _Bubble(
                   d.data(),
                   key: ValueKey(d.id),
@@ -449,42 +473,34 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
             ]);
           }
         }
-        final first = _older.length * _page + 1;
-        final pager = (page.isEmpty && _older.isEmpty)
-            ? const SizedBox.shrink()
-            : Row(children: [
-                Expanded(
-                  child: FutureBuilder<int?>(
-                    future: _total,
-                    builder: (context, c) => Text(
-                      page.isEmpty
-                          ? ''
-                          : '$first–${first + page.length - 1}${c.data == null ? '' : ' of ${c.data}'} · newest first',
-                      key: const Key('msg-range'),
-                      style: t.bodySmall?.copyWith(color: b.textMuted),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('msg-newer'),
-                  tooltip: 'Newer messages',
-                  onPressed: _older.isEmpty ? null : () => _turnPage(page, older: false),
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                IconButton(
-                  key: const Key('msg-older'),
-                  tooltip: 'Older messages',
-                  onPressed: hasOlder ? () => _turnPage(page, older: true) : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ]);
+        _shown = page;
+        // Until the count arrives, the pager offers the next page when this one is full.
+        final start = _pageNo * _page;
+        final total = _count ?? start + page.length + (page.length == _page ? 1 : 0);
+        final slice = PageSlice<Object?>(page,
+            page: _pageNo, pages: pageCount(total, _page), start: start, total: total, size: _page);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          filters,
-          const SizedBox(height: 10),
-          pager,
-          const SizedBox(height: 6),
-          list,
-          if (hasOlder || _older.isNotEmpty) ...[const SizedBox(height: 4), pager],
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, phone ? 20 : PopupGeometry.gutter, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              filters,
+              if (page.isNotEmpty)
+                PagerBar(slice: slice, noun: 'messages', dense: phone, onPage: _goTo)
+              else
+                const SizedBox(height: 8),
+            ]),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: popupLane(
+              phone,
+              ListView(
+                controller: _historyScroll,
+                padding: EdgeInsets.fromLTRB(20, 12, phone ? 20 : 0, 24),
+                children: [list],
+              ),
+            ),
+          ),
         ]);
       },
     );
@@ -515,15 +531,15 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
       },
     );
 
-    // One scroll view for both tabs, so its scrollbar keeps its lane under the X.
-    Widget body = ListView(
-      controller: _scroll,
-      padding: EdgeInsets.fromLTRB(20, 16, phone ? 20 : 0, 24),
-      children: [_tab == 0 ? compose : history],
-    );
-    if (!phone) {
-      body = Padding(padding: const EdgeInsets.only(right: PopupGeometry.closeInset), child: PopupBody(child: body));
-    }
+    // Each tab has its own scrolling part, with its scrollbar in a lane under the X.
+    Widget body = _tab == 0
+        ? popupLane(
+            phone,
+            ListView(padding: EdgeInsets.fromLTRB(20, 16, phone ? 20 : 0, 24), children: [compose]),
+          )
+        : earlier;
+    body = KeyedSubtree(key: ValueKey('tab-$_tab'), child: body);
+    if (!phone) body = Padding(padding: const EdgeInsets.only(right: PopupGeometry.closeInset), child: body);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       header,
