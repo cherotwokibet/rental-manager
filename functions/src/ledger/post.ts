@@ -110,6 +110,35 @@ export async function reverseEntry(
       : [reversalOf(e, reason, at)]);
 }
 
+/**
+ * One-time repair for bills posted before ledger entries carried a due date: copies it from the
+ * invoice and refreshes the balance. Amounts are never touched. Returns how many entries lacked it.
+ */
+export async function backfillDueDates(db: Firestore, agencyId: string, leaseId: string, dryRun = false) {
+  const a = agency(db, agencyId);
+  const leaseRef = a.collection("leases").doc(leaseId);
+  return db.runTransaction(async (tx) => {
+    const lease = await tx.get(leaseRef);
+    const ledger = await tx.get(leaseRef.collection("ledgerEntries"));
+    const unitRef = a.collection("units").doc(lease.get("unitId"));
+    const unit = await tx.get(unitRef);
+    const missing = ledger.docs.filter((d) => d.get("type") === "invoice" && !d.get("dueDate") && d.get("ref"));
+    const refs = [...new Set(missing.map((d) => d.get("ref") as string))];
+    const invoices = refs.length ? await tx.getAll(...refs.map((r) => a.collection("invoices").doc(r.split("/")[1]))) : [];
+    const dueOf = new Map(invoices.map((i) => [`invoices/${i.id}`, i.get("dueDate") as string | undefined]));
+    const fixes = missing.filter((d) => dueOf.get(d.get("ref")));
+    const balance = project(ledger.docs.map((d) => ({
+      id: d.id, ...(d.data() as NewEntry), ...(fixes.includes(d) ? { dueDate: dueOf.get(d.get("ref")) } : {}),
+    })));
+    if (!dryRun && fixes.length) {
+      for (const d of fixes) tx.update(d.ref, { dueDate: dueOf.get(d.get("ref")) });
+      tx.set(leaseRef, { balance }, { merge: true });
+      if (unit.exists && unit.get("currentLeaseId") === leaseId) tx.set(unitRef, { balance, balanceLeaseId: leaseId }, { merge: true });
+    }
+    return { fixed: fixes.length, balance, before: lease.get("balance") as { totalCents?: number } | undefined };
+  });
+}
+
 /** Rebuild one lease's projection from its ledger (repair tool; should be a no-op). */
 export async function rebuildBalance(db: Firestore, agencyId: string, leaseId: string, unitId: string) {
   await commit(db, agencyId, leaseId, unitId, [], []);

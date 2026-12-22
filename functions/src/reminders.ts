@@ -24,7 +24,11 @@ export async function queueReminders(db: Firestore, now = new Date()): Promise<R
       const terms = termsFromDocs(agency, landlords.get(lease.get("landlordId")) ?? null, lease);
       const due = reminderDue(today, terms.dueDay);
       if (!due) continue;
-      const dueDate = new Date(`${due.period}-${String(terms.dueDay).padStart(2, "0")}T00:00:00Z`)
+      const dueOn = `${due.period}-${String(terms.dueDay).padStart(2, "0")}`;
+      // Nothing they owe was due by then (moved in later, or only a bill due next month): no reminder.
+      const firstDue = lease.get("balance.oldestUnpaidDue") as string | null | undefined;
+      if (firstDue && firstDue > dueOn) continue;
+      const dueDate = new Date(`${dueOn}T00:00:00Z`)
         .toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
       const balance = lease.get("balance.totalCents") ?? 0;
       if (balance <= 0) continue;

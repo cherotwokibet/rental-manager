@@ -598,7 +598,9 @@ class _UnitRow extends StatelessWidget {
       u.status == 'notice' && u.moveOutDate != null
           ? 'Moving out ${friendlyDay(u.moveOutDate!)}'
           : owing
-          ? 'Owing · ${u.balance.ageing(DateTime.now()).label.toLowerCase()} late'
+          ? (u.balance.ageing(DateTime.now()) == Ageing.current
+                ? 'Owing · not late yet'
+                : 'Owing · ${u.balance.ageing(DateTime.now()).label.toLowerCase()} late')
           : u.statusLabel,
     ].join(' · ');
     return InkWell(

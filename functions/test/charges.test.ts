@@ -76,3 +76,13 @@ test("new charge type names", () => {
   assert.throws(() => chargeTypeName("x"), /Type a name/);
   assert.throws(() => chargeTypeName("Deposit top-up"), /own place/);
 });
+
+test("late fee on a move-in bill waits for its own due date and grace days", async () => {
+  const { billPenaltyDate } = await import("../src/domain/charges");
+  const terms = { dueDay: 10, penalty: { graceDays: 2 } };
+  assert.equal(billPenaltyDate("2026-12", terms), "2026-12-13");
+  assert.equal(billPenaltyDate("2026-12", terms, "2026-12-10"), "2026-12-13");
+  assert.equal(billPenaltyDate("2026-12", terms, "2026-12-23"), "2026-12-26", "moved in after the due day");
+  assert.equal(billPenaltyDate("2026-12", terms, "2026-12-30"), "2027-01-02", "grace runs into the next month");
+  assert.equal(billPenaltyDate("2026-12", terms, "2026-12-01"), "2026-12-13", "moved in before it: the usual date");
+});
