@@ -6,7 +6,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 
-import 'board.dart';
+// Office screens come as their own download (see OfficeHome), so the tenant and caretaker app
+// stays small and only fetches them when office staff sign in there.
+import 'board.dart' deferred as office;
 import 'demo_pass.dart';
 import 'demo_sign_in.dart';
 import 'caretaker.dart';
@@ -32,7 +34,7 @@ const officeOnly = appKind == 'office';
 const residentOnly = appKind == 'resident';
 const tenantOnly = appKind == 'tenant';
 const caretakerOnly = appKind == 'caretaker';
-/// Any of the public apps: never the office screens.
+/// Any of the public apps: no office screens for office staff there.
 const publicApp = residentOnly || tenantOnly || caretakerOnly;
 
 /// The public apps' addresses, shown to anyone who opens the wrong one.
@@ -155,13 +157,19 @@ class _RoleHomeState extends State<RoleHome> {
     final staff = c['role'] == 'admin' || c['role'] == 'accounts';
     // Demo passes and "Sign in as" open tenant and caretaker screens inside the office, on purpose.
     final demo = c['demoAsBy'] is String || PassInfo.isPass(c);
-    if (publicApp && staff) return const WrongAppPage(WrongApp.staffOnPublicApp);
+    // Office staff (admin, accounts) may also use the office on the tenant and caretaker app's link,
+    // as well as on the private office link. The tenant-only and caretaker-only apps still turn them away.
+    final staffHere = residentOnly && staff && !PassInfo.isPass(c);
+    if (publicApp && staff && !staffHere) return const WrongAppPage(WrongApp.staffOnPublicApp);
     if (officeOnly && !staff && !demo) return const WrongAppPage(WrongApp.residentOnOffice);
     if (tenantOnly && c['role'] == 'caretaker') return const WrongAppPage(WrongApp.caretakerOnTenantApp);
     if (caretakerOnly && c['role'] != 'caretaker') return const WrongAppPage(WrongApp.tenantOnCaretakerApp);
     return switch (c['role']) {
-          // Never in a public app's download (a constant, so the office code is left out).
-          'admin' || 'accounts' when !publicApp => BoardScreen(
+          // Never in the tenant-only or caretaker-only download (constants, so the office code is
+          // left out there). On the tenant and caretaker app it is a separate part, fetched only
+          // when office staff sign in.
+          'admin' || 'accounts' when !publicApp || staffHere => OfficeHome(
+              key: ValueKey('office-$agency'),
               agencyId: agency,
               passOwner: c['passOwner'] == true && !PassInfo.isPass(c),
               manageUsers: c['role'] == 'admin' && !PassInfo.isPass(c),
@@ -192,6 +200,45 @@ class _RoleHomeState extends State<RoleHome> {
             ),
         };
   }
+}
+
+/// The office (BoardScreen), loaded as a separate part of the download.
+class OfficeHome extends StatefulWidget {
+  final String agencyId;
+  final bool passOwner, manageUsers, isAdmin;
+  const OfficeHome({super.key, required this.agencyId, this.passOwner = false, this.manageUsers = false, this.isAdmin = false});
+  @override
+  State<OfficeHome> createState() => _OfficeHomeState();
+}
+
+class _OfficeHomeState extends State<OfficeHome> {
+  late Future<void> _loaded = office.loadLibrary();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+        future: _loaded,
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return Scaffold(
+              body: Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('The office screens did not load. Check your connection.'),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: () => setState(() => _loaded = office.loadLibrary()), child: const Text('Try again')),
+                ]),
+              ),
+            );
+          }
+          if (snap.connectionState != ConnectionState.done) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          }
+          return office.BoardScreen(
+              agencyId: widget.agencyId,
+              passOwner: widget.passOwner,
+              manageUsers: widget.manageUsers,
+              isAdmin: widget.isAdmin);
+        },
+      );
 }
 
 enum WrongApp { staffOnPublicApp, residentOnOffice, caretakerOnTenantApp, tenantOnCaretakerApp }
