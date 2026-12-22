@@ -38,10 +38,13 @@ export async function findTenancies(db: Firestore, verifiedPhone: string): Promi
  */
 export async function claimTenancy(
   db: Firestore, auth: Auth, uid: string, verifiedPhone: string | undefined, currentRole: string | undefined, leaseId?: string,
-): Promise<{ status: "linked"; choice: TenancyChoice } | { status: "choose"; choices: TenancyChoice[] }> {
-  if (!verifiedPhone) throw new TenancyError("Sign in with your phone number first");
+  opts: { email?: string; list?: boolean } = {},
+): Promise<{ status: "linked"; choice: TenancyChoice } | { status: "choose" | "list"; choices: TenancyChoice[] }> {
+  if (!verifiedPhone && !opts.email) throw new TenancyError("Sign in with your phone number first");
   if (currentRole && currentRole !== "tenant") throw new TenancyError("This account is a staff account");
-  const choices = await findTenancies(db, verifiedPhone);
+  // A person renting several units has one tenant record, so their phone or email finds them all.
+  const choices = verifiedPhone ? await findTenancies(db, verifiedPhone) : await findTenanciesByEmail(db, opts.email!.toLowerCase());
+  if (opts.list) return { status: "list", choices };
   if (!choices.length) {
     throw new TenancyError("We could not find a current tenancy for this number. Ask the agency office to check the phone number they have for you.");
   }

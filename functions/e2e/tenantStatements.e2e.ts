@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -57,11 +61,11 @@ test("setup: a unit let to Wanjiru, who pays part and moves out, then let to Oti
   const { landlordId } = await call("admin", "saveAgencyLandlord", { name: `Stmt Test ${stamp}`, paybill: PAYBILL });
   const { propertyId } = await call("admin", "saveAgencyProperty", { name: `Stmt Court ${stamp}`, landlordId, prefix: PREFIX });
   await call("admin", "addPropertyUnits", { propertyId, units: [{ code: UNIT, rentKes: "10000", depositKes: "10000" }] });
-  await call("admin", "letUnit", { unitId: UNIT, tenantName: "Wanjiru Kamau", phone: "0712000111", rentKes: 10000, depositKes: 10000, startDate: "2026-11-01" });
+  await call("admin", "letUnit", { unitId: UNIT, tenantName: "Wanjiru Kamau", phone: tel("0111"), rentKes: 10000, depositKes: 10000, startDate: "2026-11-01" });
   assert.equal((await pay(`ST${stamp}A`, UNIT, 13000)).status, 200);
   await call("admin", "updateUnitStatus", { unitId: UNIT, to: "notice", moveOutDate: today });
   await call("admin", "updateUnitStatus", { unitId: UNIT, to: "vacant" });
-  await call("admin", "letUnit", { unitId: UNIT, tenantName: "Otieno Ouma", phone: "0712000222", rentKes: 11000, depositKes: 11000, startDate: today });
+  await call("admin", "letUnit", { unitId: UNIT, tenantName: "Otieno Ouma", phone: tel("0222"), rentKes: 11000, depositKes: 11000, startDate: today });
 });
 
 test("the office lists both tenancies, current first", async () => {

@@ -12,6 +12,10 @@ import { issueNotice } from "../src/tenancyNotices";
 import { myAgreements, openAgreement, saveAgreement } from "../src/agreements";
 import { mockSms } from "../src/sms/mock";
 import { mockEmail } from "../src/email";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager", storageBucket: "demo-rental-manager.appspot.com" });
@@ -55,8 +59,8 @@ test("setup: landlord, building, caretaker, a KES 12,000 unit and a KES 2,000 un
   const { landlordId } = await call("saveAgencyLandlord", { name: `Notice Test ${stamp}`, paybill: `7${stamp}`.slice(0, 7) });
   propertyId = (await call("saveAgencyProperty", { name: `Notice Court ${stamp}`, landlordId, prefix: PREFIX })).propertyId;
   await call("addPropertyUnits", { propertyId, units: [{ code: UNIT, rentKes: "12000", depositKes: "12000" }, { code: CHEAP, rentKes: "2000", depositKes: "2000" }] });
-  await call("letUnit", { unitId: UNIT, tenantName: "Achieng Otieno", phone: "0712000222", email: "achieng@example.com", rentKes: 12000, depositKes: 12000, startDate: "2026-10-01" });
-  await call("letUnit", { unitId: CHEAP, tenantName: "Juma Ali", phone: "0712000333", rentKes: 2000, depositKes: 2000, startDate: "2026-10-01" });
+  await call("letUnit", { unitId: UNIT, tenantName: "Achieng Otieno", phone: tel("0222"), email: `achieng.${RUN}@example.com`, rentKes: 12000, depositKes: 12000, startDate: "2026-10-01" });
+  await call("letUnit", { unitId: CHEAP, tenantName: "Juma Ali", phone: tel("0333"), rentKes: 2000, depositKes: 2000, startDate: "2026-10-01" });
   const inv = await call("inviteAgencyUser", { name: `Caretaker ${stamp}`, phone: `07${stamp}55`.slice(0, 10), role: "caretaker", propertyIds: [propertyId] });
   caretakerUid = inv.uid ?? inv.member?.uid ?? (await A.collection("members").where("name", "==", `Caretaker ${stamp}`).get()).docs[0].id;
   assert.ok(caretakerUid);

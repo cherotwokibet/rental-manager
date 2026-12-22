@@ -9,6 +9,10 @@ import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -280,15 +284,15 @@ test("let a vacant unit: lease, move-in bill, listing down, no double rent", asy
   await call("publishUnitListing", { unitId: v.id });
   await assert.rejects(call("letUnit", { unitId: v.id, tenantName: "New Tenant (demo)", phone: "020 123", rentKes: 7000, startDate: "2026-12-17" }), /Kenyan mobile/);
   const r = await call("letUnit", {
-    unitId: v.id, tenantName: "New Tenant (demo)", phone: "0712 000 111", rentKes: 7000, depositKes: 7000, startDate: "2026-12-17",
+    unitId: v.id, tenantName: "New Tenant (demo)", phone: tel("0111"), rentKes: 7000, depositKes: 7000, startDate: "2026-12-17",
   });
   const u = await unit(v.id);
   assert.equal(u.status, "occupied");
   assert.equal(u.currentLeaseId, r.leaseId);
   assert.equal(u.listing.live, false);
   assert.equal(u.balance.totalCents, 700_000 + 338_700); // deposit + 15/31 of 7,000
-  assert.equal((await A.collection("tenants").doc(r.tenantId).get()).get("phones")[0], "254712000111");
-  await assert.rejects(call("letUnit", { unitId: v.id, tenantName: "X", phone: "0712000112", rentKes: 1, startDate: "2026-12-20" }), /Only a vacant unit/);
+  assert.equal((await A.collection("tenants").doc(r.tenantId).get()).get("phones")[0], `254${tel("0111").slice(1)}`);
+  await assert.rejects(call("letUnit", { unitId: v.id, tenantName: "X", phone: tel("0112"), rentKes: 1, startDate: "2026-12-20" }), /Only a vacant unit/);
 
   // December is on the move-in bill, so the monthly run skips it; January bills full rent.
   await call("demoRunInvoicing", { period: "2026-12" });

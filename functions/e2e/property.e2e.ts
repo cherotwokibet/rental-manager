@@ -6,6 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -75,7 +79,7 @@ test("renaming the building and landlord updates the units; asking rent edits", 
 });
 
 test("a let unit cannot be removed; a never-used one is deleted; one with history is archived", async () => {
-  await call("letUnit", { unitId: `${PREFIX}-B2`, tenantName: "Test Tenant", phone: "0712345678", rentKes: 12000, depositKes: 12000, startDate: new Date().toISOString().slice(0, 10) }, admin);
+  await call("letUnit", { unitId: `${PREFIX}-B2`, tenantName: "Test Tenant", phone: tel("5678"), rentKes: 12000, depositKes: 12000, startDate: new Date().toISOString().slice(0, 10) }, admin);
   await assert.rejects(call("removeAgencyUnit", { unitId: `${PREFIX}-B2` }, admin), /has a tenant/);
   await assert.rejects(call("archiveAgencyProperty", { propertyId }, admin), /still has a tenant/);
   assert.deepEqual(await call("removeAgencyUnit", { unitId: `${PREFIX}-B10` }, admin), { deleted: [`${PREFIX}-B10`], archived: [] });
