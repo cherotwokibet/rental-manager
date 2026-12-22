@@ -151,10 +151,18 @@ class _UnitsBoardViewState extends State<UnitsBoardView> {
             [
               for (final x in buildings.values)
                 BuildingChoice(
-                    id: x.id, name: x.name, landlord: x.landlord, detail: '${x.units.length} units', trailing: x.owed > 0 ? kes(x.owed) : null),
+                  id: x.id,
+                  name: x.name,
+                  landlord: x.landlord,
+                  detail: '${x.units.length} units',
+                  trailing: x.owed > 0 ? kes(x.owed) : null,
+                  rank: x.owed,
+                  unitCodes: [for (final u in x.units) u.code],
+                ),
             ],
             _property,
-            allDetail: '${buildings.length} buildings · ${all.length} units');
+            allDetail: '${buildings.length} buildings · ${all.length} units',
+            rankLabel: 'Most owed');
         if (picked != null) setState(() => _property = picked.isEmpty ? null : picked);
       },
       filter: _filter,
