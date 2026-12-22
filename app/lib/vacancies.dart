@@ -264,6 +264,30 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
     if (!ok && mounted) setState(() => _same = null);
   }
 
+  String _typed() => [_name, _phone, _email, _id].map((c) => c.text.trim().toLowerCase()).join('|');
+  String? _clashedWith;
+  /// Changing the name or details that clashed turns "Let unit" back on.
+  void _detailsChanged() {
+    if (_clash != null && _typed() != _clashedWith) setState(() => _clash = null);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in [_name, _phone, _email, _id]) {
+      c.addListener(_detailsChanged);
+    }
+    widget.agency.collection('units').doc(widget.unitId).get().then((u) {
+      if (mounted && _charges.lines.isEmpty) _charges.load(u.data()?['charges']);
+    });
+  }
+
+  @override
+  void dispose() {
+    _charges.dispose();
+    super.dispose();
+  }
+
   Future<bool> _save({bool takeFromFormer = false}) async {
     setState(() {
       _busy = true;
@@ -293,6 +317,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
       return true;
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
+      _clashedWith = _typed();
       setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
       return false;
     } finally {
@@ -352,6 +377,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                   busy: _busy,
                   onSamePerson: _sameFromClash,
                   onDifferentPerson: () => _save(takeFromFormer: true),
+                  actionLabel: 'Let unit',
                 ),
             ],
             FieldRow(children: [
@@ -403,7 +429,11 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy || _searching ? null : () => _save(), child: const Text('Let unit')),
+        // Off while the details are another tenant's: "Same person" (when the names match) or new details.
+        FilledButton(
+            key: const Key('let-unit-save'),
+            onPressed: _busy || _searching || _clash != null ? null : () => _save(),
+            child: const Text('Let unit')),
       ],
     );
   }

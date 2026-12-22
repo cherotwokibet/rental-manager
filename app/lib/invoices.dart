@@ -674,6 +674,16 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
   void initState() {
     super.initState();
     _load();
+    // Changing the details that clashed turns Save back on.
+    for (final c in [_phone, _email]) {
+      c.addListener(_detailsChanged);
+    }
+  }
+
+  String _typed() => '${_phone.text.trim()}|${_email.text.trim().toLowerCase()}';
+  String? _clashedWith;
+  void _detailsChanged() {
+    if (_clash != null && _typed() != _clashedWith) setState(() => _clash = null);
   }
 
   Future<void> _load() async {
@@ -715,6 +725,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
               : 'Contact details saved for ${widget.unitId}.')));
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
+      _clashedWith = _typed();
       setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -781,7 +792,11 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy || !_loaded ? null : () => _save(), child: const Text('Save')),
+        // Off while the details are another tenant's: nothing could be saved.
+        FilledButton(
+            key: const Key('contact-save'),
+            onPressed: _busy || !_loaded || _clash != null ? null : () => _save(),
+            child: const Text('Save')),
       ],
     );
   }

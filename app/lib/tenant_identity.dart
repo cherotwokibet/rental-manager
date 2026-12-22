@@ -56,7 +56,10 @@ class ClashPanel extends StatelessWidget {
   final void Function(Clash)? onSamePerson;
   final VoidCallback? onDifferentPerson;
   final bool busy;
-  const ClashPanel({super.key, required this.info, this.onSamePerson, this.onDifferentPerson, this.busy = false});
+  /// The dialog's button that stays off until the details change, e.g. "Save".
+  final String actionLabel;
+  const ClashPanel(
+      {super.key, required this.info, this.onSamePerson, this.onDifferentPerson, this.busy = false, this.actionLabel = 'Save'});
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +100,9 @@ class ClashPanel extends StatelessWidget {
           key: const Key('clash-advice'),
           style: t.bodySmall,
         ),
+        const SizedBox(height: 4),
+        Text('$actionLabel stays off until you change these details.',
+            key: const Key('clash-blocked'), style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
         if (one != null && ((canBeSame && onSamePerson != null) || (info.canTakeFromFormer && onDifferentPerson != null))) ...[
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
