@@ -141,6 +141,9 @@ if [ "$TEMPLATE" = no ]; then
 fi
 node tools/import-pilot/lib/tools/import-pilot/src/demo-emails.js template
 node tools/import-pilot/lib/tools/import-pilot/src/demo-inbox.js template
+# Older tenant records get the keys the duplicate checks use (safe to run again); lists shared details.
+node tools/import-pilot/lib/tools/import-pilot/src/backfill-tenant-keys.js demo
+node tools/import-pilot/lib/tools/import-pilot/src/backfill-tenant-keys.js template
 # This month's rent on the sample data (the daily invoice-day job keeps it current after that), so a new pass opens on a live month.
 (cd functions && node -e '
   const {initializeApp}=require("firebase-admin/app");const {getFirestore}=require("firebase-admin/firestore");

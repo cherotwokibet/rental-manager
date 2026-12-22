@@ -7,6 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -55,7 +59,7 @@ test("setup: a landlord, a building and one unit let to Wanjiru", async () => {
   const { landlordId } = await call("saveAgencyLandlord", { name: `Past Test ${stamp}`, paybill: PAYBILL });
   const { propertyId } = await call("saveAgencyProperty", { name: `Past Court ${stamp}`, landlordId, prefix: PREFIX });
   await call("addPropertyUnits", { propertyId, units: [{ code: UNIT, rentKes: "10000", depositKes: "10000" }] });
-  await call("letUnit", { unitId: UNIT, tenantName: "Wanjiru Kamau", phone: "0712000111", rentKes: 10000, depositKes: 10000, startDate: "2026-11-01" });
+  await call("letUnit", { unitId: UNIT, tenantName: "Wanjiru Kamau", phone: tel("0111"), rentKes: 10000, depositKes: 10000, startDate: "2026-11-01" });
   const l = await lease(`${UNIT}-L1`);
   assert.equal(l.get("tenantName"), "Wanjiru Kamau");
   assert.equal(l.get("balance.totalCents"), 2_000_000); // deposit + November rent
@@ -79,7 +83,7 @@ test("she pays part, gives notice and moves out: the tenancy is closed, not lost
 });
 
 test("the unit is let to Otieno; what Wanjiru owes stays on her tenancy", async () => {
-  await call("letUnit", { unitId: UNIT, tenantName: "Otieno Ouma", phone: "0712000222", rentKes: 11000, depositKes: 11000, startDate: today });
+  await call("letUnit", { unitId: UNIT, tenantName: "Otieno Ouma", phone: tel("0222"), rentKes: 11000, depositKes: 11000, startDate: today });
   const u = await A.collection("units").doc(UNIT).get();
   assert.equal(u.get("currentLeaseId"), `${UNIT}-L2`);
   assert.equal((await lease(`${UNIT}-L1`)).get("balance.totalCents"), 700_000);

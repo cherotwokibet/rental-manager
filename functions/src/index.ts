@@ -54,6 +54,8 @@ import { answerComplaint, fileComplaint, tenantComplaintAction } from "./complai
 import { ComplaintError } from "./domain/complaints";
 import { acknowledgeNotice, closeNotice, issueNotice, NoticeError as TenancyNoticeError, recordService } from "./tenancyNotices";
 import { AgreementError, makeTenancyDraft, myAgreements, openAgreement, saveAgreement, updateAgreement } from "./agreements";
+import { ContactClashError, joinTenantRecords, searchTenants, TenantJoinError } from "./tenantIdentity";
+import { canTakeFromFormer } from "./domain/tenantIdentity";
 import { deliverInvoice, InvoiceSettingError, isMonthlyInvoice, issueInvoices, runInvoiceDay, sendTenantMessage, sendTenantSms, Senders, setInvoiceDay, setTenantContact } from "./tenantInvoices";
 
 initializeApp();
@@ -328,7 +330,7 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, tenantId, takeFromFormer } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
@@ -336,11 +338,12 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   return startLease(db, listingSink(), agencyId, String(unitId), {
     charges,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
+    tenantId: tenantId ? String(tenantId) : null, takeFromFormer: takeFromFormer === true,
     rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
     startDate: String(startDate ?? ""), endDate: endDate ? String(endDate) : null,
   }, uid).catch((e) => {
     if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
-    throw e;
+    return clashErr(e);
   });
 });
 
@@ -463,10 +466,12 @@ export const addRepairCost = onCall({ region: REGION }, async (req) => {
 /** After phone sign-in: link the account to the tenant's current lease (tenant claims). */
 export const linkMyTenancy = onCall({ region: REGION }, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first");
-  const t = req.auth.token as { phone_number?: string; role?: string; firebase?: { sign_in_provider?: string } };
-  // Only a number Firebase verified by SMS counts.
+  const t = req.auth.token as { phone_number?: string; email?: string; role?: string; firebase?: { sign_in_provider?: string } };
+  // Only a number Firebase verified by SMS counts; or the tenancy email, whose password came by a link sent to it.
   const phone = t.firebase?.sign_in_provider === "phone" ? t.phone_number : undefined;
-  return claimTenancy(db, getAuth(), req.auth.uid, phone, t.role, req.data?.leaseId ? String(req.data.leaseId) : undefined)
+  const email = !phone && t.firebase?.sign_in_provider === "password" && t.role === "tenant" ? t.email : undefined;
+  return claimTenancy(db, getAuth(), req.auth.uid, phone, t.role, req.data?.leaseId ? String(req.data.leaseId) : undefined,
+    { email, list: req.data?.list === true })
     .catch((e) => { if (e instanceof TenancyError) throw new HttpsError("failed-precondition", e.message); throw e; });
 });
 
@@ -581,7 +586,17 @@ export const sendNotice = onCall({ region: REGION, secrets: [atApiKey] }, async 
 function senders(): Senders {
   return { bucket: getStorage().bucket(), sms: smsProvider(), email: emailProvider() };
 }
+/** Someone else's phone, email or ID number: the app shows who, and offers "Same person". */
+const clashErr = (e: unknown): never => {
+  if (e instanceof ContactClashError) {
+    throw new HttpsError("already-exists", e.message, { clashes: e.clashes, canTakeFromFormer: canTakeFromFormer(e.clashes) });
+  }
+  if (e instanceof TenantJoinError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
 const invoiceErr = (e: unknown): never => {
+  if (e instanceof ContactClashError || e instanceof TenantJoinError) clashErr(e);
   if (e instanceof InvoiceSettingError) throw new HttpsError("failed-precondition", e.message);
   throw e;
 };
@@ -615,9 +630,24 @@ export const resendInvoice = onCall({ region: REGION, secrets: [atApiKey] }, asy
 
 /** Office: a tenant's phone number and email address. */
 export const updateTenantContact = onCall({ region: REGION }, async (req) => {
-  const { agencyId, leaseId, phone, email } = req.data ?? {};
+  const { agencyId, leaseId, phone, email, takeFromFormer } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  return setTenantContact(db, agencyId, String(leaseId), { phone, email }, uid, getAuth()).catch(invoiceErr);
+  return setTenantContact(db, agencyId, String(leaseId), { phone, email, takeFromFormer }, uid, getAuth()).catch(invoiceErr);
+});
+
+/** Office: "Same person". A tenancy joins another tenant record, so one person has one record for all their units. */
+export const joinTenants = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, intoTenantId } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  if (!leaseId || !intoTenantId) throw new HttpsError("invalid-argument", "leaseId and intoTenantId are needed");
+  return joinTenantRecords(db, getAuth(), agencyId, String(leaseId), String(intoTenantId), uid).catch(clashErr);
+});
+
+/** Office: tenants (current or former) whose name, phone, email or ID number match, for "Same person" when letting a unit. */
+export const findTenants = onCall({ region: REGION }, async (req) => {
+  const { agencyId, q } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin", "accounts"]);
+  return { tenants: await searchTenants(db, agencyId, String(q ?? "")) };
 });
 
 /** Office: one SMS to the tenants picked (by lease), with {name}, {unit}, {balance}, {paybill} filled in. */
