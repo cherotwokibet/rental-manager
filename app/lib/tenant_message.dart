@@ -570,6 +570,7 @@ class _Bubble extends StatelessWidget {
       'notice' => 'Building notice',
       'tenancy_notice' => 'Tenancy notice',
       'deposit' => 'Deposit',
+      'tenancy_terms' => 'Rent or lease change',
       'tenant_statement' => 'Statement',
       'due_soon' => 'Reminder: due in 3 days',
       'overdue_1' => 'Reminder: 1 day overdue',

@@ -3,6 +3,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
 import type { Invoice } from "./domain/types";
+import { rentFor } from "./domain/rent";
 import { LeaseCharge, monthlyLines, termsFromDocs } from "./domain/charges";
 
 export async function generateInvoices(
@@ -23,7 +24,7 @@ export async function generateInvoices(
     const leases = await q.get();
     let made = 0;
     for (const l of leases.docs) {
-      const rent = l.get("rentCents") as number;
+      const rent = rentFor({ rentCents: l.get("rentCents"), rentSteps: l.get("rentSteps") }, period);
       if (!rent) continue;
       // A new lease's first month is on its move-in bill.
       if (l.get("billFrom") && period < l.get("billFrom")) continue;

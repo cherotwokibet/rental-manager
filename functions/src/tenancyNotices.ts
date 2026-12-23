@@ -63,7 +63,7 @@ export async function issueNotice(db: Firestore, s: Senders, agencyId: string, i
   const { lease, unit, tenant, landlord, agency } = c;
   if (lease.get("status") === "ended") throw new NoticeError("This tenancy has ended");
   const today = input.today ?? nairobiDate(new Date());
-  const regime = regimeFor({ use: unit.get("use") }, { rentCents: lease.get("rentCents") ?? 0, startDate: lease.get("startDate"), endDate: lease.get("endDate") });
+  const regime = regimeFor({ use: unit.get("use") }, { rentCents: lease.get("rentCents") ?? 0, startDate: lease.get("termStart") ?? lease.get("startDate"), endDate: lease.get("endDate") });
 
   const ins = (input.instruction ?? {}) as Record<string, unknown>;
   const how = String(ins.how ?? "");

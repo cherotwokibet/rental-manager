@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
-import 'ui/date_picker.dart' show formatMonth, formatDay;
+import 'ui/date_picker.dart' show formatMonth, formatDay, isoDay;
 import 'ui/format.dart';
 import 'ui/theme.dart';
 import 'ui/resident_shell.dart';
@@ -129,7 +129,10 @@ class _Overview extends StatelessWidget {
         if (!snap.hasData) return const Center(child: CircularProgressIndicator());
         final lease = snap.data!.data() ?? {};
         final b = Balance.fromMap((lease['balance'] as Map?)?.cast<String, dynamic>());
-        final rentCents = (lease['rentCents'] as num?)?.toInt();
+        final now = DateTime.now();
+        // Next month's rent, which a change may already have set.
+        final rentCents = rentFor(lease, isoDay(DateTime.utc(now.year, now.month + 1)).substring(0, 7));
+        final change = lease['nextRentFrom'] as String?;
         return FutureBuilder<Map<String, dynamic>>(
           future: home._pay,
           builder: (context, ps) {
@@ -184,6 +187,15 @@ class _Overview extends StatelessWidget {
               children: [
                 _MyUnits(home: home),
                 TenantNoticeCard(agency: home.agency, leaseId: home.widget.leaseId),
+                if (change != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Panel(
+                      title: 'Your rent changes from ${formatMonth(change)}',
+                      subtitle: '${kes((lease['rentCents'] as num).toInt())} a month until then, ${kes(rentFor(lease, change))} a month after.',
+                      child: const SizedBox.shrink(),
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (context, c) {
                     if (c.maxWidth < 820) {

@@ -46,7 +46,7 @@ export async function changeUnitStatus(
       }
       Object.assign(update, {
         currentLeaseId: null, tenantName: null, moveOutDate: null, vacantSince: today,
-        lastLeaseId: leaseEnded, balance: FieldValue.delete(), balanceLeaseId: null,
+        lastLeaseId: leaseEnded, balance: FieldValue.delete(), balanceLeaseId: null, nextRent: FieldValue.delete(),
       });
     }
     if (to === "vacant" && from !== "repair" && !isMoveOut(from, to)) update.vacantSince = today;

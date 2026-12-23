@@ -5,7 +5,7 @@ import { billText, noticeText, receiptText, shortDate } from "./domain/alerts";
 import { firstName } from "./domain/reminders";
 import type { SmsProvider } from "./reminders";
 
-async function tenantOf(a: DocumentReference, leaseId: string) {
+export async function tenantOf(a: DocumentReference, leaseId: string) {
   const lease = await a.collection("leases").doc(leaseId).get();
   if (!lease.exists) return null;
   const tenant = await a.collection("tenants").doc(lease.get("tenantId")).get();

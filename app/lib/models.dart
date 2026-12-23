@@ -14,6 +14,15 @@ String kes(int cents) {
   return '${neg ? '-' : ''}KES $whole${frac == 0 ? '' : '.${frac.toString().padLeft(2, '0')}'}';
 }
 
+/// A lease's rent for a month's bill. Same rule as the server's rentFor (functions/src/domain/rent.ts).
+int rentFor(Map<String, dynamic> lease, String period) {
+  final steps = [for (final s in (lease['rentSteps'] as List? ?? const [])) (s as Map)]
+    ..sort((a, b) => '${a['from']}'.compareTo('${b['from']}'));
+  final started = steps.where((s) => '${s['from']}'.compareTo(period) <= 0);
+  final cents = started.isNotEmpty ? started.last['rentCents'] : (steps.isNotEmpty ? steps.first['wasCents'] : lease['rentCents']);
+  return (cents as num?)?.toInt() ?? 0;
+}
+
 enum Ageing { credit, clear, current, d1to30, d31to60, d60plus }
 
 extension AgeingLabel on Ageing {
@@ -65,6 +74,8 @@ class Unit {
   final Balance balance;
   /// The open breach notice or notice to vacate: {id, stage (remedy|vacate|court), by, issuedOn}.
   final Map<String, dynamic>? legalNotice;
+  /// A change of rent waiting for its month: {from (YYYY-MM), rentCents}.
+  final Map<String, dynamic>? nextRent;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : code = d.id,
         label = d.data()?['label'] ?? d.id,
@@ -82,7 +93,8 @@ class Unit {
         baseRentCents = (d.data()?['baseRentCents'] as num?)?.toInt() ?? 0,
         depositCents = (d.data()?['depositCents'] as num?)?.toInt(),
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>()),
-        legalNotice = (d.data()?['legalNotice'] as Map?)?.cast<String, dynamic>();
+        legalNotice = (d.data()?['legalNotice'] as Map?)?.cast<String, dynamic>(),
+        nextRent = (d.data()?['nextRent'] as Map?)?.cast<String, dynamic>();
 
   /// A unit built in code (previews and tests).
   const Unit({
@@ -103,6 +115,7 @@ class Unit {
     this.depositCents,
     this.balance = const Balance(0, 0, 0, null),
     this.legalNotice,
+    this.nextRent,
   });
 
   /// A tenant is in the unit (including one who has given notice).

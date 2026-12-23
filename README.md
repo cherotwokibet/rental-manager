@@ -450,6 +450,22 @@ Code: `functions/src/domain/payouts.ts`, `functions/src/domain/checks.ts`, `func
 `functions/src/checks.ts`, `app/lib/expenses.dart`, `app/lib/checks.dart`. Check with `cd functions && npm run e2e:payouts`
 (on fresh emulator data from `scripts/demo.sh`).
 
+## Changing the rent and renewing a lease
+
+- **Change the rent** (unit page, More) sets a sitting tenant's rent from a chosen month
+  (`changeTenancyTerms`). The month must not be billed yet. `lease.rentSteps` keeps each change, so
+  `rentFor` (`domain/rent.ts`) bills every month at its own rent; the daily invoice run also puts a new
+  rent on the lease and unit when its month comes (`startDueRents`). Until then it can be cancelled.
+- A higher rent with short notice is saved only after the office confirms it is settled: 30 days for
+  homes (our own guide, not a fixed legal period), two months and the prescribed form for business
+  premises (Cap 301 s.4), Tribunal approval at KES 2,500 or less (Rent Restriction Act), and any
+  increase inside a fixed term.
+- **Renew** (unit page, or Leases ending soon) sets a new end date or month to month, with a new rent if
+  wanted. `lease.termStart` is the first day of the present term.
+- The tenant is told by SMS and sees a coming change on their Home. `leaseChanges` keeps who changed what.
+
+Check: `cd functions && npm run e2e:terms` (Firestore emulator only).
+
 ## Putting payments right
 
 - **Record payment** (unit page, or a past tenancy): cash, bank or an M-Pesa message typed in by the
