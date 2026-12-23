@@ -302,7 +302,8 @@ class _BalanceCard extends StatelessWidget {
     String? dueLine;
     var overdue = false;
     if (owes && b.oldestUnpaidPeriod != null) {
-      final due = dueDateOf(b.oldestUnpaidPeriod!, dueDay);
+      // The bill's own date: a move-in bill is due on moving in, not on that month's usual day.
+      final due = b.oldestUnpaidDue != null ? DateTime.parse(b.oldestUnpaidDue!) : dueDateOf(b.oldestUnpaidPeriod!, dueDay);
       final n = daysFromToday(due);
       overdue = n < 0;
       final day = due.year == DateTime.now().year ? weekdayDay(due) : formatDay(due);

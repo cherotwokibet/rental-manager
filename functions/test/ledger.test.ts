@@ -53,6 +53,26 @@ test("FIFO allocation and ageing", () => {
   assert.equal(ageing(project(entries), "2026-11-20"), "31-60");
 });
 
+test("a move-in bill is late only after its own due date, not that month's usual day", () => {
+  const movein = invoiceEntries({
+    id: "KS-7-L2-movein", leaseId: "L", unitId: "KS-7", landlordId: "l", period: "2026-12", issuedAt: "2026-12-22T21:05:00.000Z",
+    dueDate: "2026-12-23", source: "manual", totalCents: 2_580_600,
+    lines: [{ account: "rent", amountCents: 580_600, description: "" }, { account: "deposit", amountCents: 2_000_000, description: "" }],
+  }).map((x, i) => ({ id: `m${i}`, ...x }));
+  const p = project(movein);
+  assert.equal(p.oldestUnpaidDue, "2026-12-23");
+  assert.equal(ageing(p, "2026-12-23"), "current");
+  assert.equal(ageing(p, "2026-12-24"), "1-30");
+  // An older balance with no bill behind it still counts from its own month.
+  const older = project([...movein, e({ type: "opening_balance", amountCents: 100, period: "2026-10" })]);
+  assert.deepEqual([older.oldestUnpaidPeriod, older.oldestUnpaidDue], ["2026-10", null]);
+  // Paid off: the next unpaid bill's date takes over, then none.
+  const next = e({ amountCents: 2_000_000, period: "2027-01", dueDate: "2027-01-10" });
+  const paid = [...movein, next, e({ type: "payment", amountCents: -580_600 }), e({ type: "payment", account: "deposit", amountCents: -2_000_000 })];
+  assert.equal(project(paid).oldestUnpaidDue, "2027-01-10");
+  assert.equal(project([...paid, e({ type: "payment", amountCents: -2_000_000 })]).oldestUnpaidDue, null);
+});
+
 test("invoice lines must add up; payments must be positive", () => {
   assert.throws(() => invoiceEntries({
     id: "i", leaseId: "L", unitId: "u", landlordId: "l", period: "2026-11", issuedAt: "x", dueDate: "x",

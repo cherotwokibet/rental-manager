@@ -23,7 +23,7 @@ export function invoiceEntries(inv: Invoice): Omit<LedgerEntry, "id">[] {
   return inv.lines.map((l) => ({
     leaseId: inv.leaseId, unitId: inv.unitId, landlordId: inv.landlordId,
     type: "invoice", account: l.account, amountCents: l.amountCents,
-    period: inv.period, effectiveAt: inv.issuedAt, ref: `invoices/${inv.id}`,
+    period: inv.period, effectiveAt: inv.issuedAt, dueDate: inv.dueDate, ref: `invoices/${inv.id}`,
     description: l.description,
   }));
 }
@@ -89,17 +89,21 @@ export function standing(entries: LedgerEntry[]): LedgerEntry[] {
 const byDate = (a: { effectiveAt: string; period: string }, b: { effectiveAt: string; period: string }) =>
   a.period.localeCompare(b.period) || a.effectiveAt.localeCompare(b.effectiveAt);
 
+export interface UnpaidCharge { period: string; unpaidCents: Cents; /** Last day to pay, when the charge came from a bill. */ dueDate?: string }
+
 /**
  * FIFO allocation per account: credits (payments, reversals of charges) pay off
  * the oldest charges first. Returns what is still unpaid per period.
  */
-export function allocate(entries: LedgerEntry[]): Map<Account, { period: string; unpaidCents: Cents }[]> {
-  const out = new Map<Account, { period: string; unpaidCents: Cents }[]>();
+export function allocate(entries: LedgerEntry[]): Map<Account, UnpaidCharge[]> {
+  const out = new Map<Account, UnpaidCharge[]>();
   const live = standing(entries);
   const accounts = new Set(live.map((e) => e.account));
   for (const acct of accounts) {
     const list = live.filter((e) => e.account === acct).sort(byDate);
-    const charges = list.filter((e) => e.amountCents > 0).map((e) => ({ period: e.period, unpaidCents: e.amountCents }));
+    const charges = list.filter((e) => e.amountCents > 0).map((e): UnpaidCharge => ({
+      period: e.period, unpaidCents: e.amountCents, ...(e.dueDate ? { dueDate: e.dueDate } : {}),
+    }));
     let credit = -list.filter((e) => e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0);
     for (const c of charges) {
       const used = Math.min(credit, c.unpaidCents);
@@ -123,19 +127,24 @@ export function project(entries: LedgerEntry[]): BalanceProjection {
     if (e.type === "payment" && (!lastPaymentAt || e.effectiveAt > lastPaymentAt)) lastPaymentAt = e.effectiveAt;
   }
   let oldest: string | null = null;
+  let first: { from: string; dueDate: string | null } | null = null;
   if (total > 0) {
     for (const unpaid of allocate(entries).values()) {
-      for (const u of unpaid) if (!oldest || u.period < oldest) oldest = u.period;
+      for (const u of unpaid) {
+        if (!oldest || u.period < oldest) oldest = u.period;
+        const from = u.dueDate ?? `${u.period}-01`;
+        if (!first || from < first.from) first = { from, dueDate: u.dueDate ?? null };
+      }
     }
   }
-  return { totalCents: total, byAccount, oldestUnpaidPeriod: oldest, lastPaymentAt, entryCount: entries.length };
+  return { totalCents: total, byAccount, oldestUnpaidPeriod: oldest, oldestUnpaidDue: first?.dueDate ?? null, lastPaymentAt, entryCount: entries.length };
 }
 
-/** Ageing from the oldest unpaid period's due date (1st of the month, GUESS) to `asOf`. */
+/** Days past the last day to pay of the oldest unpaid bill (the 1st of its month when no bill gives a date). */
 export function ageing(p: BalanceProjection, asOf: string): AgeingBucket {
   if (p.totalCents < 0) return "credit";
   if (p.totalCents === 0 || !p.oldestUnpaidPeriod) return "clear";
-  const due = new Date(`${p.oldestUnpaidPeriod}-01T00:00:00Z`).getTime();
+  const due = new Date(`${p.oldestUnpaidDue ?? `${p.oldestUnpaidPeriod}-01`}T00:00:00Z`).getTime();
   const days = Math.floor((new Date(asOf).getTime() - due) / 86_400_000);
   if (days <= 0) return "current";
   if (days <= 30) return "1-30";

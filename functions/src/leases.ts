@@ -4,6 +4,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease } from "./domain/lease";
 import { postInvoice } from "./ledger/post";
+import { nairobiDate } from "./domain/reminders";
 import type { Invoice } from "./domain/types";
 import type { ListingSink } from "./listings";
 import { ChargeError, chargesFromList, LeaseCharge } from "./domain/charges";
@@ -115,7 +116,7 @@ export async function startLease(
     tx.update(uref, {
       status: "occupied", currentLeaseId: leaseId, tenantName, vacantSince: null,
       moveOutDate: null, baseRentCents: input.rentCents, statusChangedAt: now.toISOString(),
-      balance: { totalCents: 0, byAccount: {}, oldestUnpaidPeriod: null, lastPaymentAt: null, entryCount: 0 },
+      balance: { totalCents: 0, byAccount: {}, oldestUnpaidPeriod: null, oldestUnpaidDue: null, lastPaymentAt: null, entryCount: 0 },
       balanceLeaseId: leaseId,
     });
     tx.create(uref.collection("statusHistory").doc(), {
@@ -128,9 +129,12 @@ export async function startLease(
 
   const lines = moveInLines(input);
   const total = lines.reduce((s, l) => s + l.amountCents, 0);
+  // Due on the day they move in, but never before the bill was made (a tenancy entered late).
+  const today = nairobiDate(now);
+  const dueDate = input.startDate > today ? input.startDate : today;
   const inv: Invoice = {
     id: `${r.leaseId}-movein`, leaseId: r.leaseId, unitId, landlordId: r.landlordId, period: input.startDate.slice(0, 7),
-    lines, totalCents: total, issuedAt: now.toISOString(), dueDate: input.startDate, source: "manual",
+    lines, totalCents: total, issuedAt: now.toISOString(), dueDate, source: "manual",
   };
   await postInvoice(db, agencyId, inv);
 

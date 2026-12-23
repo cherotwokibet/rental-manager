@@ -25,6 +25,8 @@ export interface LedgerEntry {
   period: string;
   /** ISO date the entry takes effect (invoice date, payment date). */
   effectiveAt: string;
+  /** Last day to pay (YYYY-MM-DD), copied from the bill. Charges only; opening balances have none. */
+  dueDate?: string;
   /** Path of the invoice or payment document that created this entry. */
   ref?: string;
   reversesEntryId?: string;
@@ -85,6 +87,12 @@ export interface BalanceProjection {
   byAccount: Partial<Record<Account, Cents>>;
   /** Earliest period with an unpaid invoice amount after FIFO allocation, or null if nothing is owed. */
   oldestUnpaidPeriod: string | null;
+  /**
+   * Last day to pay of the earliest bill still unpaid (YYYY-MM-DD). A move-in bill is due when
+   * the tenant moves in, not on that month's usual day. Null when nothing is owed, or when the
+   * oldest debt has no bill behind it (balance brought forward).
+   */
+  oldestUnpaidDue: string | null;
   lastPaymentAt: string | null;
   entryCount: number;
 }

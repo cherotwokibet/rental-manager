@@ -32,20 +32,23 @@ class Balance {
   final int rentCents;
   final int waterCents;
   final String? oldestUnpaidPeriod;
-  const Balance(this.totalCents, this.rentCents, this.waterCents, this.oldestUnpaidPeriod);
+
+  /// Last day to pay of the oldest unpaid bill (YYYY-MM-DD); null when no bill gives one.
+  final String? oldestUnpaidDue;
+  const Balance(this.totalCents, this.rentCents, this.waterCents, this.oldestUnpaidPeriod, [this.oldestUnpaidDue]);
 
   static Balance fromMap(Map<String, dynamic>? m) {
     if (m == null) return const Balance(0, 0, 0, null);
     final by = (m['byAccount'] as Map?)?.cast<String, dynamic>() ?? {};
     int n(Object? v) => (v as num?)?.toInt() ?? 0;
-    return Balance(n(m['totalCents']), n(by['rent']), n(by['water']), m['oldestUnpaidPeriod'] as String?);
+    return Balance(n(m['totalCents']), n(by['rent']), n(by['water']), m['oldestUnpaidPeriod'] as String?, m['oldestUnpaidDue'] as String?);
   }
 
-  /// Same rule as functions/src/domain/ledger.ts `ageing` (due on the 1st, GUESS).
+  /// Same rule as functions/src/domain/ledger.ts `ageing`: days past the oldest unpaid bill's last day to pay.
   Ageing ageing(DateTime asOf) {
     if (totalCents < 0) return Ageing.credit;
     if (totalCents == 0 || oldestUnpaidPeriod == null) return Ageing.clear;
-    final due = DateTime.parse('$oldestUnpaidPeriod-01');
+    final due = DateTime.parse(oldestUnpaidDue ?? '$oldestUnpaidPeriod-01');
     final days = asOf.difference(due).inDays;
     if (days <= 0) return Ageing.current;
     if (days <= 30) return Ageing.d1to30;

@@ -124,6 +124,8 @@ if [ "$SEEDED" = no ] || [ "$RESEED" = --reseed ]; then
 else
   echo "  agency 'demo' already has data (pass --reseed to load it again)"
 fi
+# Bills posted before ledger entries carried a due date (does nothing once they all have one).
+node tools/import-pilot/lib/tools/import-pilot/src/backfill-due-dates.js
 # OWNER_EMAIL: your own login, the owner and root admin (the only one who sees Demo passes).
 OWNER_EMAIL="${OWNER_EMAIL:-}" node tools/import-pilot/lib/tools/import-pilot/src/dev-user.js demo
 node tools/import-pilot/lib/tools/import-pilot/src/demo-emails.js demo
