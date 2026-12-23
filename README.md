@@ -450,6 +450,26 @@ Code: `functions/src/domain/payouts.ts`, `functions/src/domain/checks.ts`, `func
 `functions/src/checks.ts`, `app/lib/expenses.dart`, `app/lib/checks.dart`. Check with `cd functions && npm run e2e:payouts`
 (on fresh emulator data from `scripts/demo.sh`).
 
+## Putting payments right
+
+- **Record payment** (unit page, or a past tenancy): cash, bank or an M-Pesa message typed in by the
+  office (`recordManualPayment`). A repeated tap is one payment; a likely repeat is asked about; an
+  M-Pesa code already in the books or in Unmatched payments is refused.
+- Open a payment on a tenant's statement to **move** it to the right tenant (`moveTenantPayment`, both
+  sides in one transaction) or **reverse** it (`reverseTenantPayment`). Admins only. Nothing is deleted:
+  the first payment stays, marked `reversed`, so a repeated M-Pesa callback still cannot post twice.
+- A month whose payout is approved or paid is closed. A payment recorded for it later is counted on
+  the landlord's first open month, and one reversed later is taken back there
+  (`domain/statementCarry.ts`; each statement keeps `countedPaymentIds` and `carriedItems`).
+- **Water when the tenant changes** (buildings with a price per m³): the move-out and move-in pop-ups
+  ask for the meter. The leaving tenant is billed up to it at once, the new one from it. With no
+  reading, that month's water is held and shows in the month-end checks until it is typed under
+  More, Water meter at change of tenant.
+- **Rent paid ahead** covers what a leaving tenant owes, then goes back with the deposit, and comes off
+  the landlord's statement (a `payments` document with a minus amount, source `refund`).
+
+Check: `cd functions && npm run e2e:money` (Firestore emulator only).
+
 ## Caretakers and tenants (one app, three homes)
 
 The same Flutter app shows a different home by the sign-in's role claim:

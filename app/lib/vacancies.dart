@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'charges_editor.dart';
 import 'models.dart';
+import 'payments.dart' show billsWaterByMeter, MoveOutDialog, parseAmount;
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -32,6 +33,7 @@ Future<String?> _call(BuildContext context, String name, Map<String, dynamic> da
 Future<bool> changeUnitStatus(BuildContext context,
     {required DocumentReference agency, required String unitId, required String from, required String to, VoidCallback? onSaving}) async {
   String? moveOut;
+  num? waterM3;
   if (to == 'notice') {
     final d = await pickDate(
       context,
@@ -52,18 +54,11 @@ Future<bool> changeUnitStatus(BuildContext context,
   }
   final movingOut = to == 'vacant' && (from == 'occupied' || from == 'notice');
   if (movingOut && context.mounted) {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AppDialog(
-        content: Text('Record that the tenant has moved out of $unitId? The lease ends and the unit becomes vacant. '
-            'Anything they still owe stays on their lease.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirm')),
-        ],
-      ),
-    );
-    if (ok != true) return false;
+    final metered = await billsWaterByMeter(agency, unitId).catchError((_) => false);
+    if (!context.mounted) return false;
+    final r = await showDialog<({num? waterM3})>(context: context, builder: (_) => MoveOutDialog(unitId: unitId, metered: metered));
+    if (r == null) return false;
+    waterM3 = r.waterM3;
   }
   if (!context.mounted) return false;
   final messenger = ScaffoldMessenger.of(context);
@@ -73,6 +68,7 @@ Future<bool> changeUnitStatus(BuildContext context,
     'unitId': unitId,
     'to': to,
     'moveOutDate': ?moveOut,
+    'waterM3': ?waterM3,
   });
   if (failed != null) return false;
   final done = switch (to) {
@@ -225,6 +221,9 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   late final _deposit = TextEditingController(text: ((widget.depositCents ?? widget.baseRentCents) ~/ 100).toString());
   /// The unit's usual charges, loaded below; staff can change them for this tenant.
   final _charges = ChargesController();
+  /// Asked for only where water is billed by meter.
+  final _water = TextEditingController();
+  bool _metered = false;
   DateTime _start = DateTime.now();
   DateTime? _end;
   bool _busy = false;
@@ -280,11 +279,15 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
     widget.agency.collection('units').doc(widget.unitId).get().then((u) {
       if (mounted && _charges.lines.isEmpty) _charges.load(u.data()?['charges']);
     });
+    billsWaterByMeter(widget.agency, widget.unitId).then((m) {
+      if (mounted && m) setState(() => _metered = true);
+    }, onError: (_) {});
   }
 
   @override
   void dispose() {
     _charges.dispose();
+    _water.dispose();
     super.dispose();
   }
 
@@ -307,6 +310,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
         'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
         'charges': _charges.toPayload(),
+        'waterM3': ?parseAmount(_water.text),
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
       });
@@ -419,6 +423,14 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                   onChanged: (v) => setState(() => _end = DateTime.parse(v)),
                 ),
             ]),
+            if (_metered)
+              TextField(
+                key: const Key('let-water'),
+                controller: _water,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Water meter at move-in', suffixText: 'm³', helperText: 'They pay for water from this reading on.'),
+              ),
             const SizedBox(height: 8),
             Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',
                 style: t.bodySmall),

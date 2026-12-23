@@ -40,7 +40,7 @@ async function queue(ref: DocumentReference, data: object): Promise<boolean> {
 export async function queueReceipt(db: Firestore, agencyId: string, paymentId: string): Promise<DocumentReference | null> {
   const a = db.collection("agencies").doc(agencyId);
   const p = await a.collection("payments").doc(paymentId).get();
-  if (!p.exists || p.get("source") === "import" || p.get("source") === "deposit") return null;
+  if (!p.exists || p.get("source") === "import" || p.get("source") === "deposit" || p.get("source") === "refund") return null;
   const t = await tenantOf(a, p.get("leaseId"));
   if (!t?.phone) return null;
   const ref = a.collection("messages").doc(`receipt-${paymentId}`);

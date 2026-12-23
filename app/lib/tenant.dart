@@ -548,10 +548,13 @@ class _RecentPayments extends StatelessWidget {
           .collection('payments')
           .where('leaseId', isEqualTo: home.widget.leaseId)
           .orderBy('paidAt', descending: true)
-          .limit(3)
+          .limit(8) // a few more than shown: reversed payments are left out
           .snapshots(),
       builder: (context, s) {
-        final docs = s.data?.docs ?? [];
+        final docs = (s.data?.docs ?? [])
+            .where((d) => d.data()['reversed'] != true && d.data()['source'] != 'refund')
+            .take(3)
+            .toList();
         return Panel(
           title: 'Recent payments',
           action: TextButton(onPressed: () => home.go(1), child: const Text('See all')),
@@ -633,13 +636,14 @@ class _StatementState extends State<_Statement> {
           };
           final lines = snap.data!.docs.map(LedgerLine.fromDoc).toList()
             ..sort((a, b) => '${a.period}${a.effectiveAt}'.compareTo('${b.period}${b.effectiveAt}'));
+          final reversed = reversedIds(lines);
           var running = 0;
           final rows = [for (final l in lines) (l, running += l.amountCents)];
           final byMonth = <String, List<(LedgerLine, int)>>{};
           for (final r in rows.reversed) {
             (byMonth[r.$1.period] ??= []).add(r);
           }
-          final paidTotal = lines.where((l) => l.type == 'payment').fold<int>(0, (s, l) => s - l.amountCents);
+          final paidTotal = lines.where((l) => l.type == 'payment' && !reversed.contains(l.id)).fold<int>(0, (s, l) => s - l.amountCents);
           bool shown(LedgerLine l) => switch (_show) {
             'bills' => l.amountCents > 0,
             'payments' => l.amountCents < 0,
@@ -694,7 +698,7 @@ class _StatementState extends State<_Statement> {
                     padding: const EdgeInsets.only(top: 12),
                     child: Panel(
                       title: formatMonth(e.key),
-                      subtitle: _monthSummary(e.value),
+                      subtitle: _monthSummary(e.value, reversed),
                       action: invoiceByPeriod[e.key] == null
                           ? null
                           : TextButton.icon(
@@ -738,7 +742,8 @@ class _StatementState extends State<_Statement> {
     );
   }
 
-  String _monthSummary(List<(LedgerLine, int)> rows) {
+  String _monthSummary(List<(LedgerLine, int)> all, Set<String> reversed) {
+    final rows = all.where((r) => r.$1.type != 'reversal' && !reversed.contains(r.$1.id));
     final billed = rows.where((r) => r.$1.amountCents > 0 && r.$1.type != 'opening_balance').fold<int>(0, (s, r) => s + r.$1.amountCents);
     final paid = rows.where((r) => r.$1.type == 'payment').fold<int>(0, (s, r) => s - r.$1.amountCents);
     return [if (billed > 0) 'Billed ${kes(billed)}', if (paid > 0) 'Paid ${kes(paid)}'].join(' · ');

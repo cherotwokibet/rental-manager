@@ -1,0 +1,231 @@
+/**
+ * Money that used to be counted wrongly: reversed and moved payments, payments placed after a
+ * month was paid out, water when the tenant changes, rent paid ahead at move-out, long SMS
+ * queues. Works on its own agency; only the Firestore emulator is needed:
+ *   cd functions && npm run e2e:money
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { settleDeposit } from "../src/damage";
+import { agencyDashboard } from "../src/dashboard";
+import { matchPayment } from "../src/inbox";
+import { startLease } from "../src/leases";
+import { NO_LISTING_APP } from "../src/listings";
+import { AlreadyPosted, postPayment, reverseEntry } from "../src/ledger/post";
+import { PossibleDuplicate, recordPayment, rehomePayment, undoPayment } from "../src/payments";
+import { payoutStep } from "../src/payouts";
+import { sendQueued } from "../src/reminders";
+import { gatherInputs, generateStatement } from "../src/statements";
+import { buildStatement } from "../src/domain/statement";
+import { changeUnitStatus } from "../src/vacancy";
+import { agencyChecks } from "../src/checks";
+import { billFinalWater, billWater, processReading, recordHandover } from "../src/water";
+
+if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
+initializeApp({ projectId: "demo-rental-manager" });
+const db = getFirestore();
+const AG = `money-${Date.now().toString(36)}`;
+const A = db.collection("agencies").doc(AG);
+const K = 100_000; // KES 1,000
+
+let phone = 700_100_000;
+/** Lets a unit on 1 Sep at KES 10,000 with a KES 10,000 deposit: a KES 20,000 move-in bill. */
+async function let_(unitId: string, landlordId = "L", start = "2026-09-01", waterM3?: number) {
+  const u = await A.collection("units").doc(unitId).get();
+  if (!u.exists) await u.ref.set({ label: unitId, use: "residential", landlordId, propertyId: "P", propertyName: "P", status: "vacant", currentLeaseId: null, baseRentCents: 10 * K });
+  const r = await startLease(db, NO_LISTING_APP, AG, unitId, {
+    tenantName: `Tenant ${phone}`, phone: `0${phone++}`, rentCents: 10 * K, depositCents: 10 * K, startDate: start, waterM3,
+  }, "me", new Date(`${start}T06:00:00Z`));
+  return r.leaseId;
+}
+const mpesa = (id: string, leaseId: string, unitId: string, cents: number, paidAt: string, landlordId = "L") => postPayment(db, AG, {
+  id, leaseId, unitId, landlordId, amountCents: cents, account: "rent", method: "mpesa", mpesaReceipts: [id],
+  period: paidAt.slice(0, 7), paidAt, source: "daraja", flags: [],
+});
+const balance = async (leaseId: string) => (await A.collection("leases").doc(leaseId).get()).get("balance.totalCents") as number;
+const totals = async (landlordId: string, period: string) => buildStatement(await gatherInputs(db, AG, landlordId, period)).totals;
+const close = async (landlordId: string, period: string) => {
+  await generateStatement(db, null, AG, landlordId, period, "me");
+  await payoutStep(db, AG, landlordId, period, "check", "admin", "me");
+  await payoutStep(db, AG, landlordId, period, "approve", "admin", "me");
+};
+
+test("setup", async () => {
+  await A.set({ name: "Money test", settings: { dueDay: 5 } });
+  for (const l of ["L", "L2", "LATE", "W"]) await A.collection("landlords").doc(l).set({ name: l, paybill: { shortcode: "600100" }, commissionBps: 1000 });
+  await A.collection("properties").doc("P").set({ name: "P", landlordId: "L", waterRateCents: 15_000 });
+});
+
+test("a payment moved to the right unit: off one tenant, on the other, statements and Overview follow", async () => {
+  const wrong = await let_("A-1"), right = await let_("B-1", "L2");
+  const ownRight = await let_("A-2");
+  await mpesa("TAAAAAAA01", wrong, "A-1", 20 * K, "2026-09-02T09:00:00Z");
+  assert.equal((await totals("L", "2026-09")).rentCollectedCents, 10 * K);
+  await assert.rejects(rehomePayment(db, AG, "TAAAAAAA01", "B-1", null, "typed the wrong unit", "me"), /another landlord/);
+  await assert.rejects(rehomePayment(db, AG, "TAAAAAAA01", "A-2", null, " ", "me"), /Say why/);
+  const r = await rehomePayment(db, AG, "TAAAAAAA01", "A-2", null, "typed the wrong unit", "me");
+  assert.equal(r.paymentId, "TAAAAAAA01-r2");
+  assert.equal(await balance(wrong), 20 * K);
+  assert.equal(await balance(ownRight), 0);
+  assert.equal((await A.collection("units").doc("A-1").get()).get("balance.totalCents"), 20 * K);
+  const s = buildStatement(await gatherInputs(db, AG, "L", "2026-09"));
+  assert.equal(s.totals.rentCollectedCents, 10 * K, "counted once");
+  assert.equal(s.lines.find((l) => l.unitId === "A-2")!.rentCollectedCents, 10 * K);
+  const old = await A.collection("payments").doc("TAAAAAAA01").get();
+  assert.equal(old.get("reversed"), true);
+  assert.equal(old.get("movedTo"), "TAAAAAAA01-r2");
+  await assert.rejects(rehomePayment(db, AG, "TAAAAAAA01", "A-1", null, "again", "me"), /already been reversed or moved/);
+  // Safaricom repeating its message changes nothing.
+  await assert.rejects(mpesa("TAAAAAAA01", wrong, "A-1", 20 * K, "2026-09-02T09:00:00Z"), AlreadyPosted);
+  assert.equal(await balance(right), 20 * K);
+});
+
+test("a reversed payment leaves the balance, the statement and Overview; every line of a split payment goes once", async () => {
+  const lease = await let_("A-3");
+  await mpesa("TAAAAAAA02", lease, "A-3", 20 * K, "2026-09-03T09:00:00Z");
+  const before = await agencyDashboard(db, AG, "2026-09");
+  const rent = (await totals("L", "2026-09")).rentCollectedCents;
+  const lines = await A.collection(`leases/${lease}/ledgerEntries`).where("type", "==", "payment").get();
+  assert.equal(lines.size, 2, "deposit and rent");
+  await reverseEntry(db, AG, lease, lines.docs[0].id, "bounced", "me");
+  await assert.rejects(reverseEntry(db, AG, lease, lines.docs[1].id, "bounced", "me"), AlreadyPosted);
+  assert.equal(await balance(lease), 20 * K);
+  assert.equal((await totals("L", "2026-09")).rentCollectedCents, rent - 10 * K);
+  const after = await agencyDashboard(db, AG, "2026-09");
+  assert.notDeepEqual(after, before);
+  // The same code can now be typed in again, and only once.
+  const again = { unitId: "A-3", amountKes: 20_000, method: "mpesa" as const, reference: "taaaaaaa02", paidOn: "2026-09-03" };
+  assert.equal((await recordPayment(db, AG, again, "me", new Date("2026-09-20T09:00:00Z"))).paymentId, "TAAAAAAA02-r2");
+  await assert.rejects(recordPayment(db, AG, again, "me", new Date("2026-09-20T09:00:00Z")), /already recorded on A-3/);
+  assert.equal(await balance(lease), 0);
+});
+
+test("cash and bank payments: a second tap is one payment, a likely repeat is asked about", async () => {
+  const lease = await let_("A-4");
+  const now = new Date("2026-09-10T09:00:00Z");
+  const cash = { unitId: "A-4", amountKes: 5_000, method: "cash" as const, paidOn: "2026-09-09", requestId: "form-0000-0000-0001" };
+  await recordPayment(db, AG, cash, "me", now);
+  await recordPayment(db, AG, cash, "me", now);
+  assert.equal(await balance(lease), 15 * K);
+  await assert.rejects(recordPayment(db, AG, { ...cash, requestId: "form-0000-0000-0002" }, "me", now), PossibleDuplicate);
+  await recordPayment(db, AG, { ...cash, requestId: "form-0000-0000-0002", sureNotDuplicate: true }, "me", now);
+  assert.equal(await balance(lease), 10 * K);
+  const bank = await recordPayment(db, AG, { unitId: "A-4", amountKes: 10_000, method: "bank", reference: "FT-99", paidOn: "2026-09-10" }, "me", now);
+  assert.equal(bank.statementPeriod, "2026-09");
+  const doc = await A.collection("payments").doc(bank.paymentId).get();
+  assert.equal(doc.get("reference"), "FT-99");
+  assert.equal(await balance(lease), 0);
+  const line = (await A.collection(`leases/${lease}/ledgerEntries`).where("ref", "==", `payments/${bank.paymentId}`).get()).docs[0];
+  assert.equal(line.get("description"), "Bank ref FT-99");
+  await A.collection("reconciliationInbox").doc("Q1").set({ status: "open", receipts: ["TQQQQQQQ01"], amountCents: K });
+  await assert.rejects(recordPayment(db, AG, { unitId: "A-4", amountKes: 1000, method: "mpesa", reference: "TQQQQQQQ01", paidOn: "2026-09-10" }, "me", now), /Unmatched payments/);
+});
+
+test("money placed after the month was approved goes on the next open statement, once; a later reversal is taken back", async () => {
+  const lease = await let_("C-1", "LATE");
+  await mpesa("TCCCCCCC01", lease, "C-1", 20 * K, "2026-09-02T09:00:00Z");
+  await close("LATE", "2026-09");
+  await A.collection("reconciliationInbox").doc("X").set({ status: "open", amountCents: 4 * K, receipts: ["TCCCCCCC02"], paidAt: "2026-09-29T09:00:00Z", landlordId: "LATE", nameAsWritten: "Z" });
+  await matchPayment(db, AG, "me", { inboxId: "X", parts: [{ unitId: "C-1" }] });
+
+  const oct = buildStatement(await gatherInputs(db, AG, "LATE", "2026-10"));
+  assert.equal(oct.totals.rentCollectedCents, 4 * K);
+  assert.equal(oct.totals.commissionCents, 40_000, "commission on it too");
+  assert.deepEqual(oct.carriedItems, [{ paymentId: "TCCCCCCC02", kind: "late", unitId: "C-1", period: "2026-09", amountCents: 4 * K }]);
+  assert.equal((await totals("LATE", "2026-11")).rentCollectedCents, 0, "waits for October, not on both");
+  await close("LATE", "2026-10");
+  assert.equal((await totals("LATE", "2026-11")).rentCollectedCents, 0);
+
+  // Reversed after both months are paid out: November takes it back.
+  await undoPayment(db, AG, "TCCCCCCC02", "refunded by M-Pesa", "me");
+  assert.equal((await totals("LATE", "2026-11")).rentCollectedCents, -4 * K);
+  assert.equal((await agencyDashboard(db, AG, "2026-09")).payouts.byLandlord.find((p) => p.landlordId === "LATE")!.netPayoutCents,
+    (await A.collection("payouts").doc("LATE-2026-09").get()).get("netPayoutCents"), "a closed month shows what was approved");
+});
+
+test("two drafts cannot both be approved with the same payment", async () => {
+  const lease = await let_("D-1", "L2");
+  await close("L2", "2026-09");
+  await mpesa("TDDDDDDD01", lease, "D-1", 20 * K, "2026-09-28T09:00:00Z", "L2");
+  await generateStatement(db, null, AG, "L2", "2026-10", "me"); // carries it
+  await payoutStep(db, AG, "L2", "2026-09", "reopen", "admin", "me", { note: "late payment" });
+  await close("L2", "2026-09"); // now counts it itself
+  await payoutStep(db, AG, "L2", "2026-10", "check", "admin", "me");
+  await assert.rejects(payoutStep(db, AG, "L2", "2026-10", "approve", "admin", "me"), /Make this statement again/);
+  await payoutStep(db, AG, "L2", "2026-10", "reopen", "admin", "me", { note: "again" });
+  await close("L2", "2026-10");
+  assert.equal((await totals("L2", "2026-10")).rentCollectedCents, 0);
+});
+
+const read = async (unitId: string, period: string, m3: number, day = "28") => {
+  const id = `${unitId}_${period}`;
+  await A.collection("meterReadings").doc(id).set({ unitId, propertyId: "P", period, readingM3: m3, readAt: `${period}-${day}T08:00:00.000Z` });
+  await processReading(db, AG, id);
+};
+const water = async (leaseId: string) => (await A.collection("invoices").where("leaseId", "==", leaseId).get()).docs
+  .filter((d) => d.id.includes("water")).map((d) => [d.id.replace(`${leaseId}-`, ""), d.get("totalCents") / 15_000]);
+
+test("water when the tenant changes: the old tenant pays up to the move-out reading, the new one from the move-in reading", async () => {
+  const old = await let_("W-1", "W");
+  await read("W-1", "2026-09", 100);
+  const out = new Date("2026-10-10T09:00:00Z");
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "W-1", { to: "vacant", waterM3: 112 }, "me", out);
+  assert.equal(await billFinalWater(db, AG, old, out), 12 * 15_000);
+  const fresh = await let_("W-1", "W", "2026-10-15", 113);
+  await read("W-1", "2026-10", 120);
+  const n = await billWater(db, AG, "2026-10");
+  assert.equal(n.billed, 1);
+  assert.deepEqual(await water(old), [["water-final", 12]]);
+  assert.deepEqual(await water(fresh), [["2026-10-water", 7]]);
+  assert.equal((await billWater(db, AG, "2026-10")).billed, 0, "running it again bills nothing");
+});
+
+test("no reading at the change: nobody is billed until the office types it", async () => {
+  const old = await let_("W-2", "W");
+  await read("W-2", "2026-09", 50);
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "W-2", { to: "vacant" }, "me", new Date("2026-10-10T09:00:00Z"));
+  const fresh = await let_("W-2", "W", "2026-10-15");
+  await read("W-2", "2026-10", 70);
+  assert.equal((await billWater(db, AG, "2026-10")).held, 1);
+  assert.deepEqual([...await water(old), ...await water(fresh)], []);
+  const check = (await agencyChecks(db, AG, "2026-11", "2026-11-02")).find((c) => c.id === "water-held")!;
+  assert.deepEqual(check.items.map((i) => i.label), ["W-2"]);
+  await assert.rejects(recordHandover(db, AG, old, "out", 45, "me"), /already at 50/);
+  await assert.rejects(recordHandover(db, AG, old, "out", 75, "me"), /only at 70/);
+  assert.equal((await recordHandover(db, AG, old, "out", 62, "me")).billedCents, 20 * 15_000);
+  assert.deepEqual(await water(old), [["water-final", 12]]);
+  assert.deepEqual(await water(fresh), [["2026-10-water", 8]]);
+  assert.equal((await agencyChecks(db, AG, "2026-11", "2026-11-02")).find((c) => c.id === "water-held")!.items.length, 0);
+});
+
+test("rent paid ahead goes back with the deposit, and comes off the landlord's statement", async () => {
+  await A.collection("landlords").doc("R").set({ name: "R", commissionBps: 1000 });
+  const lease = await let_("R-1", "R");
+  await mpesa("TRRRRRRR01", lease, "R-1", 30 * K, "2026-09-02T09:00:00Z", "R");
+  assert.equal(await balance(lease), -10 * K);
+  const now = new Date("2026-09-25T09:00:00Z");
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "R-1", { to: "vacant" }, "me", now);
+  const { settlement } = await settleDeposit(db, AG, lease, [{ description: "Door lock", amountKes: 1500 }], false, "me", now);
+  assert.equal(settlement.refundCents, 18.5 * K);
+  assert.equal(await balance(lease), 0);
+  const t = await totals("R", "2026-09");
+  assert.equal(t.rentCollectedCents, 10 * K, "September's rent only");
+  assert.equal(t.damageCollectedCents, 1.5 * K);
+  await assert.rejects(undoPayment(db, AG, `${lease}-credit`, "oops", "me"), /deposit settlement/);
+});
+
+test("every queued SMS goes out in one run, each once", async () => {
+  const b = db.batch();
+  for (let i = 0; i < 450; i++) b.set(A.collection("messages").doc(`q${i}`), { status: "queued", to: "254700000001", text: `m${i}`, createdAt: new Date().toISOString() });
+  b.set(A.collection("messages").doc("stale"), { status: "queued", to: "254700000001", text: "stale", createdAt: "2026-01-01T00:00:00Z" });
+  await b.commit();
+  const got: string[] = [];
+  await sendQueued(db, { name: "fake", send: async (_to, text) => { got.push(text); if (text === "m7") throw new Error("no"); return { id: "1" }; } });
+  const mine = got.filter((t) => /^m\d+$/.test(t));
+  assert.equal(mine.length, 450);
+  assert.equal(new Set(mine).size, 450);
+  assert.equal((await A.collection("messages").doc("q7").get()).get("status"), "failed");
+  assert.equal((await A.collection("messages").doc("stale").get()).get("status"), "expired");
+});

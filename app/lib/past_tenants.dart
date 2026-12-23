@@ -11,6 +11,7 @@ import 'board.dart' show LeaseLedger;
 import 'damage.dart' show DepositDialog;
 import 'invoices.dart' show TenantContactDialog;
 import 'models.dart';
+import 'payments.dart' show RecordPaymentDialog;
 import 'statements.dart' show functions;
 import 'tenant_statement.dart' show StatementButton;
 import 'ui/format.dart' show friendlyDay;
@@ -363,6 +364,14 @@ class PastTenancyDialog extends StatelessWidget {
                         label: const Text('Ask them to pay'),
                         onPressed: () => showDialog(context: context, builder: (_) => FormerTenantSmsDialog(agency: agency, tenancies: [p])),
                       ),
+                    OutlinedButton(
+                      key: const Key('past-record-payment'),
+                      onPressed: () => showDialog(
+                          context: context,
+                          builder: (_) => RecordPaymentDialog(
+                              agencyId: agency.id, unitId: p.unitId, leaseId: leaseId, tenantName: p.tenantName, owedCents: p.balanceCents)),
+                      child: const Text('Record payment'),
+                    ),
                     OutlinedButton(
                       key: const Key('past-deposit'),
                       onPressed: () => showDialog(context: context, builder: (_) => DepositDialog(agency: agency, leaseId: leaseId, unitId: p.unitId)),

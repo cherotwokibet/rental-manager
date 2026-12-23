@@ -5,8 +5,10 @@ import { getFirestore } from "firebase-admin/firestore";
 import { onCall, onRequest, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
-import { AlreadyPosted, postPayment, reverseEntry } from "./ledger/post";
-import { MPESA_RECEIPT, toCents } from "./domain/ledger";
+import { AlreadyPosted, ReversalError, reverseEntry } from "./ledger/post";
+import { PossibleDuplicate, recordPayment, rehomePayment, undoPayment } from "./payments";
+import { ManualPaymentError } from "./domain/manualPayment";
+import { toCents } from "./domain/ledger";
 import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
 import { handleStkCallback, mockStk, mockStkCallback, NO_STK, requestStk, StkError } from "./mpesa/stk";
@@ -20,7 +22,7 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
-import { billWater, processReading } from "./water";
+import { billFinalWater, billWater, checkHandover, processReading, ReadingError, recordHandover } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { applyPenalties, PenaltyError, setPenaltyExempt, waivePenalty } from "./penalties";
@@ -29,7 +31,6 @@ import { nairobiDate } from "./domain/reminders";
 import { agencyDashboard } from "./dashboard";
 import { NoticeError, queueBill, queueReceipt, sendBuildingNotice, sendNow } from "./alerts";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
-import type { Payment } from "./domain/types";
 import { emailStatement, setLandlordContact, StatementEmailError } from "./statementEmails";
 import { mockEmail, NO_EMAIL } from "./email";
 import { claimTenancy, prepareTenantEmail, TenancyError } from "./tenantLogin";
@@ -109,35 +110,42 @@ async function requireUnitAccess(req: CallableRequest, agencyId: string, unitId:
   if (!coversBuilding(t.propertyIds, u.get("propertyId"))) throw new HttpsError("permission-denied", "This unit is not in your buildings");
 }
 
-/** Bank or cash payment entered by agency staff, with proof reference. */
+const paymentErr = (e: unknown): never => {
+  if (e instanceof PossibleDuplicate) throw new HttpsError("already-exists", e.message, { possibleDuplicate: true });
+  if (e instanceof ManualPaymentError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Office: cash, a bank transfer or an M-Pesa message, put on the tenant's balance. The tenant gets a receipt by SMS. */
 export const recordManualPayment = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, amountKes, method, reference, paidAt } = req.data ?? {};
+  const { agencyId, unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  if (!["bank", "cash", "mpesa"].includes(method)) throw new HttpsError("invalid-argument", "method");
-  const unit = await db.doc(`agencies/${agencyId}/units/${unitId}`).get();
-  const leaseId = unit.get("currentLeaseId");
-  if (!leaseId) throw new HttpsError("failed-precondition", "Unit has no active lease");
-  const when = paidAt ? new Date(paidAt) : new Date();
-  const p: Payment = {
-    id: method === "mpesa" && reference ? String(reference).toUpperCase() : db.collection("_").doc().id,
-    leaseId, unitId, landlordId: unit.get("landlordId"), amountCents: toCents(Number(amountKes)),
-    account: "rent", method, mpesaReceipts: method === "mpesa" && reference ? [String(reference).toUpperCase()] : [],
-    period: period(when), paidAt: when.toISOString(), source: "manual", flags: [`entered_by:${uid}`],
-  };
-  try {
-    await postPayment(db, agencyId, p);
-  } catch (e) {
-    if (e instanceof AlreadyPosted) throw new HttpsError("already-exists", "This receipt is already recorded");
-    throw e;
-  }
-  return { paymentId: p.id };
+  return recordPayment(db, agencyId, { unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate }, uid).catch(paymentErr);
+});
+
+/** Admin: take a payment off (typed twice, bounced cheque). It stays on record as reversed. */
+export const reverseTenantPayment = onCall({ region: REGION }, async (req) => {
+  const { agencyId, paymentId, reason } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return undoPayment(db, agencyId, String(paymentId), reason, uid).catch(paymentErr);
+});
+
+/** Admin: a payment recorded on the wrong tenant goes to the right one, in one step. */
+export const moveTenantPayment = onCall({ region: REGION }, async (req) => {
+  const { agencyId, paymentId, unitId, leaseId, reason } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  return rehomePayment(db, agencyId, String(paymentId), String(unitId), leaseId ? String(leaseId) : null, reason, uid).catch(paymentErr);
 });
 
 export const reverseLedgerEntry = onCall({ region: REGION }, async (req) => {
   const { agencyId, leaseId, entryId, reason } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
   if (!reason) throw new HttpsError("invalid-argument", "A reason is required");
-  await reverseEntry(db, agencyId, leaseId, entryId, reason, uid);
+  await reverseEntry(db, agencyId, leaseId, entryId, reason, uid).catch((e) => {
+    if (e instanceof AlreadyPosted) throw new HttpsError("already-exists", "Already reversed");
+    if (e instanceof ReversalError) throw new HttpsError("failed-precondition", e.message);
+    throw e;
+  });
   return { ok: true };
 });
 
@@ -315,28 +323,42 @@ export const setLandlordCommission = onCall({ region: REGION }, async (req) => {
 // ---------------------------------------------------------------------------
 const listingsEnv = defineString("LISTINGS_ENV", { default: "none" });
 const listingSink = () => (listingsEnv.value() === "mock" ? mockListingApp(db) : NO_LISTING_APP);
-const statusErr = (e: unknown) => {
+const statusErr = (e: unknown): never => {
+  if (e instanceof ReadingError) throw new HttpsError("failed-precondition", e.message);
   if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
   throw e;
 };
 
 /** Notice given, notice withdrawn, moved out, under repair, not rented. Caretakers may record these too. */
 export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, to, moveOutDate, note } = req.data ?? {};
+  const { agencyId, unitId, to, moveOutDate, note, waterM3 } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
-  return changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note }, uid).catch(statusErr);
+  const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
+  const r = await changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note, waterM3: water }, uid).catch(statusErr);
+  // Their last water, billed now so it is there when the deposit is settled.
+  const finalWaterCents = r.leaseEnded && water !== undefined ? await billFinalWater(db, agencyId, r.leaseEnded) : 0;
+  return { ...r, finalWaterCents };
+});
+
+/** Office: the water meter at a move-in or move-out, entered afterwards. Water held for it is billed. */
+export const recordMeterHandover = onCall({ region: REGION }, async (req) => {
+  const { agencyId, leaseId, kind, readingM3 } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  if (kind !== "in" && kind !== "out") throw new HttpsError("invalid-argument", "kind must be in or out");
+  return recordHandover(db, agencyId, String(leaseId), kind, readingM3, uid).catch(statusErr);
 });
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, tenantId, takeFromFormer } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, tenantId, takeFromFormer, waterM3 } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
   try { charges = leaseCharges(req.data ?? {}); } catch (e) { leaseErr(e); }
+  const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
   return startLease(db, listingSink(), agencyId, String(unitId), {
-    charges,
+    charges, waterM3: water,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
     tenantId: tenantId ? String(tenantId) : null, takeFromFormer: takeFromFormer === true,
     rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
@@ -666,7 +688,7 @@ export const sendTenantDirectMessage = onCall({ region: REGION, secrets: [atApiK
 
 /** Daily 08:00 Nairobi: queue D-3 / D+1 / D+5 reminders, then send them. */
 export const dailyReminders = onSchedule(
-  { region: SCHEDULE_REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey] },
+  { region: SCHEDULE_REGION, schedule: "0 8 * * *", timeZone: "Africa/Nairobi", secrets: [atApiKey], timeoutSeconds: 900 },
   async () => {
     const penalties = await applyPenalties(db, nairobiDate(new Date()));
     const queued = await queueReminders(db);
@@ -783,7 +805,7 @@ export const demoRunReminders = onCall({ region: REGION, secrets: [atApiKey] }, 
   requireDemo(req, agencyId);
   const at = date ? new Date(`${date}T05:00:00Z`) : new Date();
   const queued = await queueReminders(db, at);
-  const sent = await sendQueued(db, smsProvider(), 500, at);
+  const sent = await sendQueued(db, smsProvider(), 500, at, 45_000);
   return { queued, sent, provider: smsProvider()?.name ?? "none" };
 });
 

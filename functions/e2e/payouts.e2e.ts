@@ -43,7 +43,7 @@ test("an expense and a monthly cost both come off the statement", async () => {
   // October has no collections in the mock data: a bank payment gives the month a payout to work with.
   if ((await A.collection("payouts").doc(`${LANDLORD}-${P}`).get()).exists) throw new Error("already ran on this emulator: restart scripts/demo.sh for fresh data");
   const unit = (await A.collection("units").where("landlordId", "==", LANDLORD).where("status", "==", "occupied").limit(1).get()).docs[0];
-  await call("recordManualPayment", { unitId: unit.id, amountKes: 30000, method: "bank", reference: "E2E-OCT", paidAt: "2026-10-15T09:00:00Z" });
+  await call("recordManualPayment", { unitId: unit.id, amountKes: 30000, method: "bank", reference: "E2E-OCT", paidOn: "2026-10-15" });
   const before = (await statement(), await latest()).totals.expensesCents;
   await call("addExpense", { propertyId: prop, category: "Plumbing", description: "Burst pipe, block B", amountKes: 4500, period: P, paidTo: "J. Fundi", reference: "QWE123" });
   await call("addExpense", { propertyId: prop, category: "Security", description: "Night guard", amountKes: 12000, period: P, repeat: true });

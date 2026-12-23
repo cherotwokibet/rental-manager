@@ -47,7 +47,7 @@ export async function setLeaseCharges(db: Firestore, agencyId: string, leaseId: 
 export class LeaseError extends Error {}
 
 export async function startLease(
-  db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput & { charges?: LeaseCharge[] } & LeaseTenantChoice, by: string, now = new Date(),
+  db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput & { charges?: LeaseCharge[]; /** Water meter at move-in (checked already). */ waterM3?: number } & LeaseTenantChoice, by: string, now = new Date(),
 ): Promise<{ leaseId: string; tenantId: string; moveInInvoiceId: string; moveInCents: number }> {
   const errs = validateLease(input);
   if (errs.length) throw new LeaseError(errs.join("; "));
@@ -109,6 +109,7 @@ export async function startLease(
       startDate: input.startDate, endDate: input.endDate || null,
       // The move-in bill covers the start month; monthly invoices begin the month after.
       billFrom: nextPeriod(input.startDate),
+      ...(input.waterM3 !== undefined ? { waterIn: { readingM3: input.waterM3, readAt: now.toISOString(), by } } : {}),
       agreement: "unsigned", createdAt: now.toISOString(), createdBy: by,
     });
     tx.update(uref, {

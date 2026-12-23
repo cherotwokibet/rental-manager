@@ -37,6 +37,7 @@ export function paymentEntry(p: Payment): Omit<LedgerEntry, "id"> {
     leaseId: p.leaseId, unitId: p.unitId, landlordId: p.landlordId,
     type: "payment", account: p.account, amountCents: -p.amountCents,
     period: p.period, effectiveAt: p.paidAt, ref: `payments/${p.id}`,
+    ...(p.reference ? { description: `${p.method === "cash" ? "Cash receipt" : "Bank ref"} ${p.reference}` } : {}),
   };
 }
 
@@ -74,6 +75,17 @@ export function reversalOf(e: LedgerEntry, reason: string, at: string): Omit<Led
   };
 }
 
+/**
+ * The entries that still count: a reversed entry and its reversal cancel exactly, so both are
+ * left out. Otherwise the reversal of a payment would read as a new, undated charge.
+ */
+export function standing(entries: LedgerEntry[]): LedgerEntry[] {
+  const reversed = new Set(entries.filter((e) => e.type === "reversal" && e.reversesEntryId).map((e) => e.reversesEntryId));
+  if (!reversed.size) return entries;
+  const known = new Set(entries.map((e) => e.id));
+  return entries.filter((e) => (e.type === "reversal" ? !known.has(e.reversesEntryId ?? "") : !reversed.has(e.id)));
+}
+
 const byDate = (a: { effectiveAt: string; period: string }, b: { effectiveAt: string; period: string }) =>
   a.period.localeCompare(b.period) || a.effectiveAt.localeCompare(b.effectiveAt);
 
@@ -83,9 +95,10 @@ const byDate = (a: { effectiveAt: string; period: string }, b: { effectiveAt: st
  */
 export function allocate(entries: LedgerEntry[]): Map<Account, { period: string; unpaidCents: Cents }[]> {
   const out = new Map<Account, { period: string; unpaidCents: Cents }[]>();
-  const accounts = new Set(entries.map((e) => e.account));
+  const live = standing(entries);
+  const accounts = new Set(live.map((e) => e.account));
   for (const acct of accounts) {
-    const list = entries.filter((e) => e.account === acct).sort(byDate);
+    const list = live.filter((e) => e.account === acct).sort(byDate);
     const charges = list.filter((e) => e.amountCents > 0).map((e) => ({ period: e.period, unpaidCents: e.amountCents }));
     let credit = -list.filter((e) => e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0);
     for (const c of charges) {
@@ -105,6 +118,8 @@ export function project(entries: LedgerEntry[]): BalanceProjection {
   for (const e of entries) {
     byAccount[e.account] = (byAccount[e.account] ?? 0) + e.amountCents;
     total += e.amountCents;
+  }
+  for (const e of standing(entries)) {
     if (e.type === "payment" && (!lastPaymentAt || e.effectiveAt > lastPaymentAt)) lastPaymentAt = e.effectiveAt;
   }
   let oldest: string | null = null;

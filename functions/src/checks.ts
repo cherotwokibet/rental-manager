@@ -9,7 +9,7 @@ import { tenantContactRows } from "./tenantIdentity";
 export async function agencyChecks(db: Firestore, agencyId: string, period: string, today: string): Promise<Check[]> {
   const a = db.collection("agencies").doc(agencyId);
   const last = previousPeriod(period);
-  const [leases, invoices, inbox, landlords, statements, payouts, vacant, failed, tenants] = await Promise.all([
+  const [leases, invoices, inbox, landlords, statements, payouts, vacant, failed, tenants, held] = await Promise.all([
     a.collection("leases").where("status", "==", "active").get(),
     a.collection("invoices").where("period", "==", period).get(),
     a.collection("reconciliationInbox").where("status", "==", "open").get(),
@@ -19,6 +19,7 @@ export async function agencyChecks(db: Firestore, agencyId: string, period: stri
     a.collection("units").where("status", "==", "vacant").get(),
     a.collection("messages").where("status", "==", "failed").get(),
     a.collection("tenants").get(),
+    a.collection("meterReadings").where("billingHold", "==", "tenant_changed").get(),
   ]);
   const tenant = new Map(tenants.docs.map((t) => [t.id, t]));
   const withStatement = new Set(statements.docs.map((s) => s.get("landlordId") as string));
@@ -49,6 +50,7 @@ export async function agencyChecks(db: Firestore, agencyId: string, period: stri
       unitId: u.id, since: u.get("vacantSince") ?? u.get("statusChangedAt") ?? null, advertised: u.get("listing.live") === true,
     })),
     failedMessages: failed.docs.map((m) => ({ id: m.id, unitId: m.get("unitId") ?? "-", kind: m.get("kind") ?? "sms", at: m.get("createdAt") ?? "" })),
+    heldWater: held.docs.map((r) => ({ unitId: r.get("unitId"), period: r.get("period"), usedM3: r.get("consumptionM3") ?? 0 })),
     shared: sharedDetails(await tenantContactRows(db, agencyId)),
   });
 }

@@ -1,7 +1,7 @@
 // Damage charges for current tenants, and the deposit settlement at move-out.
 // Money goes through the ledger (postInvoice / postPayment) like everything else.
 import type { Firestore } from "firebase-admin/firestore";
-import { AlreadyPosted, postInvoice, postPayment } from "./ledger/post";
+import { AlreadyPosted, postCreditRefund, postInvoice, postPayment } from "./ledger/post";
 import { damageItems, depositHeld, DamageItem, settle, Settlement, validateItems } from "./domain/deposit";
 import { nairobiPeriod } from "./domain/mpesa";
 import type { LedgerEntry } from "./domain/types";
@@ -94,6 +94,13 @@ export async function settleDeposit(
     await postPayment(db, agencyId, {
       id: `${leaseId}-deposit`, ...base, amountCents: s.appliedCents, account: "damage", method: "deposit", mpesaReceipts: [],
       period, paidAt: at, source: "deposit", flags: [`settled_by:${by}`], allocation: s.applied,
+    }).catch((e) => { if (!(e instanceof AlreadyPosted)) throw e; });
+  }
+  // Money paid ahead leaves the ledger (as bills it paid, and as part of the refund), and comes back off the landlord's statement.
+  if (s.creditCents > 0) {
+    await postCreditRefund(db, agencyId, {
+      id: `${leaseId}-credit`, ...base, amountCents: 0 - s.creditRefundCents, account: "rent", method: "deposit", mpesaReceipts: [],
+      period, paidAt: at, source: "refund", flags: [`settled_by:${by}`], allocation: s.creditMoves,
     }).catch((e) => { if (!(e instanceof AlreadyPosted)) throw e; });
   }
   await rec.update({ status: "settled" });

@@ -1,6 +1,6 @@
 // Daily reminder run: queue one private message per tenant who owes money on
 // D-3, D+1 and D+5. Messages go to an outbox; a provider adapter sends them.
-import type { Firestore } from "firebase-admin/firestore";
+import type { Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { firstName, nairobiDate, reminderDue, reminderText } from "./domain/reminders";
 import { lateFeeText, penaltyDate, termsFromDocs } from "./domain/charges";
 
@@ -53,23 +53,44 @@ export async function queueReminders(db: Firestore, now = new Date()): Promise<R
   return out;
 }
 
-export async function sendQueued(db: Firestore, provider: SmsProvider | null, limit = 200, asOf = new Date()): Promise<number> {
+/**
+ * Sends everything waiting in the outbox, a batch at a time, until none is left or `forMs` has
+ * passed (what is left goes with the next run).
+ */
+export async function sendQueued(
+  db: Firestore, provider: SmsProvider | null, batch = 200, asOf = new Date(), forMs = 480_000,
+): Promise<number> {
   if (!provider) return 0;
-  const q = await db.collectionGroup("messages").where("status", "==", "queued").limit(limit).get();
-  let sent = 0;
+  const stopAt = Date.now() + forMs;
   const now = asOf.getTime();
-  for (const m of q.docs) {
+  const tried = new Set<string>();
+  let sent = 0;
+  const sendOne = async (m: QueryDocumentSnapshot) => {
     // A reminder that waited more than 2 days (no provider, outage) is stale: never send it late.
     if (now - new Date(m.get("createdAt")).getTime() > 2 * 86_400_000) {
       await m.ref.update({ status: "expired" });
-      continue;
+      return;
     }
+    let r;
     try {
-      const r = await provider.send(m.get("to"), m.get("text"));
-      await m.ref.update({ status: "sent", provider: provider.name, providerId: r.id, sentAt: new Date().toISOString(), costCents: r.costCents ?? null });
-      sent++;
+      r = await provider.send(m.get("to"), m.get("text"));
     } catch (e) {
       await m.ref.update({ status: "failed", error: String(e).slice(0, 500) });
+      return;
+    }
+    await m.ref.update({ status: "sent", provider: provider.name, providerId: r.id, sentAt: new Date().toISOString(), costCents: r.costCents ?? null });
+    sent++;
+  };
+  while (Date.now() < stopAt) {
+    const q = await db.collectionGroup("messages").where("status", "==", "queued").limit(batch).get();
+    // Never the same message twice in one run, even if saving "sent" on it failed.
+    const fresh = q.docs.filter((m) => !tried.has(m.ref.path));
+    if (!fresh.length) break;
+    for (let i = 0; i < fresh.length && Date.now() < stopAt; i += 10) {
+      const some = fresh.slice(i, i + 10);
+      for (const m of some) tried.add(m.ref.path);
+      const done = await Promise.allSettled(some.map(sendOne));
+      for (const d of done) if (d.status === "rejected") console.error("sms outbox", d.reason);
     }
   }
   return sent;

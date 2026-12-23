@@ -164,6 +164,11 @@ class _StatementCard extends StatelessWidget {
             if ((tot['advanceRecoveredCents'] ?? 0) != 0) kv('Advance recovered', kes(c('advanceRecoveredCents'))),
             kv('Net due to landlord', kes(c('netPayoutCents')), strong: true),
           ]),
+          for (final c in ((d['carriedItems'] as List?) ?? []).cast<Map>())
+            Text(
+                'From ${formatMonth(c['period'] as String)}: ${c['unitId']} · ${kes((c['amountCents'] as num).toInt())} · '
+                '${c['kind'] == 'late' ? 'recorded after that payout was approved' : 'counted then, reversed since'}',
+                style: t.bodySmall),
           for (final e in ((d['expenseItems'] as List?) ?? []).cast<Map>())
             Text('Expense: ${e['unitId'] != null ? '${e['unitId']} · ' : ''}${e['description']} · ${kes((e['amountCents'] as num).toInt())}',
                 style: t.bodySmall),

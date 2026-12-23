@@ -46,3 +46,22 @@ test("item checks and due dates", () => {
   assert.equal(nextDueDate("2026-12-03", 5), "2026-12-05");
   assert.equal(nextDueDate("2026-12-08", 5), "2027-01-05");
 });
+
+test("money paid ahead comes back with the deposit, after it has covered what is owed", () => {
+  const ahead = [e("deposit", 1_000_000, "2026-10"), e("deposit", -1_000_000, "2026-10"), e("rent", 1_000_000, "2026-10"), e("rent", -2_000_000, "2026-10")];
+  const a = settle(ahead, 1_000_000, [], false);
+  assert.equal(a.creditCents, 1_000_000);
+  assert.equal(a.refundCents, 2_000_000);
+  assert.match(settlementText({ firstName: "Jane", unitCode: "A-1", s: a }), /Deposit KES 10,000, money you had paid ahead KES 10,000\. Refund to you: KES 20,000\./);
+
+  // KES 1,500 of water and KES 2,000 of damage come out of the credit, not the deposit.
+  const b = settle([...ahead, e("water", 150_000, "2026-11")], 1_000_000, damageItems([{ description: "Lock", amountKes: 2000 }]), false);
+  assert.equal(b.appliedCents, 0);
+  assert.equal(b.creditRefundCents, 650_000);
+  assert.equal(b.refundCents, 1_650_000);
+  assert.equal(b.stillOwedCents, 0);
+  assert.deepEqual(b.creditMoves, [
+    { account: "rent", amountCents: -1_000_000 }, { account: "damage", amountCents: 200_000 }, { account: "water", amountCents: 150_000 },
+  ]);
+  assert.match(settlementText({ firstName: "Jane", unitCode: "A-1", s: b }), /damage KES 2,000, unpaid rent and bills KES 1,500\. Refund to you: KES 16,500/);
+});
