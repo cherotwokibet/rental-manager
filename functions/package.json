@@ -25,6 +25,7 @@
     "e2e:complaints": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/complaints.e2e.js",
     "e2e:identity": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/tenantIdentity.e2e.js",
     "e2e:money": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/money.e2e.js",
+    "e2e:terms": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test --test-concurrency=1 lib/e2e/tenancyTerms.e2e.js",
     "e2e:notices": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 node --test --test-concurrency=1 lib/e2e/notices.e2e.js"
   },
   "dependencies": {

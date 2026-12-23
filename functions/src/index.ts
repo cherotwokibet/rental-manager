@@ -26,6 +26,7 @@ import { generateInvoices } from "./invoicing";
 import { billFinalWater, billWater, checkHandover, processReading, readAgain, ReadingError, recordHandover } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
+import { cancelRentChange, changeTerms, NeedsAgreement, startDueRents } from "./tenancyTerms";
 import { applyPenalties, PenaltyError, setPenaltyExempt, waivePenalty } from "./penalties";
 import { PENALTY_OFF, termsFromDocs, validateDueDay, validatePenalty } from "./domain/charges";
 import { nairobiDate } from "./domain/reminders";
@@ -165,6 +166,7 @@ export const generateMonthlyInvoices = onSchedule(
         logger.info("water billed", a.id, await billWater(db, a.id, period(last)));
       }
     }
+    logger.info("new rents started", await startDueRents(db, today));
     logger.info("invoice day", await runInvoiceDay(db, senders(), today));
   },
 );
@@ -392,6 +394,30 @@ export const updateLeaseCharges = onCall({ region: REGION }, async (req) => {
     if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
     throw e;
   }
+});
+
+const termsErr = (e: unknown): never => {
+  if (e instanceof NeedsAgreement) throw new HttpsError("failed-precondition", e.message, { needsAgreement: true });
+  if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
+
+/** Office: a sitting tenant's rent from a chosen month, a lease renewed, or both. The tenant is told by SMS. */
+export const changeTenancyTerms = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, leaseId, rentKes, rentFrom, renew, endDate, agreed, tellTenant } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  const r = await changeTerms(db, agencyId, String(leaseId), { rentKes, rentFrom, renew: renew === true, endDate, agreed: agreed === true, tellTenant: tellTenant !== false }, uid).catch(termsErr);
+  if (r.message) await sendNow(r.message, smsProvider());
+  return { told: r.message !== null };
+});
+
+/** Office: take back a change of rent before it starts. */
+export const cancelTenantRentChange = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
+  const { agencyId, leaseId, tellTenant } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
+  const r = await cancelRentChange(db, agencyId, String(leaseId), uid, tellTenant !== false).catch(termsErr);
+  if (r.message) await sendNow(r.message, smsProvider());
+  return { told: r.message !== null };
 });
 
 /** Late penalty rule for the agency (off until set; must match the tenancy agreements). */
