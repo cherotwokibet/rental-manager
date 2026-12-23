@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildStatement, mriScope, StatementInputs } from "../src/domain/statement";
+import { buildStatement, mriScope, StatementInputs, tenancyMonth } from "../src/domain/statement";
+import type { LedgerEntry } from "../src/domain/types";
 import { CommissionTerms, computeCommission, describeTerms, termsForPeriod, validateTerms } from "../src/domain/commission";
 import { accountKey, amountCents, nairobiPeriod, parseTransTime } from "../src/domain/mpesa";
 
@@ -123,4 +124,53 @@ test("deposits received are shown but are not rent or payout", () => {
   assert.equal(s.totals.depositsReceivedCents, 1_000_000);
   assert.equal(s.totals.rentCollectedCents, 11_000_000);
   assert.equal(s.totals.netPayoutCents, buildStatement(base()).totals.netPayoutCents);
+});
+
+const entry = (id: string, type: LedgerEntry["type"], period: string, amountCents: number, over: Partial<LedgerEntry> = {}): LedgerEntry => ({
+  id, type, period, amountCents, account: "rent", leaseId: "x", unitId: "KP-7", landlordId: "kcb-group", effectiveAt: `${period}-01`, ...over,
+});
+
+test("a tenancy's month: later months come off, reversed lines and payments are not charges", () => {
+  const m = tenancyMonth({ unitId: "KP-7", balanceCents: 900, ended: false }, [
+    entry("a", "opening_balance", "2026-11", 300),
+    entry("b", "invoice", "2026-11", 1000),
+    entry("c", "invoice", "2026-11", 50, { account: "penalty" }),
+    entry("d", "reversal", "2026-11", -50, { account: "penalty", reversesEntryId: "c" }),
+    entry("e", "payment", "2026-11", -700, { ref: "payments/p1" }),
+    entry("f", "payment", "2026-11", -20, { ref: "payments/p2" }),
+    entry("g", "reversal", "2026-11", 20, { reversesEntryId: "f" }),
+    entry("h", "adjustment", "2026-11", 40, { ref: "payments/refund" }),
+    entry("i", "adjustment", "2026-11", -10),
+    entry("j", "invoice", "2026-12", 1000),
+    entry("k", "payment", "2026-12", -730, { ref: "payments/p3" }),
+  ], "2026-11");
+  assert.deepEqual(m, { unitId: "KP-7", ended: false, chargedCents: 990, closingCents: 630 });
+});
+
+test("every unit's line, and the totals, add up from left to right", () => {
+  const i = base();
+  i.billed.push({ unitId: "KP-7", account: "water", amountCents: 120_000, waterUnits: 8 }, { unitId: "KP-7", account: "penalty", amountCents: 50_000 });
+  // A deposit payment, and money carried in from a closed month.
+  i.collected.push({ unitId: "KP-10", account: "deposit", amountCents: 300_000 });
+  i.carried = [{ item: { paymentId: "p", kind: "late", unitId: "KP-7", period: "2026-10", amountCents: 70_000 }, collected: [{ account: "rent", amountCents: 70_000 }] }];
+  i.tenancies = [
+    { unitId: "KP-7", chargedCents: 1_170_000, closingCents: 1_000_000, ended: false },
+    { unitId: "KP-SHOP", chargedCents: 8_500_000, closingCents: 0, ended: false },
+    // KP-10 changed hands: the old tenant left owing, the new one is ahead.
+    { unitId: "KP-10", chargedCents: 0, closingCents: 400_000, ended: true },
+    { unitId: "KP-10", chargedCents: 1_000_000, closingCents: -1_000_000, ended: false },
+    { unitId: "KP-99", chargedCents: 0, closingCents: 0, ended: true }, // a unit taken out of use, all settled
+  ];
+  const s = buildStatement(i);
+  assert.deepEqual(s.lines.map((l) => l.unitId), ["KP-7", "KP-10", "KP-SHOP"]);
+  for (const l of [...s.lines, s.totals]) {
+    assert.equal(l.broughtForwardCents! + l.rentBilledCents + l.waterBilledCents! + l.otherBilledCents!, l.dueCents);
+    assert.equal(l.dueCents! - l.paidCents!, l.balanceCents);
+  }
+  const [kp7, kp10] = s.lines;
+  assert.deepEqual([kp7.broughtForwardCents, kp7.otherBilledCents, kp7.dueCents, kp7.paidCents], [435_000, 50_000, 1_605_000, 605_000]);
+  assert.deepEqual([kp10.balanceCents, kp10.pastTenantsCents, kp10.paidCents], [-600_000, 400_000, 2_300_000]);
+  const t = s.totals;
+  assert.equal(t.paidCents, t.rentCollectedCents + t.waterCollectedCents + t.depositsReceivedCents);
+  assert.equal(t.arrearsCents + t.creditCents, t.balanceCents);
 });

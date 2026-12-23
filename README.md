@@ -488,6 +488,11 @@ only their own unit, lease, bills, payments and repair tickets.
   on the tenant's Home the same day (`leases/{l}.waterUse`), then on the bill, SMS, invoice list and
   statements, and per unit on the landlord's statement. Only whole units are billed; litres left over
   fall into the next reading. Field names still end in M3 / `waterRateCents` is the price of one unit.
+* **Landlord statement, unit by unit**: each line adds up across, in the order of a rent book: brought forward,
+  the month's charges (rent, water, other), to be paid, paid, balance, with a totals row. Balances are the
+  month's own, worked out from the ledger (`tenancyMonth` in `domain/statement.ts`), so a statement's balance is
+  the next one's brought forward and paying in December does not change November's. Tenants who have moved
+  out are in their unit's line, marked with a star.
 * **A reading that looks wrong** (lower than the last, over 3 times the usual, or over 100 units with
   no history) is not billed. The caretaker taps Read again (`readMeterAgain`): a new number replaces it,
   the same number confirms it. One still lower stays held (changed meter). Left alone, the next good

@@ -4,9 +4,9 @@
 import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import type { Bucket } from "@google-cloud/storage";
 import PDFDocument from "pdfkit";
-import { buildStatement, Statement, StatementInputs } from "./domain/statement";
+import { buildStatement, Statement, StatementInputs, TenancyMonth, tenancyMonth } from "./domain/statement";
 import { formatKes } from "./domain/ledger";
-import type { Account, UnitUse } from "./domain/types";
+import type { Account, LedgerEntry, UnitUse } from "./domain/types";
 import { commissionFor } from "./commission";
 import { advancesDue, recurringFor } from "./domain/payouts";
 import { monthName as monthOf, waterBilledLabel } from "./domain/statementEmail";
@@ -83,13 +83,30 @@ export async function gatherInputs(
   };
 }
 
+/** Every tenancy of the landlord, past ones too: a tenant who left may still owe, or have paid that month. */
+async function tenancyMonths(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<TenancyMonth[]> {
+  // One snapshot, so a payment landing meanwhile is in both the balance and the entries, or in neither.
+  return db.runTransaction(async (tx) => {
+    const leases = await tx.get(db.collection("agencies").doc(agencyId).collection("leases").where("landlordId", "==", landlordId));
+    return Promise.all(leases.docs.map(async (l) => {
+      const q = await tx.get(l.ref.collection("ledgerEntries").where("period", ">=", period));
+      return tenancyMonth(
+        { unitId: l.get("unitId"), balanceCents: l.get("balance.totalCents") ?? 0, ended: l.get("status") === "ended" },
+        q.docs.map((d) => ({ id: d.id, ...d.data() }) as LedgerEntry), period,
+      );
+    }));
+  }, { readOnly: true });
+}
+
 export async function generateStatement(
   db: Firestore, bucket: Bucket | null, agencyId: string, landlordId: string, period: string, by: string,
 ): Promise<{ id: string; statement: Statement; pdfPath: string | null }> {
   await assertStatementOpen(db, agencyId, landlordId, period);
   const generatedAt = new Date().toISOString(); // before reading, so nothing saved meanwhile is taken as counted
-  const inputs = await gatherInputs(db, agencyId, landlordId, period);
-  const statement = buildStatement(inputs);
+  const [inputs, tenancies] = await Promise.all([
+    gatherInputs(db, agencyId, landlordId, period), tenancyMonths(db, agencyId, landlordId, period),
+  ]);
+  const statement = buildStatement({ ...inputs, tenancies });
   const col = db.collection("agencies").doc(agencyId).collection("landlordStatements");
   const prior = await col.where("landlordId", "==", landlordId).where("period", "==", period).get();
   const version = prior.size + 1;
@@ -148,7 +165,7 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
     doc.text("Net due to landlord", 40, y);
     doc.text(k(s.totals.netPayoutCents), 360, y, { width: 190, align: "right" });
     doc.font("Helvetica").fontSize(9).fillColor("#555").moveDown(0.5)
-      .text(`Tenant balances when generated: arrears ${k(s.totals.arrearsCents)}, in credit ${k(-s.totals.creditCents)}.`, 40)
+      .text(`Tenants, up to ${monthName}: owing ${k(s.totals.arrearsCents)}, paid ahead ${k(-s.totals.creditCents)}.`, 40)
       .text(s.tax.note, 40);
     for (const w of s.warnings) doc.fillColor("#b45309").text(`Note: ${w}`, 40);
     doc.moveDown().fillColor("#000").fontSize(9);
@@ -184,20 +201,94 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       doc.moveDown();
     }
 
-    // Unit table. Tenant names are omitted: the landlord sees units and amounts only (data minimisation).
-    const cols = [40, 95, 155, 222, 292, 352, 419, 487];
-    const head = ["Unit", "Use", "Rent billed", "Rent paid", "Water units", "Water billed", "Water paid", "Balance"];
-    const row = (cells: string[], bold = false) => {
-      if (doc.y > 780) doc.addPage();
-      const yy = doc.y;
-      doc.font(bold ? "Helvetica-Bold" : "Helvetica");
-      cells.forEach((c, i) => doc.text(c, cols[i], yy, { width: i < 2 ? 53 : i === 4 ? 57 : 65, align: i < 2 ? "left" : "right", lineBreak: false }));
-      doc.moveDown(0.4);
-    };
-    row(head, true);
-    for (const l of s.lines) {
-      row([l.unitId, l.use, k(l.rentBilledCents), k(l.rentCollectedCents), l.waterUnits ? String(l.waterUnits) : "-", k(l.waterBilledCents ?? 0), k(l.waterCollectedCents), k(l.balanceCents)]);
-    }
+    unitTable(doc, s, monthName);
     doc.end();
   });
+}
+
+/** Money in the unit table: the currency is said once above it, and nothing shows as a dash. */
+const cell = (c: number) => (c ? formatKes(c).replace("KES ", "") : "-");
+
+/**
+ * One line per unit that adds up from left to right: what was owed before, the month's charges,
+ * what was to be paid, what was paid, and the balance. Tenant names are left out: the landlord
+ * sees units and amounts only (data minimisation).
+ */
+function unitTable(doc: PDFKit.PDFDocument, s: Statement, monthName: string): void {
+  const L = 40, R = 550, BOTTOM = 780, PAD = 4;
+  type Line = Statement["lines"][number];
+  const t = s.totals;
+  const cols: { head: string; w: number; of: (l: Line) => string; total: string; left?: boolean; group?: boolean; strong?: boolean }[] = [
+    { head: "Unit", w: 56, left: true, of: (l) => `${l.unitId}${l.pastTenantsCents ? " *" : ""}`, total: "Total" },
+    { head: "Use", w: 58, left: true, of: (l) => l.use, total: "" },
+    { head: "Brought\nforward", w: 61, of: (l) => cell(l.broughtForwardCents ?? 0), total: cell(t.broughtForwardCents ?? 0) },
+    { head: "Rent", w: 57, group: true, of: (l) => cell(l.rentBilledCents), total: cell(t.rentBilledCents) },
+    { head: "Water\nunits", w: 35, group: true, of: (l) => (l.waterUnits ? String(l.waterUnits) : "-"), total: t.waterUnits ? t.waterUnits.toLocaleString("en-KE") : "-" },
+    { head: "Water", w: 48, group: true, of: (l) => cell(l.waterBilledCents ?? 0), total: cell(t.waterBilledCents ?? 0) },
+    { head: "Other", w: 48, group: true, of: (l) => cell(l.otherBilledCents ?? 0), total: cell(t.otherBilledCents ?? 0) },
+    { head: "To be\npaid", w: 61, strong: true, of: (l) => cell(l.dueCents ?? 0), total: cell(t.dueCents ?? 0) },
+    { head: "Paid", w: 57, of: (l) => cell(l.paidCents ?? 0), total: cell(t.paidCents ?? 0) },
+    { head: "Balance", w: 61, strong: true, of: (l) => cell(l.balanceCents), total: cell(t.balanceCents ?? 0) },
+  ];
+  const scale = (R - L) / cols.reduce((w, c) => w + c.w, 0);
+  let x = L;
+  const at = cols.map((c) => { const p = { x, w: c.w * scale }; x += p.w; return p; });
+  const put = (text: string, n: number, y: number, bold = false) => doc.font(bold ? "Helvetica-Bold" : "Helvetica")
+    .text(text, at[n].x + PAD, y, { width: at[n].w - 2 * PAD, align: cols[n].left ? "left" : "right", lineBreak: text.includes("\n") });
+  const rule = (y: number, from = L, to = R, color = "#111", width = 0.8) =>
+    doc.moveTo(from, y).lineTo(to, y).lineWidth(width).strokeColor(color).stroke();
+
+  let y = doc.y;
+  const head = () => {
+    const first = cols.findIndex((c) => c.group), last = cols.length - 1 - [...cols].reverse().findIndex((c) => c.group);
+    const from = at[first].x + PAD, to = at[last].x + at[last].w - PAD;
+    doc.fontSize(8.5).fillColor("#111").font("Helvetica-Bold").text(`Charges for ${monthName}`, from, y, { width: to - from, align: "center", lineBreak: false });
+    rule(y + 12, from, to, "#999", 0.5);
+    y += 16;
+    cols.forEach((c, n) => put(c.head, n, c.head.includes("\n") ? y : y + 10, true));
+    y += 23;
+    rule(y);
+    y += 1;
+  };
+  const room = (h: number) => {
+    if (y + h <= BOTTOM) return;
+    doc.addPage();
+    y = 40;
+    head();
+  };
+
+  if (y + 90 > BOTTOM) { doc.addPage(); y = 40; }
+  doc.font("Helvetica-Bold").fontSize(11).fillColor("#111").text("Unit by unit", L, y, { lineBreak: false });
+  doc.font("Helvetica").fontSize(8.5).fillColor("#555").text("All amounts in KES", L, y + 2, { width: R - L, align: "right" });
+  y += 20;
+  head();
+  const H = 15;
+  s.lines.forEach((l, i) => {
+    room(H);
+    if (i % 2) doc.rect(L, y, R - L, H).fill("#f5f3f0");
+    doc.fontSize(8.5).fillColor("#111");
+    cols.forEach((c, n) => put(c.of(l), n, y + 4, c.strong));
+    y += H;
+  });
+  room(H + 3); // never the totals alone without their headings
+  rule(y);
+  doc.fontSize(8.5).fillColor("#111");
+  cols.forEach((c, n) => put(c.total, n, y + 5, true));
+  y += H + 3;
+  rule(y);
+
+  const kes = (c: number) => formatKes(c);
+  const split: [string, number][] = [
+    ["rent", t.rentCollectedCents], ["water", t.waterCollectedCents], ["service charge", t.serviceCollectedCents],
+    ["late fees", t.penaltiesCollectedCents], ["damage", t.damageCollectedCents], ["deposits", t.depositsReceivedCents],
+  ];
+  const notes = [
+    "Brought forward + charges = to be paid. To be paid - paid = balance. A minus means the tenant has paid ahead.",
+    `Paid is made up of ${split.filter(([, c]) => c).map(([n, c]) => `${n} ${kes(c)}`).join(", ") || "nothing this month"}.`,
+    ...(s.lines.some((l) => l.otherBilledCents) ? ["Other: late fees, service charge, damage, deposits and corrections."] : []),
+    ...(s.lines.some((l) => l.pastTenantsCents) ? ["* Part of this balance belongs to a tenant who has moved out."] : []),
+  ];
+  if (y + 8 + notes.length * 12 > BOTTOM) { doc.addPage(); y = 40; }
+  doc.font("Helvetica").fontSize(8.5).fillColor("#555");
+  doc.text(notes.join("\n"), L, y + 8, { width: R - L, lineGap: 2 });
 }
