@@ -220,7 +220,7 @@ test("caretaker meter readings: written straight to Firestore, checked, then bil
     return d.get("status") ? d.data() : undefined;
   });
   assert.equal(nov.status, "ok");
-  assert.equal(nov.consumptionM3, 8.5);
+  assert.equal(nov.consumptionM3, 8, "whole units");
   assert.equal((await write("2026-11", 200)).status, 409, "a reading cannot be overwritten");
 
   // Another building's unit is refused by the rules.
@@ -237,7 +237,7 @@ test("caretaker meter readings: written straight to Firestore, checked, then bil
   const again = await call("demoBillWater", { period: "2026-11" });
   assert.equal(again.billed, 0, "never billed twice");
   const inv = (await A.collection("invoices").doc(`${u.get("currentLeaseId")}-2026-11-water`).get()).data()!;
-  assert.equal(inv.totalCents, Math.round(8.5 * prop.get("waterRateCents") / 100) * 100);
+  assert.equal(inv.totalCents, Math.round(8 * prop.get("waterRateCents") / 100) * 100);
   assert.equal((await unit(u.id)).balance.totalCents, before + inv.totalCents);
 });
 

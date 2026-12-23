@@ -19,6 +19,7 @@ import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show TenantNoticeCard;
 import 'statements.dart' show functions;
 import 'ui/live.dart';
+import 'water.dart';
 
 /// Phone screens for a tenant: what they owe and by when, how to pay, their
 /// statement month by month with invoice PDFs, and repairs.
@@ -174,6 +175,8 @@ class _Overview extends StatelessWidget {
             );
             final howToPay = p == null ? null : _HowToPay(info: p, owedCents: b.totalCents);
             final recent = _RecentPayments(home: home);
+            final use = (lease['waterUse'] as Map?)?.cast<String, dynamic>();
+            final water = use == null ? null : WaterUseCard(use: use);
             final phone = isPhone(context);
             return ResidentPage(
               title: phone ? null : 'Home',
@@ -191,6 +194,7 @@ class _Overview extends StatelessWidget {
                           const SizedBox(height: 12),
                           actions,
                           const SizedBox(height: 12),
+                          if (water != null) ...[water, const SizedBox(height: 12)],
                           if (howToPay != null) ...[howToPay, const SizedBox(height: 12)],
                           recent,
                         ],
@@ -204,7 +208,7 @@ class _Overview extends StatelessWidget {
                           flex: 11,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [balance, const SizedBox(height: 16), actions, const SizedBox(height: 16), recent],
+                            children: [balance, const SizedBox(height: 16), actions, const SizedBox(height: 16), if (water != null) ...[water, const SizedBox(height: 16)], recent],
                           ),
                         ),
                         const SizedBox(width: 20),
@@ -713,7 +717,8 @@ class _StatementState extends State<_Statement> {
                             ListRow(
                               leading: _lineIcon(context, l),
                               title: _lineTitle(l),
-                              subtitle: friendlyDay(l.effectiveAt),
+                              subtitle: _lineDetail(l),
+                              subtitleLines: 2,
                               trailing: Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
@@ -769,6 +774,12 @@ String _lineTitle(LedgerLine l) => switch (l.type) {
   'invoice' => l.description != null ? friendlyPeriods(l.description!) : _accountName(l.account),
   _ => friendlyPeriods(l.description ?? '${l.typeLabel} · ${_accountName(l.account).toLowerCase()}'),
 };
+
+/// The day, and for water the units, price and meter numbers.
+String _lineDetail(LedgerLine l) => [
+  if (l.type == 'invoice' && l.account == 'water') waterDetail(l.description ?? ''),
+  friendlyDay(l.effectiveAt),
+].where((s) => s.isNotEmpty).join(' · ');
 
 Widget _lineIcon(BuildContext context, LedgerLine l) {
   final brand = context.brand;

@@ -9,6 +9,7 @@ import 'ui/date_picker.dart' show formatMonth;
 import 'ui/format.dart' show friendlyDay, friendlyPeriods;
 import 'ui/theme.dart';
 import 'ui/widgets.dart' show isPhone;
+import 'water.dart' show waterDetail;
 
 class LedgerMonth {
   LedgerMonth(this.period, this.lines, this.closingCents);
@@ -146,9 +147,13 @@ class _LedgerViewState extends State<LedgerView> {
     final paid = l.amountCents < 0;
     final paymentId = widget.onPayment == null ? null : l.paymentId;
     final amount = paid ? '− ${kes(-l.amountCents)}' : kes(l.amountCents);
+    // Water says its units, price and meter numbers; the month is the heading above.
+    final water = l.type == 'invoice' && l.account == 'water' ? waterDetail(l.description?.trim() ?? '') : '';
     final detail = [
+      if (water.isNotEmpty)
+        water
       // "Rent November 2026" under "Rent invoice" in November says nothing new.
-      if (l.description != null && l.description!.trim().isNotEmpty && !friendlyPeriods(l.description!).contains(formatMonth(l.period)))
+      else if (l.description != null && l.description!.trim().isNotEmpty && !friendlyPeriods(l.description!).contains(formatMonth(l.period)))
         friendlyPeriods(l.description!.trim())
       // An invoice issued in another month (on the 25th for next month's rent): which month it bills.
       else if (l.type == 'invoice' && l.effectiveAt.length >= 7 && l.effectiveAt.substring(0, 7) != l.period)

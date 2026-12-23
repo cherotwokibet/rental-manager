@@ -16,6 +16,7 @@ import 'ui/date_picker.dart';
 import 'ui/format.dart' show friendlyDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'water.dart';
 
 /// Calls a Cloud Function and returns its answer. Tests pass their own.
 typedef CallFunction = Future<Map<String, dynamic>> Function(String name, Map<String, dynamic> data);
@@ -417,7 +418,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
   }
 }
 
-/// Is this unit's water billed from its meter? (The building has a price per m³.)
+/// Is this unit's water billed from its meter? (The building has a price per unit of water.)
 Future<bool> billsWaterByMeter(DocumentReference agency, String unitId) async {
   final u = await agency.collection('units').doc(unitId).get();
   final propertyId = u.data()?['propertyId'] as String?;
@@ -461,7 +462,7 @@ class _MoveOutDialogState extends State<MoveOutDialog> {
               key: const Key('moveout-water'),
               controller: _water,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Water meter now', suffixText: 'm³'),
+              decoration: const InputDecoration(labelText: 'Number on the water meter now', helperText: meterHelp),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 6),
@@ -549,10 +550,10 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
             if (!snap.hasData) return const LinearProgressIndicator();
             final (metered, rows) = snap.data!;
             if (!metered) {
-              return const Text('This building is not billed by water meter. Set its price per m³ on Properties and units to use this.');
+              return const Text('This building is not billed by water meter. Set its price per unit of water on Properties and units to use this.');
             }
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Each tenant pays for water up to, or from, the reading on the day they changed. One reading is enough when nobody used water in between.',
+              Text('Each tenant pays for water up to, or from, the reading on the day they changed. One reading is enough when nobody used water in between. $meterHelp',
                   style: t.bodySmall),
               for (final r in rows)
                 Padding(
@@ -564,7 +565,6 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: InputDecoration(
                           labelText: '${r.tenant} moved ${r.kind}${r.day == null ? '' : ' ${friendlyDay(r.day!)}'}',
-                          suffixText: 'm³',
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
@@ -590,5 +590,5 @@ class HandoverRow {
   final String? day;
   final TextEditingController text;
   HandoverRow({required this.leaseId, required this.kind, required this.tenant, this.day, num? readingM3})
-      : text = TextEditingController(text: readingM3?.toString() ?? '');
+      : text = TextEditingController(text: readingM3 == null ? '' : '${wholeUnits(readingM3)}');
 }

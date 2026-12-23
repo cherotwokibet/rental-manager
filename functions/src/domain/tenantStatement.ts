@@ -3,6 +3,7 @@
 // range of months. Pure: no Firestore, so it is easy to test.
 import type { Cents, LedgerEntry } from "./types";
 import { monthName } from "./statementEmail";
+import { waterDetail } from "./water";
 
 export class TenantStatementError extends Error {}
 
@@ -87,7 +88,9 @@ export function tenancyStatement(tenancy: TenancyInfo, entries: LedgerEntry[], r
     // A balance brought forward at import is where the tenancy started, not a charge or a payment:
     // it goes into the opening balance (else "Payments" counts a carried-over credit as money paid).
     if (e.type === "opening_balance" && rows.length === 0) { opening = running; continue; }
-    const desc = (e.description ?? "").trim();
+    const said = (e.description ?? "").trim();
+    // Water says its units, price and meter numbers; the month is already on the line.
+    const desc = e.account === "water" && e.type === "invoice" ? waterDetail(said) : said;
     const date = (e.effectiveAt ?? "").slice(0, 10);
     // "Rent November 2026" under a November rent invoice says nothing new.
     let detail = desc && desc !== lineTitle(e) && !desc.includes(monthName(e.period)) && !desc.includes(e.period) ? desc : "";

@@ -461,7 +461,7 @@ Code: `functions/src/domain/payouts.ts`, `functions/src/domain/checks.ts`, `func
 - A month whose payout is approved or paid is closed. A payment recorded for it later is counted on
   the landlord's first open month, and one reversed later is taken back there
   (`domain/statementCarry.ts`; each statement keeps `countedPaymentIds` and `carriedItems`).
-- **Water when the tenant changes** (buildings with a price per m³): the move-out and move-in pop-ups
+- **Water when the tenant changes** (buildings with a price per unit of water): the move-out and move-in pop-ups
   ask for the meter. The leaving tenant is billed up to it at once, the new one from it. With no
   reading, that month's water is held and shows in the month-end checks until it is typed under
   More, Water meter at change of tenant.
@@ -480,12 +480,21 @@ statement and repairs. `firestore.rules` limit each role to its own data:
 caretakers see only their buildings and no payments or landlords; tenants see
 only their own unit, lease, bills, payments and repair tickets.
 
+* **Water in units**: everyone sees units, as on a Kenyan water bill (1 unit = 1 m³ = 1,000 litres,
+  the black numbers on the meter). The caretaker types only the meter number. Units and amount show
+  on the tenant's Home the same day (`leases/{l}.waterUse`), then on the bill, SMS, invoice list and
+  statements, and per unit on the landlord's statement. Only whole units are billed; litres left over
+  fall into the next reading. Field names still end in M3 / `waterRateCents` is the price of one unit.
+* **A reading that looks wrong** (lower than the last, over 3 times the usual, or over 100 units with
+  no history) is not billed. The caretaker taps Read again (`readMeterAgain`): a new number replaces it,
+  the same number confirms it. One still lower stays held (changed meter). Left alone, the next good
+  reading covers both months. It also shows in the month-end checks.
 * **Meter readings**: caretakers write `meterReadings/{unit}_{YYYY-MM}` straight
   to Firestore (create-only), so readings save on the phone with no signal and
   sync later. A function compares each with the last one: first reading is a
   baseline, a lower reading or a jump over 3x usual use is held for checking.
   Checked readings are billed as a water invoice (`{lease}-{month}-water`) on the
-  1st, in buildings with `properties/{p}.waterRateCents` (mock data: KES 150/m³).
+  1st, in buildings with `properties/{p}.waterRateCents` (mock data: KES 150 a unit).
 * **Repairs**: tenants and caretakers report with photos (`reportRepairTicket`);
   caretakers and the office move them to being fixed / fixed (`updateRepairTicket`).
   Costs on landlord statements come later (Phase 2 expenses).
