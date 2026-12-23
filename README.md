@@ -493,6 +493,12 @@ only their own unit, lease, bills, payments and repair tickets.
   month's own, worked out from the ledger (`tenancyMonth` in `domain/statement.ts`), so a statement's balance is
   the next one's brought forward and paying in December does not change November's. Tenants who have moved
   out are in their unit's line, marked with a star.
+* **Statement files**: landlord, tenant and unit statements share one PDF look (`pdfKit.ts`: colours, Poppins and
+  Inter from `functions/assets/fonts`, page header and footer), and each can also be downloaded as Excel or CSV.
+  `domain/statementExport.ts` builds the tables; `xlsx.ts` writes the workbook with no extra package. Excel has
+  live totals, real dates and a frozen heading row. CSV is one plain table with no totals, so accounting software can
+  read it. Text that starts like a formula is made harmless in both. A landlord's file is made from the saved
+  statement (`exportLandlordStatement`), so its figures match the PDF. Statements made earlier keep their old PDF.
 * **A reading that looks wrong** (lower than the last, over 3 times the usual, or over 100 units with
   no history) is not billed. The caretaker taps Read again (`readMeterAgain`): a new number replaces it,
   the same number confirms it. One still lower stays held (changed meter). Left alone, the next good

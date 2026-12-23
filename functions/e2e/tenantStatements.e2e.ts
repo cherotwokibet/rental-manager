@@ -118,3 +118,22 @@ test("a tenant cannot use it", async (t) => {
   if (!tokens.tenant) return t.skip("no tenant dev user");
   await assert.rejects(call("tenant", "generateTenantStatement", { unitId: UNIT, scope: "unit" }), /Not allowed/);
 });
+
+test("the same statement as Excel and CSV, and a landlord's statement too", async () => {
+  const ask = (format: string) => call("admin", "generateTenantStatement", { unitId: UNIT, scope: "unit", format });
+  const csv = await ask("csv");
+  assert.match(csv.fileName, /\.csv$/);
+  assert.match(Buffer.from(csv.fileBase64, "base64").toString(), /Wanjiru Kamau[\s\S]*Otieno Ouma/);
+  const xlsx = await ask("xlsx");
+  assert.equal(Buffer.from(xlsx.fileBase64, "base64").subarray(0, 2).toString(), "PK");
+  await assert.rejects(ask("exe"), /Choose PDF, Excel or CSV/);
+
+  const landlordId = (await A.collection("units").doc(UNIT).get()).get("landlordId");
+  const { id } = await call("admin", "generateLandlordStatement", { landlordId, period: today.slice(0, 7) });
+  const mine = await call("admin", "exportLandlordStatement", { statementId: id, format: "csv" });
+  const text = Buffer.from(mine.fileBase64, "base64").toString();
+  assert.match(text, new RegExp(UNIT));
+  assert.doesNotMatch(text, /Wanjiru|Otieno/, "tenant names stay out of the landlord's file");
+  await assert.rejects(call("caretaker", "exportLandlordStatement", { statementId: id, format: "csv" }), /Not allowed/);
+  await assert.rejects(call("admin", "exportLandlordStatement", { statementId: "none", format: "csv" }), /No such statement/);
+});

@@ -12,7 +12,8 @@ import { toCents } from "./domain/ledger";
 import { ACCEPT, C2BCallback, nairobiPeriod } from "./domain/mpesa";
 import { confirmC2B, validateC2B } from "./mpesa/c2b";
 import { handleStkCallback, mockStk, mockStkCallback, NO_STK, requestStk, StkError } from "./mpesa/stk";
-import { generateStatement } from "./statements";
+import { exportStatement, generateStatement, StatementExportError } from "./statements";
+import { ExportError, exportFormat } from "./domain/statementExport";
 import { InvalidTerms, setCommission } from "./commission";
 import { changeUnitStatus, publishVacancy, StatusError, withdrawVacancy } from "./vacancy";
 import { mockListingApp, NO_LISTING_APP } from "./listings";
@@ -284,6 +285,18 @@ const emailErr = (e: unknown): never => {
   if (e instanceof StatementEmailError) throw new HttpsError("failed-precondition", e.message);
   throw e;
 };
+
+/** A landlord statement as an Excel file or a CSV (its PDF is kept in Storage). */
+export const exportLandlordStatement = onCall({ region: REGION }, async (req) => {
+  const { agencyId, statementId, format } = req.data ?? {};
+  requireStaff(req, agencyId);
+  if (!statementId || String(statementId).includes("/")) throw new HttpsError("invalid-argument", "Which statement?");
+  if (format !== "xlsx" && format !== "csv") throw new HttpsError("invalid-argument", "Choose Excel or CSV");
+  return exportStatement(db, agencyId, String(statementId), format).catch((e) => {
+    if (e instanceof StatementExportError) throw new HttpsError("not-found", e.message);
+    throw e;
+  });
+});
 
 /** Office staff email a statement to its landlord. Sending the same version twice needs resend: true. */
 export const emailLandlordStatement = onCall({ region: REGION }, async (req) => {
@@ -1054,7 +1067,7 @@ export const removeAgencyUnit = onCall({ region: REGION }, async (req) => {
 // Tenant and unit statements (office staff and caretakers)
 // ---------------------------------------------------------------------------
 const statementErr = (e: unknown): never => {
-  if (e instanceof TenantStatementError) throw new HttpsError("failed-precondition", e.message);
+  if (e instanceof TenantStatementError || e instanceof ExportError) throw new HttpsError("failed-precondition", e.message);
   throw e;
 };
 
@@ -1078,11 +1091,11 @@ export const listUnitTenancies = onCall({ region: REGION }, async (req) => {
 const TENANT_STATEMENTS_PER_HOUR = 20;
 
 /**
- * The tenant's own statement as a PDF, for any months. Only their own tenancy:
+ * The tenant's own statement as a PDF, an Excel file or a CSV, for any months. Only their own tenancy:
  * the unit and tenancy come from their sign-in, never from what the app sends.
  */
 export const myTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
-  const { agencyId, from, to } = req.data ?? {};
+  const { agencyId, from, to, format } = req.data ?? {};
   requireStaff(req, agencyId, ["tenant"]);
   const t = claims(req);
   if (!t.leaseId || !t.unitId) throw new HttpsError("permission-denied", "Your sign-in has no tenancy");
@@ -1096,7 +1109,7 @@ export const myTenantStatement = onCall({ region: REGION, memory: "512MiB" }, as
     const name = (lease.get("tenantName") as string | undefined) ?? "the tenant";
     return await makeTenantStatement(
       db, agencyId, { unitId: t.unitId, leaseId: t.leaseId, scope: "tenancy", range },
-      { uid: req.auth!.uid, name: `${name} (tenant app)`, role: "tenant" },
+      { uid: req.auth!.uid, name: `${name} (tenant app)`, role: "tenant" }, exportFormat(format),
     );
   } catch (e) {
     return statementErr(e);
@@ -1139,15 +1152,15 @@ export const tenantComplaintReply = onCall({ region: REGION }, async (req) => {
     .catch(complaintErr);
 });
 
-/** A statement PDF for one tenancy (current or past) or for every tenant a unit has had. */
+/** A statement (PDF, Excel or CSV) for one tenancy (current or past) or for every tenant a unit has had. */
 export const generateTenantStatement = onCall({ region: REGION, memory: "512MiB" }, async (req) => {
-  const { agencyId, unitId, leaseId, scope, from, to } = req.data ?? {};
+  const { agencyId, unitId, leaseId, scope, from, to, format } = req.data ?? {};
   const by = await requireStatementAccess(req, agencyId, String(unitId ?? ""));
   try {
     const range = checkRange(from, to);
     const s = scope === "unit" ? "unit" : "tenancy";
     if (s === "tenancy" && !leaseId) throw new TenantStatementError("Which tenancy?");
-    return await makeTenantStatement(db, agencyId, { unitId: String(unitId), leaseId: leaseId ? String(leaseId) : undefined, scope: s, range }, by);
+    return await makeTenantStatement(db, agencyId, { unitId: String(unitId), leaseId: leaseId ? String(leaseId) : undefined, scope: s, range }, by, exportFormat(format));
   } catch (e) {
     return statementErr(e);
   }

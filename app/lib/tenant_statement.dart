@@ -1,13 +1,12 @@
 // Statements office staff and caretakers can print, save or send: one tenant
-// (current or moved out) or everyone a unit has had, for any months. The PDF
-// is made by generateTenantStatement and saved to the browser's downloads.
-import 'dart:convert';
-
+// (current or moved out) or everyone a unit has had, for any months. The file
+// (PDF, Excel or CSV) is made by generateTenantStatement and saved to the browser's downloads.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'statement_format.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
 import 'ui/format.dart' show friendlyDay;
@@ -64,6 +63,7 @@ class _StatementMakerState extends State<StatementMaker> {
   String _from = '', _to = '';
   bool _busy = false;
   String? _done;
+  StatementFormat _format = StatementFormat.pdf;
 
   @override
   void initState() {
@@ -102,9 +102,11 @@ class _StatementMakerState extends State<StatementMaker> {
         if (_who != _unit) 'leaseId': _who,
         'from': from,
         'to': to,
+        'format': _format.name,
       });
-      final name = r.data['fileName'] as String;
-      downloadBytes(name, base64Decode(r.data['pdfBase64'] as String));
+      final file = statementFile(r.data as Map);
+      final name = file.name;
+      downloadBytes(name, file.bytes, type: file.type);
       final sections = (r.data['sections'] as List).cast<Map>();
       final end = sections.length == 1 ? (sections.first['closingCents'] as num).toInt() : null;
       setState(
@@ -144,7 +146,7 @@ class _StatementMakerState extends State<StatementMaker> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Text(
-              'A PDF to print, save or send: every charge and payment with the balance after each.',
+              'To print, save or send: every charge and payment with the balance after each.',
               style: t.bodySmall?.copyWith(color: b.textMuted),
             ),
           ),
@@ -252,6 +254,16 @@ class _StatementMakerState extends State<StatementMaker> {
               ),
             ),
           const SizedBox(height: 16),
+          StatementFormatPicker(
+            value: _format,
+            onChanged: _busy
+                ? null
+                : (f) => setState(() {
+                    _format = f;
+                    _done = null;
+                  }),
+          ),
+          const SizedBox(height: 16),
           Wrap(
             spacing: 12,
             runSpacing: 8,
@@ -262,8 +274,8 @@ class _StatementMakerState extends State<StatementMaker> {
                 onPressed: _busy || !ready ? null : _make,
                 icon: _busy
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: Text(_busy ? 'Making the PDF…' : 'Download PDF'),
+                    : Icon(_format.icon, size: 18),
+                label: Text(_busy ? 'Making the ${_format.label} file…' : 'Download ${_format.label}'),
               ),
             ],
           ),
@@ -340,7 +352,7 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
     final b = context.brand;
     const header = PageHeader(
       title: 'Tenant statements',
-      subtitle: 'A PDF statement for any tenant, current or moved out, or for everyone a unit has had. Pick the months you need.',
+      subtitle: 'A statement (PDF, Excel or CSV) for any tenant, current or moved out, or for everyone a unit has had. Pick the months you need.',
     );
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _stream,
@@ -462,6 +474,7 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
   String _from = '', _to = '';
   bool _busy = false;
   String? _done, _error;
+  StatementFormat _format = StatementFormat.pdf;
 
   Future<void> _make() async {
     final (from, to) = statementRange(_period, DateTime.now(), from: _from.isEmpty ? null : _from, to: _to.isEmpty ? null : _to);
@@ -471,9 +484,10 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
       _done = null;
     });
     try {
-      final r = await functions.httpsCallable('myTenantStatement').call({'agencyId': widget.agencyId, 'from': from, 'to': to});
-      final name = r.data['fileName'] as String;
-      downloadBytes(name, base64Decode(r.data['pdfBase64'] as String));
+      final r = await functions.httpsCallable('myTenantStatement').call({'agencyId': widget.agencyId, 'from': from, 'to': to, 'format': _format.name});
+      final file = statementFile(r.data as Map);
+      final name = file.name;
+      downloadBytes(name, file.bytes, type: file.type);
       final s = (r.data['sections'] as List).cast<Map>().firstOrNull;
       final end = (s?['closingCents'] as num?)?.toInt();
       setState(
@@ -504,7 +518,7 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
             Text('Download your statement', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text(
-              'A PDF of every bill and payment for ${widget.unitId}, with the balance after each. '
+              'Every bill and payment for ${widget.unitId}, with the balance after each. '
               'Use it for your records, a bank or a new landlord.',
               style: t.bodySmall?.copyWith(color: b.textMuted),
             ),
@@ -552,6 +566,16 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
                 ),
               ),
             const SizedBox(height: 16),
+            StatementFormatPicker(
+              value: _format,
+              onChanged: _busy
+                  ? null
+                  : (f) => setState(() {
+                      _format = f;
+                      _done = null;
+                    }),
+            ),
+            const SizedBox(height: 16),
             FilledButton.icon(
               key: const Key('my-stmt-make'),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
@@ -559,7 +583,7 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
               icon: _busy
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.download_rounded),
-              label: Text(_busy ? 'Making the PDF…' : 'Download PDF'),
+              label: Text(_busy ? 'Making the ${_format.label} file…' : 'Download ${_format.label}'),
             ),
             if (_done != null)
               Padding(
