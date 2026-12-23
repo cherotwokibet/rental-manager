@@ -1,8 +1,37 @@
 // Monthly landlord statement: pure calculation, no Firestore.
-import type { Account, Cents, UnitUse } from "./types";
+import type { Account, Cents, LedgerEntry, UnitUse } from "./types";
 import type { Alloc, CarriedItem } from "./statementCarry";
+import { standing } from "./ledger";
 import { CommissionTerms, computeCommission, describeTerms } from "./commission";
 import { recoverAdvances } from "./payouts";
+
+/** What one tenancy's ledger says about the statement month. */
+export interface TenancyMonth {
+  unitId: string;
+  /** Charges of the month: bills, corrections and cancelled bills. No payments, no balance brought forward. */
+  chargedCents: Cents;
+  /** Owed on everything up to the end of the month (minus: paid ahead). */
+  closingCents: Cents;
+  /** The tenant has moved out since. */
+  ended: boolean;
+}
+
+/**
+ * A tenancy's month from its balance today and its ledger from that month on, so years of
+ * older entries need not be read: later months are taken off again.
+ */
+export function tenancyMonth(
+  t: { unitId: string; balanceCents: Cents; ended: boolean }, entries: LedgerEntry[], period: string,
+): TenancyMonth {
+  const later = entries.filter((e) => e.period > period).reduce((s, e) => s + e.amountCents, 0);
+  // A refund of rent paid ahead is a payment going the other way, though the ledger calls it an adjustment.
+  const charges = standing(entries.filter((e) => e.period === period))
+    .filter((e) => e.type !== "payment" && e.type !== "opening_balance" && !e.ref?.startsWith("payments/"));
+  return {
+    unitId: t.unitId, ended: t.ended, closingCents: t.balanceCents - later,
+    chargedCents: charges.reduce((s, e) => s + e.amountCents, 0),
+  };
+}
 
 export interface StatementInputs {
   landlord: {
@@ -16,6 +45,8 @@ export interface StatementInputs {
   };
   period: string; // YYYY-MM
   units: { code: string; use: UnitUse; tenantName: string | null; balanceCents: Cents }[];
+  /** Every tenancy's month. Left out where only the payout matters (the Overview): balances are then today's. */
+  tenancies?: TenancyMonth[];
   /** Invoice lines issued in the period. */
   billed: { unitId: string; account: Account; amountCents: Cents; /** Water bills: units used. */ waterUnits?: number }[];
   /** Payments whose period is the statement period. */
@@ -27,6 +58,10 @@ export interface StatementInputs {
   advances?: { id: string; description: string; remainingCents: Cents; installmentCents: Cents }[];
 }
 
+/**
+ * One unit's month. It adds up across:
+ * brought forward + rent + water + other = due; due - paid = balance.
+ */
 export interface StatementLine {
   unitId: string;
   tenantName: string | null;
@@ -37,7 +72,17 @@ export interface StatementLine {
   waterUnits?: number;
   waterBilledCents?: Cents;
   waterCollectedCents: Cents;
+  /** Owed (minus: paid ahead) before the month's charges. This and the next three are missing on older statements. */
+  broughtForwardCents?: Cents;
+  /** Charges besides rent and water: late fees, service charge, damage, deposits, corrections. */
+  otherBilledCents?: Cents;
+  dueCents?: Cents;
+  /** Everything received that this statement counts, whatever it was for. */
+  paidCents?: Cents;
+  /** Owed at the end of the month. On older statements: when the statement was made. */
   balanceCents: Cents;
+  /** Part of the balance owed by tenants who have moved out. */
+  pastTenantsCents?: Cents;
 }
 
 export interface Statement {
@@ -69,6 +114,12 @@ export interface Statement {
     /** Taken back this month towards money the agency advanced the landlord. */
     advanceRecoveredCents: Cents;
     netPayoutCents: Cents;
+    broughtForwardCents?: Cents;
+    otherBilledCents?: Cents;
+    dueCents?: Cents;
+    paidCents?: Cents;
+    balanceCents?: Cents;
+    pastTenantsCents?: Cents;
     arrearsCents: Cents;
     creditCents: Cents;
   };
@@ -103,7 +154,7 @@ export function buildStatement(i: StatementInputs): Statement {
       const u = unitMap.get(unitId);
       l = {
         unitId, tenantName: u?.tenantName ?? null, use: u?.use ?? "unknown",
-        rentBilledCents: 0, rentCollectedCents: 0, waterUnits: 0, waterBilledCents: 0, waterCollectedCents: 0, balanceCents: u?.balanceCents ?? 0,
+        rentBilledCents: 0, rentCollectedCents: 0, waterUnits: 0, waterBilledCents: 0, waterCollectedCents: 0, balanceCents: i.tenancies ? 0 : u?.balanceCents ?? 0,
       };
       lineMap.set(unitId, l);
     }
@@ -130,6 +181,30 @@ export function buildStatement(i: StatementInputs): Statement {
     if (c.account === "damage") damage += c.amountCents;
     if (c.account === "rent") line(c.unitId).rentCollectedCents += c.amountCents;
     else if (c.account === "water") line(c.unitId).waterCollectedCents += c.amountCents;
+  }
+
+  // The balance comes from the ledger, and what was owed before the month follows from it. Money
+  // carried in from a closed month is in "paid", so the balance brought forward is the one the
+  // earlier statement ended with.
+  const charged = new Map<string, Cents>();
+  const paid = new Map<string, Cents>();
+  const add = (m: Map<string, Cents>, unitId: string, c: Cents) => m.set(unitId, (m.get(unitId) ?? 0) + c);
+  for (const c of collected) { line(c.unitId); add(paid, c.unitId, c.amountCents); }
+  if (i.tenancies) {
+    for (const t of i.tenancies) {
+      if (!t.closingCents && !t.chargedCents && !lineMap.has(t.unitId)) continue;
+      const l = line(t.unitId);
+      l.balanceCents += t.closingCents;
+      if (t.ended) l.pastTenantsCents = (l.pastTenantsCents ?? 0) + t.closingCents;
+      add(charged, t.unitId, t.chargedCents);
+    }
+  } else for (const b of i.billed) { line(b.unitId); add(charged, b.unitId, b.amountCents); }
+  for (const l of lineMap.values()) {
+    const all = charged.get(l.unitId) ?? 0;
+    l.paidCents = paid.get(l.unitId) ?? 0;
+    l.otherBilledCents = all - l.rentBilledCents - (l.waterBilledCents ?? 0);
+    l.dueCents = l.balanceCents + l.paidCents;
+    l.broughtForwardCents = l.dueCents - all;
   }
   const lines = [...lineMap.values()].sort((a, b) => a.unitId.localeCompare(b.unitId, "en", { numeric: true }));
 
@@ -182,6 +257,9 @@ export function buildStatement(i: StatementInputs): Statement {
       waterUnits: allMetered ? sum((l) => l.waterUnits ?? 0) : 0, waterBilledCents: sum((l) => l.waterBilledCents ?? 0),
       waterCollectedCents: water, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, damageCollectedCents: damage, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, advanceRecoveredCents: adv.totalCents, netPayoutCents: net,
+      broughtForwardCents: sum((l) => l.broughtForwardCents ?? 0), otherBilledCents: sum((l) => l.otherBilledCents ?? 0),
+      dueCents: sum((l) => l.dueCents ?? 0), paidCents: sum((l) => l.paidCents ?? 0), balanceCents: sum((l) => l.balanceCents),
+      pastTenantsCents: sum((l) => l.pastTenantsCents ?? 0),
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),
     },
     tax, commissionBps: terms?.rateBps ?? null,

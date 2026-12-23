@@ -301,3 +301,18 @@ test("every queued SMS goes out in one run, each once", async () => {
   assert.equal((await A.collection("messages").doc("q7").get()).get("status"), "failed");
   assert.equal((await A.collection("messages").doc("stale").get()).get("status"), "expired");
 });
+
+test("the unit lines of a statement add up, and one month's balance is brought forward to the next", async () => {
+  await A.collection("landlords").doc("T").set({ name: "T", paybill: { shortcode: "600100" }, commissionBps: 1000 });
+  const lease = await let_("T-1", "T"); // September: 20,000 with the deposit
+  await mpesa("TSTATEMT01", lease, "T-1", 15 * K, "2026-09-03T09:00:00Z", "T");
+  await mpesa("TSTATEMT02", lease, "T-1", 2 * K, "2026-10-03T09:00:00Z", "T");
+  const line = async (period: string) => (await generateStatement(db, null, AG, "T", period, "me")).statement.lines[0];
+  const sep = await line("2026-09"), oct = await line("2026-10");
+  const row = (l: typeof sep) => [l.broughtForwardCents, l.rentBilledCents, l.otherBilledCents, l.dueCents, l.paidCents, l.balanceCents].map((c) => c! / K);
+  assert.deepEqual(row(sep), [0, 10, 10, 20, 15, 5], "October's payment is not in September's balance");
+  assert.deepEqual(row(oct), [5, 0, 0, 5, 2, 3]);
+  // The tenant leaves owing: the landlord still sees it on the unit.
+  await A.collection("leases").doc(lease).set({ status: "ended", endedAt: "2026-10-31" }, { merge: true });
+  assert.equal((await line("2026-10")).pastTenantsCents, 3 * K);
+});
