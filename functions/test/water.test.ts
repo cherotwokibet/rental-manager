@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReading, splitWater, waterChargeCents } from "../src/domain/water";
+import { checkReading, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
+
+// Most cases are about who pays for how much; the meter numbers have their own test.
+const splitWater = (...a: Parameters<typeof split>) => split(...a)?.map(({ leaseId, usedM3, final }) => ({ leaseId, usedM3, final })) ?? null;
 
 test("first reading is a baseline", () => {
   assert.deepEqual(checkReading(120.5, null).status, "baseline");
@@ -15,11 +18,31 @@ test("normal use is billed; a lower reading or a big jump is held for checking",
   assert.equal(leak.status, "check");
   assert.match(leak.reason!, /usual 8/);
   assert.equal(checkReading(150, 120.5).status, "ok", "no history: nothing to compare against");
+  assert.match(checkReading(120_456, 120).reason!, /120,336 units used is a lot/, "red numbers typed too");
+});
+
+test("only whole units count, and the litres left over are billed with the next reading", () => {
+  const a = checkReading(128.9, 120.5), b = checkReading(137.1, 128.9);
+  assert.equal(a.consumptionM3, 8);
+  assert.equal(b.consumptionM3, 9);
+  assert.equal(a.consumptionM3! + b.consumptionM3!, 137 - 120);
+});
+
+test("bills and statements say units, never m3", () => {
+  assert.equal(unitsText(1), "1 unit");
+  assert.equal(unitsText(8), "8 units");
+  const w = { units: 8, from: 120, to: 128, rateCents: 15_000 };
+  assert.equal(waterLine("2026-11", w), "Water November 2026: 8 units at KES 150 each (meter 120 to 128)");
+  assert.equal(waterDetail(waterLine("2026-11", w)), "8 units at KES 150 each (meter 120 to 128)");
+  assert.match(waterLine("2026-11", w, true), /up to moving out/);
+  assert.equal(waterDetail("Water 2026-10: 12.5 m³ at KES 150/m³"), "12.5 units at KES 150 each");
+  assert.equal(waterDetail("Water 2026-10: 1 m³ at KES 150/m³"), "1 unit at KES 150 each");
+  assert.equal(waterDetail("Water 2026-11"), "", "imported with no reading");
 });
 
 test("water charge rounds to the shilling", () => {
   assert.equal(waterChargeCents(8, 15_000), 120_000);
-  assert.equal(waterChargeCents(2.345, 15_000), 35_200);
+  assert.equal(waterChargeCents(3, 8_750), 26_300);
 });
 
 const T = (leaseId: string, start: string, end: string | null, inM3: number | null = null, outM3: number | null = null) => ({ leaseId, start, end, inM3, outM3 });
@@ -51,4 +74,9 @@ test("tenancies outside the two readings do not matter", () => {
   // Moved out the same day as the reading: the meter says whether they left before or after it.
   assert.deepEqual(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-28", null, 123)]), [{ leaseId: "L1", usedM3: 20, final: false }]);
   assert.deepEqual(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-28", null, 118)]), [{ leaseId: "L1", usedM3: 18, final: true }]);
+});
+
+test("each part carries the meter numbers it was worked out from", () => {
+  assert.deepEqual(split(from, to, [T("L1", "2025-01-01", "2026-10-10", null, 108), T("L2", "2026-10-15", null, 110)])!.map((x) => [x.fromM3, x.toM3]),
+    [[100, 108], [110, 120]]);
 });

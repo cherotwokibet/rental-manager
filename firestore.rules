@@ -115,7 +115,7 @@ service cloud.firestore {
         allow read: if staffOf(agencyId) || (tenantOf(agencyId) && request.auth.token.leaseId == id);
         allow create: if isAdmin(agencyId) && !('balance' in request.resource.data);
         allow update: if isAdmin(agencyId)
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'legalNotice', 'waterIn', 'waterOut']);
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'legalNotice', 'waterIn', 'waterOut', 'waterUse']);
         allow delete: if false;
       }
       // Landlords: admins edit names, paybill etc., but commission terms change only

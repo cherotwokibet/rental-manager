@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,8 @@ import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
 import 'vacancies.dart' show StatusActions;
 import 'ui/live.dart';
+import 'payments.dart' show callFunction;
+import 'water.dart';
 
 String thisPeriod() {
   final n = DateTime.now();
@@ -531,11 +534,26 @@ class _ReadingsState extends State<_Readings> {
       final r = todo[i];
       final got = await showAdaptiveSheet<(double, bool)>(
         context,
-        builder: (_) => _ReadingSheet(unit: r.unit, last: r.last, period: period, hasNext: i + 1 < todo.length),
+        builder: (_) => ReadingSheet(row: r, period: period, hasNext: i + 1 < todo.length),
       );
       if (got == null || !mounted) return;
       _save(r.unit, period, got.$1);
       if (!got.$2) return;
+    }
+  }
+
+  /// The number looked wrong: a new one replaces it, the same one confirms it. Needs signal.
+  Future<void> _readAgain(MeterRow r, String period) async {
+    final got = await showAdaptiveSheet<(double, bool)>(context, builder: (_) => ReadingSheet(row: r, period: period, hasNext: false));
+    if (got == null || !mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final a = await callFunction('readMeterAgain', {'agencyId': widget.agency.id, 'unitId': r.unit.code, 'period': period, 'readingM3': got.$1});
+      final units = a['units'] as num?;
+      m.showSnackBar(SnackBar(
+          content: Text(a['status'] == 'check' ? '${a['reason']}' : '${r.unit.code} saved${units == null ? '' : ': ${unitsText(units)} used'}.')));
+    } on FirebaseFunctionsException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.code == 'unavailable' || e.code == 'internal' ? 'No signal. Try again when you are online.' : e.message ?? e.code)));
     }
   }
 
@@ -560,7 +578,9 @@ class _ReadingsState extends State<_Readings> {
               final mine = [...(byUnit[u.code] ?? <QueryDocumentSnapshot<Map<String, dynamic>>>[])]
                 ..sort((a, b) => (b['period'] as String).compareTo(a['period']));
               final now = mine.where((r) => r['period'] == period).firstOrNull;
-              final last = mine.where((r) => (r['period'] as String).compareTo(period) < 0).firstOrNull;
+              // A reading that looked wrong is passed over, as the functions do.
+              final before = mine.where((r) => (r['period'] as String).compareTo(period) < 0 && r.data()['status'] != 'check').take(4).toList();
+              final last = before.firstOrNull;
               final d = now?.data();
               rows.add(
                 MeterRow(
@@ -570,6 +590,7 @@ class _ReadingsState extends State<_Readings> {
                   used: d?['consumptionM3'] as num?,
                   status: d?['status'] as String?,
                   reason: d?['reason'] as String?,
+                  recent: [for (final b in before) ?b.data()['consumptionM3'] as num?],
                   pending: now?.metadata.hasPendingWrites == true,
                 ),
               );
@@ -581,104 +602,11 @@ class _ReadingsState extends State<_Readings> {
               period: period,
               rateLine: rate == null
                   ? 'This building is not billed by meter; readings are kept for reference.'
-                  : 'Billed at ${kes(rate.toInt())} per m³.',
+                  : 'Just type the number on each meter. The units used and the amount (${kes(rate.toInt())} a unit) are worked out for you.',
               onRead: (todo) => _enter(todo, period),
+              onReadAgain: (r) => _readAgain(r, period),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-/// One meter reading: last month's figure, a big number field, and what it means.
-class _ReadingSheet extends StatefulWidget {
-  final Unit unit;
-  final num? last;
-  final String period;
-  final bool hasNext;
-  const _ReadingSheet({required this.unit, required this.last, required this.period, required this.hasNext});
-  @override
-  State<_ReadingSheet> createState() => _ReadingSheetState();
-}
-
-class _ReadingSheetState extends State<_ReadingSheet> {
-  final _c = TextEditingController();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final v = double.tryParse(_c.text.trim());
-    final used = v != null && widget.last != null ? v - widget.last! : null;
-    final low = used != null && used < 0;
-    final high = used != null && widget.last != null && used > 60;
-    void done(bool next) {
-      if (v != null) Navigator.pop(context, (v, next));
-    }
-
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                CodeBadge(widget.unit.code),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Water meter', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('${widget.unit.tenantName ?? ''} · ${formatMonth(widget.period)}', style: t.bodySmall),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (widget.last != null) Text('Last month: ${widget.last} m³', style: t.bodyMedium),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _c,
-              autofocus: true,
-              style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Reading now', suffixText: 'm³'),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => done(widget.hasNext),
-            ),
-            const SizedBox(height: 8),
-            if (used != null)
-              Text(
-                low
-                    ? 'Lower than last month. Check the number; the office will review it.'
-                    : high
-                    ? 'Used ${used.toStringAsFixed(1)} m³: much more than usual. Check for a leak.'
-                    : 'Used ${used.toStringAsFixed(1)} m³ this month.',
-                style: t.bodySmall?.copyWith(color: low || high ? context.brand.warning : context.brand.success),
-              ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(onPressed: v == null ? null : () => done(false), child: const Text('Save')),
-                ),
-                if (widget.hasNext) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: v == null ? null : () => done(true),
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text('Save and next'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
         ),
       ),
     );

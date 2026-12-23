@@ -14,6 +14,7 @@ import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
 import 'vacancies_view.dart';
 import 'ui/live.dart';
 import 'tenant_identity.dart';
+import 'water.dart' show meterHelp;
 
 export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
@@ -429,7 +430,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                 controller: _water,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
-                    labelText: 'Water meter at move-in', suffixText: 'm³', helperText: 'They pay for water from this reading on.'),
+                    labelText: 'Number on the water meter at move-in', helperText: 'They pay for water from here on. $meterHelp', helperMaxLines: 2),
               ),
             const SizedBox(height: 8),
             Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',

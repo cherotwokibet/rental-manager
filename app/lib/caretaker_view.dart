@@ -20,6 +20,7 @@ import 'ui/pager.dart';
 import 'ui/resident_shell.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'water.dart';
 
 /// "1 unit", "3 units".
 String nOf(int n, String noun) => '$n ${n == 1 ? noun : '${noun}s'}';
@@ -646,11 +647,14 @@ class _UnitRow extends StatelessWidget {
 
 /// One occupied unit on the meters list.
 class MeterRow {
-  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false});
+  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false, this.recent = const []});
   final Unit unit;
 
   /// Last earlier reading, and this month's (null: not read yet).
   final num? last, now, used;
+
+  /// Units used in the last few months, to notice a mistake or a leak at the meter.
+  final List<num> recent;
 
   /// ok, baseline, check, or null while the office's check runs.
   final String? status, reason;
@@ -671,6 +675,7 @@ class CaretakerMetersView extends StatefulWidget {
     required this.period,
     required this.rateLine,
     required this.onRead,
+    this.onReadAgain,
     this.header,
   });
   final String buildingId;
@@ -682,6 +687,9 @@ class CaretakerMetersView extends StatefulWidget {
 
   /// Read [todo] in order from its first unit.
   final void Function(List<MeterRow> todo) onRead;
+
+  /// Read a meter again when its number looked wrong.
+  final void Function(MeterRow row)? onReadAgain;
   final Widget? header;
 
   @override
@@ -800,7 +808,7 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
                 options: {
                   'todo': 'To read ${todo.length}',
                   'done': 'Read ${onFloor.length - todo.length}',
-                  if (checks > 0) 'check': 'Office checking $checks',
+                  if (checks > 0) 'check': 'Read again $checks',
                   'all': 'All ${onFloor.length}',
                 },
                 selected: _show,
@@ -839,6 +847,7 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
                   },
                   itemBuilder: (context, r, _) => _MeterRowTile(
                     row: r,
+                    onReadAgain: widget.onReadAgain == null ? null : () => widget.onReadAgain!(r),
                     onRead: () {
                       final i = todo.indexWhere((x) => x.unit.code == r.unit.code);
                       widget.onRead(i < 0 ? [r] : todo.sublist(i));
@@ -852,8 +861,9 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
 }
 
 class _MeterRowTile extends StatelessWidget {
-  const _MeterRowTile({required this.row, required this.onRead});
+  const _MeterRowTile({required this.row, required this.onRead, this.onReadAgain});
   final MeterRow row;
+  final VoidCallback? onReadAgain;
   final VoidCallback onRead;
 
   @override
@@ -861,15 +871,16 @@ class _MeterRowTile extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final r = row;
+    final now = r.now == null ? '' : '${wholeUnits(r.now!)}';
     final line = !r.read
-        ? (r.last == null ? 'No reading yet' : 'Last reading: ${r.last} m³')
+        ? (r.last == null ? 'No reading yet' : 'Last reading: ${wholeUnits(r.last!)}')
         : r.pending
-        ? '${r.now} m³ · saved on phone, waiting for signal'
+        ? 'Meter $now · saved on phone, waiting for signal'
         : switch (r.status) {
-            'ok' => '${r.now} m³ · used ${r.used} m³',
-            'baseline' => '${r.now} m³ · first reading',
-            'check' => '${r.now} m³ · office will check: ${r.reason}',
-            _ => '${r.now} m³ · checking…',
+            'ok' => 'Used ${unitsText(r.used ?? 0)} · meter $now',
+            'baseline' => 'Meter $now · first reading',
+            'check' => 'Meter $now · ${r.reason}',
+            _ => 'Meter $now · checking…',
           };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -894,6 +905,8 @@ class _MeterRowTile extends StatelessWidget {
           const SizedBox(width: 8),
           if (!r.read)
             FilledButton.tonal(onPressed: onRead, child: const Text('Read'))
+          else if (r.status == 'check' && !r.pending && onReadAgain != null)
+            OutlinedButton(onPressed: onReadAgain, child: const Text('Read again'))
           else
             Icon(
               r.status == 'check' ? Icons.error_outline : (r.pending ? Icons.cloud_upload_outlined : Icons.check_circle),
@@ -957,5 +970,119 @@ class CaretakerBuildingBar extends StatelessWidget {
       );
     }
     return Panel(padding: const EdgeInsets.fromLTRB(16, 10, 8, 10), child: body);
+  }
+}
+
+/// One meter reading: the number on the meter, and the units it comes to. Pops with
+/// (reading, go on to the next unit).
+class ReadingSheet extends StatefulWidget {
+  final MeterRow row;
+  final String period;
+  final bool hasNext;
+  const ReadingSheet({super.key, required this.row, required this.period, required this.hasNext});
+  @override
+  State<ReadingSheet> createState() => _ReadingSheetState();
+}
+
+class _ReadingSheetState extends State<ReadingSheet> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final row = widget.row;
+    // A pasted or typed decimal point starts the red numbers: only whole units count.
+    final v = double.tryParse(_c.text.trim())?.floorToDouble();
+    final last = row.last == null ? null : wholeUnits(row.last!);
+    final used = v != null && last != null ? v.toInt() - last : null;
+    final low = used != null && used < 0;
+    final high = used != null && tooManyUnits(used, row.recent);
+    final again = row.status == 'check';
+    final same = again && v != null && v.toInt() == wholeUnits(row.now!);
+    void done(bool next) {
+      if (v != null) Navigator.pop(context, (v, next));
+    }
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CodeBadge(row.unit.code),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Water meter', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      Text('${row.unit.tenantName ?? ''} · ${formatMonth(widget.period)}', style: t.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (again) ...[
+              Text('Typed before: ${wholeUnits(row.now!)}. ${row.reason ?? ''}', style: t.bodyMedium?.copyWith(color: context.brand.warning)),
+              const SizedBox(height: 4),
+              Text('Look at the meter again. If it is the same number, type it again to confirm it.', style: t.bodySmall),
+              const SizedBox(height: 6),
+            ],
+            if (last != null) Text('Last reading: $last', style: t.bodyMedium),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('meter-number'),
+              controller: _c,
+              autofocus: true,
+              style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Number on the meter', helperText: meterHelp),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => done(widget.hasNext),
+            ),
+            const SizedBox(height: 8),
+            if (used != null)
+              Text(
+                low
+                    ? 'Lower than the last reading. Look at the meter again.'
+                    : same
+                    ? '${unitsText(used)} used. Same number as before: saving confirms it.'
+                    : high
+                    ? '${unitsText(used)} used: much more than usual. Check the number, then look for a leak.'
+                    : '${unitsText(used)} used',
+                style: t.titleMedium?.copyWith(color: low || high ? context.brand.warning : context.brand.success),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(onPressed: v == null ? null : () => done(false), child: const Text('Save')),
+                ),
+                if (widget.hasNext) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: v == null ? null : () => done(true),
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      label: const Text('Save and next'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

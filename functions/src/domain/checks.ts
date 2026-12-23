@@ -27,11 +27,15 @@ export interface ChecksInputs {
   failedMessages: { id: string; unitId: string; kind: string; at: string }[];
   /** Water readings not billed: the tenant changed and nobody read the meter that day. */
   heldWater?: { unitId: string; period: string; usedM3: number }[];
+  /** Meter readings that look wrong, with no later reading to put them right. */
+  waterChecks?: { unitId: string; period: string; reading: number; reason: string }[];
   /** Phones, emails or ID numbers on more than one current tenant's record. */
   shared?: SharedDetail[];
 }
 
 import type { SharedDetail } from "./tenantIdentity";
+import { monthName } from "./statementEmail";
+import { unitsText } from "./water";
 
 const kes = (c: number) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 0 })}`;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a.slice(0, 10))) / 86_400_000);
@@ -73,7 +77,12 @@ export function monthChecks(i: ChecksInputs): Check[] {
   out.push({
     id: "water-held", title: "Water not billed: the tenant changed", severity: "fix", page: "units",
     why: "There is no meter reading for the day the tenant changed, so the system cannot tell whose water it was. Open the unit, then More, Water meter at change of tenant, and type the reading.",
-    items: (i.heldWater ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${w.usedM3} m³ in ${w.period}` })),
+    items: (i.heldWater ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${unitsText(w.usedM3)} in ${monthName(w.period)}` })),
+  });
+  out.push({
+    id: "water-check", title: "Water meter readings to read again", severity: "fix", page: "units",
+    why: "The number looks wrong, so this water is not billed yet. The caretaker taps Read again on their Meters page: a new number replaces it, the same number confirms it.",
+    items: (i.waterChecks ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${monthName(w.period)}, meter ${w.reading}: ${w.reason}` })),
   });
   out.push({
     id: "no-phone", title: "Tenants with no phone number", severity: "look", page: "units",
