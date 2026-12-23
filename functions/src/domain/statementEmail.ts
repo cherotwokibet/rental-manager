@@ -14,12 +14,17 @@ export function monthName(period: string): string {
   return `${MONTHS[m - 1]} ${y}`;
 }
 
+/** "Water billed (120 units)". */
+export const waterBilledLabel = (t: { waterUnits?: number }) =>
+  `Water billed${t.waterUnits ? ` (${t.waterUnits.toLocaleString("en-KE")} unit${t.waterUnits === 1 ? "" : "s"})` : ""}`;
+
 export function statementEmail(s: Statement, version: number, agencyName: string): { subject: string; text: string } {
   const t = s.totals;
   const line = (label: string, cents: number) => `  ${label.padEnd(28)} ${formatKes(cents)}`;
   const rows = [
     line("Rent billed", t.rentBilledCents),
     line("Rent collected", t.rentCollectedCents),
+    t.waterBilledCents ? line(waterBilledLabel(t), t.waterBilledCents) : null,
     t.waterCollectedCents ? line("Water collected", t.waterCollectedCents) : null,
     t.serviceCollectedCents ? line("Service charge collected", t.serviceCollectedCents) : null,
     t.penaltiesCollectedCents ? line("Late penalties collected", t.penaltiesCollectedCents) : null,

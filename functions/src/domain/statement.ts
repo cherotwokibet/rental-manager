@@ -17,7 +17,7 @@ export interface StatementInputs {
   period: string; // YYYY-MM
   units: { code: string; use: UnitUse; tenantName: string | null; balanceCents: Cents }[];
   /** Invoice lines issued in the period. */
-  billed: { unitId: string; account: Account; amountCents: Cents }[];
+  billed: { unitId: string; account: Account; amountCents: Cents; /** Water bills: units used. */ waterUnits?: number }[];
   /** Payments whose period is the statement period. */
   collected: { unitId: string; account: Account; amountCents: Cents }[];
   /** Payments for months already paid out: recorded late, or reversed since (see domain/statementCarry). */
@@ -33,6 +33,9 @@ export interface StatementLine {
   use: UnitUse;
   rentBilledCents: Cents;
   rentCollectedCents: Cents;
+  /** Units of water billed this month (by meter), and what they came to. Missing on older statements. */
+  waterUnits?: number;
+  waterBilledCents?: Cents;
   waterCollectedCents: Cents;
   balanceCents: Cents;
 }
@@ -47,6 +50,8 @@ export interface Statement {
     rentCollectedCents: Cents;
     residentialRentCollectedCents: Cents;
     commercialRentCollectedCents: Cents;
+    waterUnits?: number;
+    waterBilledCents?: Cents;
     waterCollectedCents: Cents;
     /** Deposits paid this month: held for the tenant, not landlord income, not in the payout. */
     depositsReceivedCents: Cents;
@@ -98,14 +103,23 @@ export function buildStatement(i: StatementInputs): Statement {
       const u = unitMap.get(unitId);
       l = {
         unitId, tenantName: u?.tenantName ?? null, use: u?.use ?? "unknown",
-        rentBilledCents: 0, rentCollectedCents: 0, waterCollectedCents: 0, balanceCents: u?.balanceCents ?? 0,
+        rentBilledCents: 0, rentCollectedCents: 0, waterUnits: 0, waterBilledCents: 0, waterCollectedCents: 0, balanceCents: u?.balanceCents ?? 0,
       };
       lineMap.set(unitId, l);
     }
     return l;
   };
   for (const u of i.units) line(u.code);
-  for (const b of i.billed) if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
+  for (const b of i.billed) {
+    if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
+    else if (b.account === "water") {
+      const l = line(b.unitId);
+      l.waterBilledCents = (l.waterBilledCents ?? 0) + b.amountCents;
+      l.waterUnits = (l.waterUnits ?? 0) + (b.waterUnits ?? 0);
+    }
+  }
+  // Bills brought in from a spreadsheet have no units: a total beside their money would mislead.
+  const allMetered = i.billed.every((b) => b.account !== "water" || b.waterUnits !== undefined);
   let deposits = 0, service = 0, penalties = 0, damage = 0;
   const carried = i.carried ?? [];
   const collected = [...i.collected, ...carried.flatMap((c) => c.collected.map((x) => ({ unitId: c.item.unitId, ...x })))];
@@ -165,6 +179,7 @@ export function buildStatement(i: StatementInputs): Statement {
     totals: {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
+      waterUnits: allMetered ? sum((l) => l.waterUnits ?? 0) : 0, waterBilledCents: sum((l) => l.waterBilledCents ?? 0),
       waterCollectedCents: water, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, damageCollectedCents: damage, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, advanceRecoveredCents: adv.totalCents, netPayoutCents: net,
       arrearsCents: sum((l) => Math.max(l.balanceCents, 0)), creditCents: sum((l) => Math.min(l.balanceCents, 0)),

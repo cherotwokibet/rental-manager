@@ -316,10 +316,11 @@ class EmptyState extends StatelessWidget {
 
 /// A row in a panel list: a leading label, the main text, and a trailing value.
 class ListRow extends StatelessWidget {
-  const ListRow({super.key, this.leading, required this.title, this.subtitle, this.trailing, this.onTap});
+  const ListRow({super.key, this.leading, required this.title, this.subtitle, this.subtitleLines = 1, this.trailing, this.onTap});
   final Widget? leading;
   final String title;
   final String? subtitle;
+  final int subtitleLines;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -336,7 +337,7 @@ class ListRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w600)),
-              if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+              if (subtitle != null) Text(subtitle!, maxLines: subtitleLines, overflow: TextOverflow.ellipsis, style: t.bodySmall),
             ]),
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],

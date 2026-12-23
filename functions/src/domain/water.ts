@@ -1,5 +1,35 @@
 // Water from meter readings. Pure logic, no Firestore.
+// People see "units", as on a Kenyan water bill: 1 unit = 1 m3 = 1,000 litres, the black numbers
+// on the meter. (Field names keep M3.) Only whole units count; the litres left over fall into the
+// next reading, so nothing is lost or billed twice.
+import { formatKes } from "./ledger";
+import { monthName } from "./statementEmail";
 import type { Cents } from "./types";
+
+/** "1 unit", "8 units". */
+export const unitsText = (n: number) => `${n.toLocaleString("en-KE")} unit${n === 1 ? "" : "s"}`;
+
+/** The black numbers of a reading: whole units. */
+export const wholeUnits = (reading: number) => Math.floor(reading);
+
+/** More than this in one go, with no history to compare with, is asked about before it is billed. */
+export const MOST_UNITS_UNASKED = 100;
+
+/** The line on the bill, SMS and statement: "Water November 2026: 8 units at KES 150 each (meter 120 to 128)". */
+export function waterLine(period: string, w: { units: number; from: number; to: number; rateCents: Cents }, final = false): string {
+  return `Water ${monthName(period)}: ${unitsText(w.units)} at ${formatKes(w.rateCents)} each (meter ${w.from} to ${w.to}${final ? ", up to moving out" : ""})`;
+}
+
+/**
+ * What a water line says besides its month, for statements that already show the month.
+ * Bills made before "units" said "Water 2026-10: 12 m\u00b3 at KES 150/m\u00b3"; those read the same way now.
+ */
+export function waterDetail(description: string): string {
+  return description
+    .replace(/^Water (?:\d{4}-\d{2}|[A-Z][a-z]+ \d{4})(?:: |$)/, "")
+    .replace(/([\d.,]+) m\u00b3/g, (_, n: string) => `${n} unit${n === "1" ? "" : "s"}`)
+    .replace(/\/m\u00b3/g, " each");
+}
 
 export type ReadingStatus = "baseline" | "ok" | "check";
 
@@ -15,26 +45,28 @@ export interface ReadingCheck {
  * (nothing to bill). A lower reading, or one far above the unit's usual use,
  * is held for the office to check instead of being billed.
  */
-export function checkReading(readingM3: number, previousM3: number | null, recentConsumption: number[] = []): ReadingCheck {
+export function checkReading(reading: number, previous: number | null, recentConsumption: number[] = []): ReadingCheck {
+  const readingM3 = wholeUnits(reading);
+  const previousM3 = previous == null ? null : wholeUnits(previous);
   if (previousM3 == null) return { previousM3: null, consumptionM3: null, status: "baseline", reason: "First reading for this unit" };
-  const used = round3(readingM3 - previousM3);
+  const used = readingM3 - previousM3;
   if (used < 0) return { previousM3, consumptionM3: used, status: "check", reason: "Lower than the last reading (meter changed, or a typing mistake?)" };
   const usual = recentConsumption.filter((c) => c > 0);
   if (usual.length >= 2) {
     const avg = usual.reduce((s, c) => s + c, 0) / usual.length;
     if (used > Math.max(avg * 3, avg + 10)) {
-      return { previousM3, consumptionM3: used, status: "check", reason: `${used} m³ is over 3 times this unit's usual ${round3(avg)} m³ (leak?)` };
+      return { previousM3, consumptionM3: used, status: "check", reason: `${unitsText(used)} used, over 3 times the usual ${Math.round(avg)} here (leak?)` };
     }
+  } else if (used > MOST_UNITS_UNASKED) {
+    return { previousM3, consumptionM3: used, status: "check", reason: `${unitsText(used)} used is a lot (were the red numbers typed too?)` };
   }
   return { previousM3, consumptionM3: used, status: "ok", reason: null };
 }
 
-/** KES per m³ is set per building; result in cents, rounded to the shilling. */
+/** The price per unit is set per building; result in cents, rounded to the shilling. */
 export function waterChargeCents(consumptionM3: number, rateCentsPerM3: Cents): Cents {
   return Math.round((consumptionM3 * rateCentsPerM3) / 100) * 100;
 }
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** A tenancy of the unit, with the meter as read when it began and ended (null: not read). Days are YYYY-MM-DD. */
 export interface WaterTenancy {
@@ -45,7 +77,7 @@ export interface WaterTenancy {
   outM3: number | null;
 }
 
-export interface WaterShare { leaseId: string; usedM3: number; /** The tenancy was over by the reading: its last water bill. */ final: boolean }
+export interface WaterShare { leaseId: string; usedM3: number; /** The meter at each end of their part. */ fromM3: number; toM3: number; /** The tenancy was over by the reading: its last water bill. */ final: boolean }
 
 /**
  * Who used the water between two meter readings. With one tenant all along it is theirs. When
@@ -70,7 +102,7 @@ export function splitWater(
     const to = over ? left : now.m3;
     if (from === null || to === null || from < reached || to < from || to > now.m3) return null;
     reached = to;
-    if (to > from) out.push({ leaseId: t.leaseId, usedM3: round3(to - from), final: over });
+    if (to > from) out.push({ leaseId: t.leaseId, usedM3: to - from, fromM3: from, toM3: to, final: over });
   }
   return out;
 }

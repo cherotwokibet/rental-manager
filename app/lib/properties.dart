@@ -511,9 +511,11 @@ class _PropertyDialogState extends State<PropertyDialog> {
           keyboardType: TextInputType.number,
           inputFormatters: _digits,
           decoration: const InputDecoration(
-            labelText: 'Water rate per m³ (optional)',
+            labelText: 'Water price per unit (optional)',
             prefixText: 'KES ',
-            helperText: 'Only if water is billed from meter readings in this building.',
+            hintText: 'e.g. 150',
+            helperText: 'Only if tenants pay by meter. 1 unit is 1,000 litres (1 m³), as on the water company\'s bill.',
+            helperMaxLines: 2,
           ),
         ),
       ],

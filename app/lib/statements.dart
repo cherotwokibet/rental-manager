@@ -11,6 +11,7 @@ import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'ui/live.dart';
+import 'water.dart' show unitsText;
 
 FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'africa-south1');
 
@@ -153,6 +154,8 @@ class _StatementCard extends StatelessWidget {
           Wrap(runSpacing: 12, children: [
             kv('Rent billed', kes(c('rentBilledCents'))),
             kv('Rent collected', kes(c('rentCollectedCents'))),
+            if ((tot['waterBilledCents'] ?? 0) != 0)
+              kv('Water billed${(tot['waterUnits'] ?? 0) == 0 ? '' : ' (${unitsText(tot['waterUnits'] as num)})'}', kes(c('waterBilledCents'))),
             kv('Water collected', kes(c('waterCollectedCents'))),
             if ((tot['serviceCollectedCents'] ?? 0) != 0) kv('Service charge collected', kes(c('serviceCollectedCents'))),
             if ((tot['penaltiesCollectedCents'] ?? 0) != 0) kv('Penalties collected', kes(c('penaltiesCollectedCents'))),

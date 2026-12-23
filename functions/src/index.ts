@@ -22,7 +22,7 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
-import { billFinalWater, billWater, checkHandover, processReading, ReadingError, recordHandover } from "./water";
+import { billFinalWater, billWater, checkHandover, processReading, readAgain, ReadingError, recordHandover } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { applyPenalties, PenaltyError, setPenaltyExempt, waivePenalty } from "./penalties";
@@ -455,6 +455,14 @@ export const onMeterReading = onDocumentCreated(
   { region: REGION, document: "agencies/{agencyId}/meterReadings/{readingId}" },
   async (ev) => processReading(db, ev.params.agencyId, ev.params.readingId),
 );
+
+/** A reading held for checking, read again at the meter by the caretaker (or the office). */
+export const readMeterAgain = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, period: p, readingM3 } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  if (!/^\d{4}-\d{2}$/.test(String(p))) throw new HttpsError("invalid-argument", "period must be YYYY-MM");
+  return readAgain(db, agencyId, { uid, ...claims(req) }, String(unitId), String(p), readingM3).catch(statusErr);
+});
 
 const repairErr = (e: unknown) => {
   if (e instanceof RepairError) throw new HttpsError("failed-precondition", e.message);

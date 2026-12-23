@@ -9,7 +9,7 @@ import { formatKes } from "./domain/ledger";
 import type { Account, UnitUse } from "./domain/types";
 import { commissionFor } from "./commission";
 import { advancesDue, recurringFor } from "./domain/payouts";
-import { monthName as monthOf } from "./domain/statementEmail";
+import { monthName as monthOf, waterBilledLabel } from "./domain/statementEmail";
 import { Alloc, PaymentRow, pickPayments, Picked } from "./domain/statementCarry";
 import { assertStatementOpen, closedStatements, payoutForStatement, statementExtras } from "./payouts";
 
@@ -68,7 +68,10 @@ export async function gatherInputs(
       balanceCents: u.get("balance.totalCents") ?? 0,
     })),
     billed: invoices.docs.flatMap((d) =>
-      (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents }))),
+      (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ 
+        unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents,
+        ...(l.account === "water" && d.get("water") ? { waterUnits: d.get("water.units") as number } : {}),
+      }))),
     collected: payments.own.flatMap((p) => p.collected.map((c) => ({ unitId: p.unitId, ...c }))),
     carried: payments.carried,
     expenses: [
@@ -122,6 +125,7 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
     const rows: [string, string][] = [
       ["Rent billed", k(s.totals.rentBilledCents)],
       ["Rent collected", k(s.totals.rentCollectedCents)],
+      ...(s.totals.waterBilledCents ? [[waterBilledLabel(s.totals), k(s.totals.waterBilledCents)] as [string, string]] : []),
       ["Water collected", k(s.totals.waterCollectedCents)],
       ...(s.totals.serviceCollectedCents ? [["Service charge and other charges collected", k(s.totals.serviceCollectedCents)] as [string, string]] : []),
       ...(s.totals.penaltiesCollectedCents ? [["Late penalties collected", k(s.totals.penaltiesCollectedCents)] as [string, string]] : []),
@@ -181,18 +185,18 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
     }
 
     // Unit table. Tenant names are omitted: the landlord sees units and amounts only (data minimisation).
-    const cols = [40, 130, 230, 330, 420, 490];
-    const head = ["Unit", "Use", "Rent billed", "Rent paid", "Water paid", "Balance"];
+    const cols = [40, 95, 155, 222, 292, 352, 419, 487];
+    const head = ["Unit", "Use", "Rent billed", "Rent paid", "Water units", "Water billed", "Water paid", "Balance"];
     const row = (cells: string[], bold = false) => {
       if (doc.y > 780) doc.addPage();
       const yy = doc.y;
       doc.font(bold ? "Helvetica-Bold" : "Helvetica");
-      cells.forEach((c, i) => doc.text(c, cols[i], yy, { width: i < 2 ? 90 : 65, align: i < 2 ? "left" : "right", lineBreak: false }));
+      cells.forEach((c, i) => doc.text(c, cols[i], yy, { width: i < 2 ? 53 : i === 4 ? 57 : 65, align: i < 2 ? "left" : "right", lineBreak: false }));
       doc.moveDown(0.4);
     };
     row(head, true);
     for (const l of s.lines) {
-      row([l.unitId, l.use, k(l.rentBilledCents), k(l.rentCollectedCents), k(l.waterCollectedCents), k(l.balanceCents)]);
+      row([l.unitId, l.use, k(l.rentBilledCents), k(l.rentCollectedCents), l.waterUnits ? String(l.waterUnits) : "-", k(l.waterBilledCents ?? 0), k(l.waterCollectedCents), k(l.balanceCents)]);
     }
     doc.end();
   });

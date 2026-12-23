@@ -64,7 +64,7 @@ export function propertyInput(i: Record<string, unknown>): PropertyInput {
   if (!landlordId) throw new PropertyError("Choose the landlord who owns the building");
   return {
     name, landlordId, prefix: unitPrefix(i.prefix), location: text(i.location, 160) || null,
-    waterRateCents: kesToCents(i.waterRateKes, "Water rate per m³"),
+    waterRateCents: kesToCents(i.waterRateKes, "Water price per unit"),
   };
 }
 

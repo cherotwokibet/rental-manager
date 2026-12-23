@@ -27,6 +27,18 @@ const base = (over: Partial<StatementInputs["landlord"]> = {}): StatementInputs 
   expenses: [{ description: "Plumbing", amountCents: 150_000 }],
 });
 
+test("water billed: units and amount for each unit and in all", () => {
+  const i = base();
+  i.billed.push({ unitId: "KP-7", account: "water", amountCents: 120_000, waterUnits: 8 }, { unitId: "KP-10", account: "water", amountCents: 15_000, waterUnits: 1 });
+  const s = buildStatement(i);
+  assert.deepEqual(s.lines.map((l) => [l.unitId, l.waterUnits, l.waterBilledCents]), [["KP-7", 8, 120_000], ["KP-10", 1, 15_000], ["KP-SHOP", 0, 0]]);
+  assert.equal(s.totals.waterUnits, 9);
+  assert.equal(s.totals.waterBilledCents, 135_000);
+  assert.equal(s.totals.netPayoutCents, buildStatement(base()).totals.netPayoutCents, "billed, not yet collected: the payout does not move");
+  i.billed.push({ unitId: "KP-SHOP", account: "water", amountCents: 35_000 });
+  assert.equal(buildStatement(i).totals.waterUnits, 0, "no total of units when some water was billed without a meter");
+});
+
 test("statement totals, commission on rent only, no tax when not an agent", () => {
   const s = buildStatement(base());
   assert.equal(s.totals.rentCollectedCents, 11_000_000);

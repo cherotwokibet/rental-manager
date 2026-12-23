@@ -49,6 +49,8 @@ export interface Invoice {
   totalCents: Cents;
   issuedAt: string;
   dueDate: string;
+  /** Water bills: what the meter said and the price of a unit. */
+  water?: { units: number; from: number; to: number; rateCents: Cents };
   source: "scheduler" | "import" | "manual" | "moveout";
 }
 
