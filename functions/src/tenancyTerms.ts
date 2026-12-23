@@ -142,10 +142,11 @@ async function tell(a: DocumentReference, leaseId: string, id: string, text: (fi
  * Each morning: a new rent whose month has come becomes the rent shown everywhere. Bills do not
  * wait for this (generateInvoices works out each month's rent from the steps).
  */
-export async function startDueRents(db: Firestore, today: string): Promise<number> {
+export async function startDueRents(db: Firestore, today: string, opts: { agencyId?: string } = {}): Promise<number> {
   const month = today.slice(0, 7);
   let started = 0;
-  for (const ag of (await db.collection("agencies").get()).docs) {
+  const agencies = opts.agencyId ? [await db.collection("agencies").doc(opts.agencyId).get()] : (await db.collection("agencies").get()).docs;
+  for (const ag of agencies) {
     for (const d of (await ag.ref.collection("leases").where("nextRentFrom", "<=", month).get()).docs) {
       await db.runTransaction(async (tx) => {
         const l = await tx.get(d.ref);

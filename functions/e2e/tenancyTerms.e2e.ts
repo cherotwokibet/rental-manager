@@ -33,6 +33,9 @@ const change = (id: string, i: object, now = NOW) => changeTerms(db, AG, id, i, 
 
 test("setup", async () => {
   await A.set({ name: "Terms test", settings: { dueDay: 5 } });
+  // Another agency's waiting rent, which this agency's counts must leave alone.
+  await db.doc(`agencies/${AG}-other`).set({ name: "Other" });
+  await db.doc(`agencies/${AG}-other/leases/X`).set({ status: "ended", unitId: "X", rentCents: 1, nextRentFrom: "2027-01" });
   await A.collection("landlords").doc("L").set({ name: "L", paybill: { shortcode: "600100" }, commissionBps: 1000 });
 });
 
@@ -49,12 +52,12 @@ test("a new rent is billed from its month, not before; the unit follows when the
   // A second change takes the place of the one still waiting.
   await change(id, { rentKes: 12000, rentFrom: "2027-03", tellTenant: false });
   for (const p of ["2027-01", "2027-02"]) await generateInvoices(db, p, { agencyId: AG });
-  assert.equal(await startDueRents(db, "2027-02-28"), 0);
+  assert.equal(await startDueRents(db, "2027-02-28", { agencyId: AG }), 0);
   await generateInvoices(db, "2027-03", { agencyId: AG }); // billed ahead of its month
   assert.deepEqual([await billed(id, "2027-01"), await billed(id, "2027-02"), await billed(id, "2027-03")], [10000, 10000, 12000]);
   await assert.rejects(cancelRentChange(db, AG, id, "me"), /already billed at the new rent/);
-  assert.equal(await startDueRents(db, "2027-03-01"), 1);
-  assert.equal(await startDueRents(db, "2027-03-02"), 0);
+  assert.equal(await startDueRents(db, "2027-03-01", { agencyId: AG }), 1);
+  assert.equal(await startDueRents(db, "2027-03-02", { agencyId: AG }), 0);
   assert.deepEqual([(await lease(id)).rentCents, (await unit("A-1")).baseRentCents, (await unit("A-1")).nextRent], [12_000_00, 12_000_00, undefined]);
   // A later change starts from the rent in force; an old month still bills at its own rent.
   await change(id, { rentKes: 13000, rentFrom: "2027-06" }, new Date("2027-04-01T09:00:00Z"));
@@ -94,7 +97,7 @@ test("a tenant who is leaving or has left: no change, and the waiting rent does 
   await changeUnitStatus(db, NO_LISTING_APP, AG, "A-4", { to: "notice", moveOutDate: "2027-01-15" }, "me");
   await assert.rejects(change(id, { renew: true, endDate: "2028-01-31" }), /given notice to leave/);
   await changeUnitStatus(db, NO_LISTING_APP, AG, "A-4", { to: "vacant" }, "me");
-  assert.equal(await startDueRents(db, "2027-02-01"), 1, "A-3 only");
+  assert.equal(await startDueRents(db, "2027-02-01", { agencyId: AG }), 1, "A-3 only");
   assert.deepEqual([(await unit("A-4")).baseRentCents, (await unit("A-4")).nextRent], [10_000_00, undefined]);
   await assert.rejects(change(id, { rentKes: 9000, rentFrom: "2027-03" }), /has ended/);
 });
