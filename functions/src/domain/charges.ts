@@ -109,6 +109,17 @@ export function penaltyDate(period: string, dueDay: number, graceDays: number): 
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * The date a late fee is charged on one unpaid bill. Never before the bill's own last day to pay
+ * plus the grace days: someone who moves in after the monthly day still gets their grace days.
+ */
+export function billPenaltyDate(period: string, terms: { dueDay: number; penalty: { graceDays: number } }, billDueDate?: string | null): string {
+  const usual = penaltyDate(period, terms.dueDay, terms.penalty.graceDays);
+  if (!billDueDate) return usual;
+  const own = penaltyDate(billDueDate.slice(0, 7), Number(billDueDate.slice(8, 10)), terms.penalty.graceDays);
+  return own > usual ? own : usual;
+}
+
 export function penaltyCents(rule: PenaltyRule, unpaidRentCents: Cents): Cents {
   if (!rule.enabled || unpaidRentCents <= 0) return 0;
   if (rule.type === "flat") return rule.value;

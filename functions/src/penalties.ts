@@ -1,11 +1,12 @@
 // Late penalties: once a month, from the last day to pay plus grace days, a lease
 // with rent for that month still unpaid gets one penalty bill ({lease}-{month}-penalty).
+// A move-in bill counts from its own due date, so nobody is late before they have moved in.
 // Terms come from the landlord when they have their own, else the agency default
 // (off until switched on); a lease marked penaltyExempt never gets one.
 // Penalties are their own account ("penalty"), separate from rent, so commission
 // rules can treat them differently later. Waiving reverses the bill in the ledger (penaltyWaivers/{invoiceId} says why).
 import type { Firestore } from "firebase-admin/firestore";
-import { penaltyCents, penaltyDate, termsFromDocs } from "./domain/charges";
+import { billPenaltyDate, penaltyCents, penaltyDate, termsFromDocs } from "./domain/charges";
 import { allocate } from "./domain/ledger";
 import { AlreadyPosted, postInvoice, reverseEntry } from "./ledger/post";
 import type { Invoice, LedgerEntry } from "./domain/types";
@@ -26,7 +27,8 @@ export async function applyPenalties(db: Firestore, today: string, agencyId?: st
       if (!rule.enabled || today < penaltyDate(period, terms.dueDay, rule.graceDays)) continue;
       if ((l.get("balance.totalCents") ?? 0) <= 0) continue;
       const entries = (await l.ref.collection("ledgerEntries").get()).docs.map((d) => ({ id: d.id, ...d.data() }) as LedgerEntry);
-      const unpaid = (allocate(entries).get("rent") ?? []).filter((u) => u.period === period).reduce((s, u) => s + u.unpaidCents, 0);
+      const unpaid = (allocate(entries).get("rent") ?? [])
+        .filter((u) => u.period === period && today >= billPenaltyDate(period, terms, u.dueDate)).reduce((s, u) => s + u.unpaidCents, 0);
       const amount = penaltyCents(rule, unpaid);
       if (!amount) continue;
       const inv: Invoice = {

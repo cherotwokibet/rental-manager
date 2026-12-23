@@ -14,5 +14,8 @@ void main() {
     expect(const Balance(100, 100, 0, '2026-11').ageing(now), Ageing.d31to60);
     expect(const Balance(100, 100, 0, '2026-10').ageing(now), Ageing.d60plus);
     expect(const Balance(100, 100, 0, '2026-12').ageing(now), Ageing.d1to30);
+    // The bill's own due date wins over the 1st of its month.
+    expect(const Balance(100, 100, 0, '2026-12', '2026-12-08').ageing(now), Ageing.current);
+    expect(const Balance(100, 100, 0, '2026-12', '2026-12-07').ageing(now), Ageing.d1to30);
   });
 }
