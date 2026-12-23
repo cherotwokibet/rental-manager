@@ -111,11 +111,11 @@ export async function makeTenancyDraft(db: Firestore, bucket: Bucket | null, age
     tenantName: tenant.get("name") ?? lease.get("tenantName") ?? "Tenant", tenantId: tenant.get("idNumber") ?? null,
     tenantPhone: (tenant.get("phones") as string[] | undefined)?.[0] ?? null,
     unitCode: lease.get("unitId"), unitLabel: unit.get("label") ?? null, buildingName: unit.get("propertyName") ?? "",
-    use: unit.get("use") ?? "residential", startDate: lease.get("startDate") ?? null, endDate: lease.get("endDate") ?? null,
+    use: unit.get("use") ?? "residential", startDate: lease.get("termStart") ?? lease.get("startDate") ?? null, endDate: lease.get("endDate") ?? null,
     rentCents: lease.get("rentCents") ?? 0, depositCents: lease.get("depositHeldCents") ?? unit.get("depositCents") ?? 0,
     charges: ((lease.get("charges") as { name?: string; label?: string; amountCents: number }[] | undefined) ?? []).map((c) => ({ name: c.name ?? c.label ?? "Charge", amountCents: c.amountCents })),
     dueDay: terms.dueDay, lateFee: lateFeeText(terms.penalty, period, terms.dueDay), paybill: landlord.get("paybill.shortcode") ?? null,
-    regime: regimeFor({ use: unit.get("use") }, { rentCents: lease.get("rentCents") ?? 0, startDate: lease.get("startDate"), endDate: lease.get("endDate") }),
+    regime: regimeFor({ use: unit.get("use") }, { rentCents: lease.get("rentCents") ?? 0, startDate: lease.get("termStart") ?? lease.get("startDate"), endDate: lease.get("endDate") }),
   };
   const clauses = tenancyClauses(t);
   const pdf = await renderAgreementPdf(t, clauses);

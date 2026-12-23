@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'charges_editor.dart';
 import 'models.dart';
 import 'payments.dart' show billsWaterByMeter, MoveOutDialog, parseAmount;
+import 'tenancy_terms.dart';
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -528,7 +529,14 @@ class _LeasesEndingState extends State<LeasesEnding> {
                   leading: CodeBadge(d['unitId']),
                   title: 'Ends ${friendlyDay(end)}',
                   subtitle: [d.data()['tenantName'], d.data()['propertyName']].whereType<String>().join(' · '),
-                  trailing: StatusPill(label: relativeDays(left), color: left < 14 ? b.danger : b.warning),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    StatusPill(label: relativeDays(left), color: left < 14 ? b.danger : b.warning),
+                    TextButton(
+                      key: Key('renew-${d.id}'),
+                      onPressed: () => openTenancyTerms(context, widget.agency, leaseId: d.id, unitId: d['unitId'], renew: true),
+                      child: const Text('Renew'),
+                    ),
+                  ]),
                 );
               }(),
             ],

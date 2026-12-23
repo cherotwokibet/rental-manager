@@ -24,6 +24,7 @@ import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
 import 'payments.dart';
 import 'agreements.dart';
+import 'tenancy_terms.dart';
 import 'tenancy_notices.dart';
 import 'tenant_message.dart' show openTenantMessage;
 import 'ui/theme.dart';
@@ -422,6 +423,11 @@ class UnitDetailBody extends StatelessWidget {
       if (lease != null)
         ('Breach or vacate notice', Icons.gavel_rounded, () => openNotices(context, agency, unit, lease)),
       if (lease != null)
+        ('Change the rent', Icons.price_change_outlined, () => openTenancyTerms(context, agency, leaseId: lease, unitId: unit.code)),
+      if (lease != null)
+        ('Renew the lease', Icons.event_repeat_outlined,
+            () => openTenancyTerms(context, agency, leaseId: lease, unitId: unit.code, renew: true)),
+      if (lease != null)
         ('Late fees', Icons.timer_outlined, () => open(LateFeesDialog(agency: agency, leaseId: lease, unitId: unit.code))),
       if (lease != null)
         ('Monthly charges', Icons.receipt_long_outlined,
@@ -439,6 +445,7 @@ class UnitDetailBody extends StatelessWidget {
       unit.floor == null || unit.floor!.trim().isEmpty ? null : floorLabel(unit.floor!),
       switch (unit.use) { 'commercial' => 'Commercial', 'staff' => 'Staff', 'residential' => 'Residential', _ => null },
       'Rent ${kes(unit.baseRentCents)} a month',
+      if (unit.nextRent case final n?) '${kes((n['rentCents'] as num).toInt())} from ${formatMonth('${n['from']}')}',
     ].whereType<String>().join(' · ');
 
     return ListView(padding: const EdgeInsets.only(bottom: 20), children: [

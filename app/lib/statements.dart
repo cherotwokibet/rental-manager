@@ -437,6 +437,7 @@ class MessagesScreen extends StatelessWidget {
                               'notice' => 'Building notice',
                               'invoice' => d.data()['channel'] == 'email' ? 'Invoice email' : 'Invoice SMS',
                               'direct' => 'From the office',
+                              'tenancy_terms' => 'Rent or lease change',
                               _ => '${d['kind']}',
                             }, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
                             if (d.data()['channel'] == 'email') Text('to ${d['to']}', style: t.bodySmall),
