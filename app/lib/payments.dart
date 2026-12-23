@@ -7,7 +7,9 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'inbox_view.dart' show pickUnit, MatchPart;
 import 'models.dart';
@@ -16,6 +18,7 @@ import 'ui/date_picker.dart';
 import 'ui/format.dart' show friendlyDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
+import 'picked_file.dart' if (dart.library.js_interop) 'web_files.dart';
 
 /// Calls a Cloud Function and returns its answer. Tests pass their own.
 typedef CallFunction = Future<Map<String, dynamic>> Function(String name, Map<String, dynamic> data);
@@ -42,6 +45,39 @@ Widget _error(BuildContext context, String text) => Padding(
       child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     );
 
+/// What an M-Pesa message says: "TLA1B2C3D4 Confirmed. You have received Ksh12,000.00 from ... on 3/12/26 at 4:05 PM".
+({String? code, num? amount, String? day}) readMpesaMessage(String text) {
+  final code = RegExp(r'\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{10}\b').firstMatch(text.toUpperCase())?[0];
+  // The first amount is the payment; the balance and the cost come after it.
+  final amount = RegExp(r'(?:Ksh|KES)\.?\s*([\d,]+(?:\.\d{1,2})?)', caseSensitive: false).firstMatch(text)?[1];
+  final d = RegExp(r'\bon\s+(\d{1,2})/(\d{1,2})/(\d{2,4})\b', caseSensitive: false).firstMatch(text);
+  String? day;
+  if (d != null) {
+    final y = int.parse(d[3]!), m = int.parse(d[2]!), dd = int.parse(d[1]!);
+    final date = DateTime(y < 100 ? 2000 + y : y, m, dd);
+    if (date.month == m && date.day == dd) day = isoDay(date);
+  }
+  return (code: code, amount: amount == null ? null : parseAmount(amount), day: day);
+}
+
+const maxProofFiles = 3;
+const _proofTypes = {'pdf': 'application/pdf', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'};
+
+/// Why a file cannot be attached, or null.
+String? proofFileProblem(String name, int bytes) {
+  if (!_proofTypes.containsKey(name.toLowerCase().split('.').last)) return 'Attach a PDF or a photo (JPG, PNG or WebP).';
+  if (bytes >= 8 * 1024 * 1024) return 'That file is over 8 MB. Take a smaller photo, or save it as a PDF.';
+  return null;
+}
+
+/// Puts a receipt or slip in Storage; returns its path.
+Future<String> uploadProof(String agencyId, String id, PickedFile f) async {
+  final ext = f.name.toLowerCase().split('.').last;
+  final path = 'paymentProofs/$agencyId/${FirebaseAuth.instance.currentUser!.uid}/$id.$ext';
+  await FirebaseStorage.instance.ref(path).putData(f.bytes, SettableMetadata(contentType: _proofTypes[ext]));
+  return path;
+}
+
 /// Money received outside the paybill, put on one tenant's balance.
 class RecordPaymentDialog extends StatefulWidget {
   final String agencyId, unitId;
@@ -50,8 +86,18 @@ class RecordPaymentDialog extends StatefulWidget {
   final String? tenantName;
   final int owedCents;
   final CallFunction call;
+  final Future<PickedFile?> Function({String accept}) pick;
+  final Future<String> Function(String agencyId, String id, PickedFile f) upload;
   const RecordPaymentDialog(
-      {super.key, required this.agencyId, required this.unitId, this.leaseId, this.tenantName, this.owedCents = 0, this.call = callFunction});
+      {super.key,
+      required this.agencyId,
+      required this.unitId,
+      this.leaseId,
+      this.tenantName,
+      this.owedCents = 0,
+      this.call = callFunction,
+      this.pick = pickFile,
+      this.upload = uploadProof});
   @override
   State<RecordPaymentDialog> createState() => _RecordPaymentDialogState();
 }
@@ -59,6 +105,10 @@ class RecordPaymentDialog extends StatefulWidget {
 class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
+  final _message = TextEditingController();
+  final _files = <PickedFile>[];
+  /// Files already sent, so trying again does not send them twice.
+  final _uploaded = <PickedFile, String>{};
   /// The same form sent twice is one payment.
   final _requestId = _formId();
   String _method = 'cash';
@@ -72,10 +122,30 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
   void dispose() {
     _amount.dispose();
     _reference.dispose();
+    _message.dispose();
     super.dispose();
   }
 
   void _changed() => setState(() => _duplicate = _problem = null);
+
+  /// A pasted message fills the code, amount and day; the office can still correct them.
+  void _readMessage(String text) {
+    final m = readMpesaMessage(text);
+    if (m.code != null) _reference.text = m.code!;
+    if (m.amount != null) _amount.text = kes((m.amount! * 100).round()).replaceFirst('KES ', '');
+    final today = isoDay(DateTime.now()), first = isoDay(DateTime.now().subtract(const Duration(days: 365)));
+    if (m.day != null && m.day!.compareTo(today) <= 0 && m.day!.compareTo(first) >= 0) _paidOn = m.day!;
+    _changed();
+  }
+
+  Future<void> _attach() async {
+    final f = await widget.pick(accept: '.pdf,.jpg,.jpeg,.png,.webp');
+    if (f == null || !mounted) return;
+    setState(() {
+      _problem = proofFileProblem(f.name, f.bytes.length);
+      if (_problem == null) _files.add(f);
+    });
+  }
 
   Future<void> _save() async {
     setState(() {
@@ -85,6 +155,9 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
     final messenger = ScaffoldMessenger.of(context);
     final amount = parseAmount(_amount.text) ?? 0;
     try {
+      for (final f in _files) {
+        _uploaded[f] ??= await widget.upload(widget.agencyId, _formId(), f);
+      }
       final r = await widget.call('recordManualPayment', {
         'agencyId': widget.agencyId,
         'unitId': widget.unitId,
@@ -95,6 +168,8 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
         'paidOn': _paidOn,
         'requestId': _requestId,
         if (_duplicate != null) 'sureNotDuplicate': true,
+        if (_method == 'mpesa' && _message.text.trim().isNotEmpty) 'mpesaMessage': _message.text.trim(),
+        if (_files.isNotEmpty) 'proofFiles': [for (final f in _files) {'path': _uploaded[f], 'name': f.name}],
       });
       if (!mounted) return;
       Navigator.pop(context);
@@ -107,6 +182,8 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
       if (!mounted) return;
       final like = e.details is Map && (e.details as Map)['possibleDuplicate'] == true;
       setState(() => like ? _duplicate = e.message : _problem = e.message ?? e.code);
+    } on FirebaseException catch (_) {
+      if (mounted) setState(() => _problem = 'Could not send the file, so nothing was recorded. Check the connection and try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -145,6 +222,18 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
                     },
             ),
             const SizedBox(height: 8),
+            if (_method == 'mpesa')
+              TextField(
+                key: const Key('pay-message'),
+                controller: _message,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: 'M-Pesa message (optional)',
+                  helperText: 'Paste it whole: it fills in the code, amount and day.',
+                ),
+                onChanged: _readMessage,
+              ),
             FieldRow(children: [
               TextField(
                 key: const Key('pay-amount'),
@@ -180,9 +269,34 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
               onChanged: (_) => _changed(),
             ),
             const SizedBox(height: 10),
+            for (final f in _files)
+              Row(children: [
+                Icon(Icons.attach_file, size: 18, color: b.textMuted),
+                const SizedBox(width: 6),
+                Expanded(child: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                IconButton(
+                  tooltip: 'Remove ${f.name}',
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: _busy ? null : () => setState(() => _files.remove(f)),
+                ),
+              ]),
+            if (_files.length < maxProofFiles)
+              OutlinedButton.icon(
+                key: const Key('pay-attach'),
+                icon: const Icon(Icons.upload_file, size: 18),
+                label: Text(_files.isNotEmpty
+                    ? 'Attach another'
+                    : switch (_method) {
+                        'mpesa' => 'Attach a screenshot',
+                        'bank' => 'Attach bank slip or receipt',
+                        _ => 'Attach receipt',
+                      }),
+                onPressed: _busy ? null : _attach,
+              ),
+            const SizedBox(height: 10),
             Text(
               _method == 'mpesa'
-                  ? 'Only for M-Pesa money that did not come in by itself, such as one sent to an office phone.'
+                  ? 'Only for M-Pesa money that did not come in by itself, such as one sent to an office phone. Check the money arrived first: messages can be faked.'
                   : 'It pays any deposit still owed first, then the oldest bills. The tenant gets a receipt by SMS.',
               style: t.bodySmall?.copyWith(color: b.textMuted),
             ),
@@ -230,6 +344,7 @@ Future<void> openPayment(BuildContext context, DocumentReference agency, String 
         paymentId: paymentId,
         payment: doc.data()!,
         isAdmin: token?.claims?['role'] == 'admin',
+        loadProof: () async => (await agency.collection('paymentProofs').doc('${doc.data()!['proofId']}').get()).data(),
         loadUnits: () async => (await agency.collection('units').get()).docs.map(Unit.fromDoc).toList(),
       ),
     );
@@ -243,6 +358,8 @@ class PaymentDialog extends StatefulWidget {
   final Map<String, dynamic> payment;
   final bool isAdmin;
   final Future<List<Unit>> Function() loadUnits;
+  /// The receipt, slip or message kept with it. Office staff only.
+  final Future<Map<String, dynamic>?> Function()? loadProof;
   final CallFunction call;
   const PaymentDialog({
     super.key,
@@ -251,6 +368,7 @@ class PaymentDialog extends StatefulWidget {
     required this.payment,
     required this.isAdmin,
     required this.loadUnits,
+    this.loadProof,
     this.call = callFunction,
   });
   @override
@@ -262,12 +380,22 @@ class _PaymentDialogState extends State<PaymentDialog> {
   /// null: just looking; 'move' or 'reverse' once chosen.
   String? _doing;
   MatchPart? _to;
+  late final _proof = p['proofId'] == null ? null : widget.loadProof?.call();
   bool _busy = false;
   String? _problem;
 
   Map<String, dynamic> get p => widget.payment;
   int get _cents => (p['amountCents'] as num).toInt();
   bool get _mpesa => p['method'] == 'mpesa';
+
+  Future<void> _openFile(String path) async {
+    try {
+      final url = await FirebaseStorage.instance.ref(path).getDownloadURL();
+      await launchUrl(Uri.parse(url));
+    } catch (_) {
+      if (mounted) setState(() => _problem = 'Could not open the file. Check the connection and try again.');
+    }
+  }
 
   @override
   void dispose() {
@@ -350,6 +478,24 @@ class _PaymentDialogState extends State<PaymentDialog> {
             if (reversed)
               fact(p['movedTo'] != null ? 'Moved' : 'Reversed',
                   [friendlyDay('${p['reversedAt']}'), if (p['reversedReason'] != null) '${p['reversedReason']}'].join(' · ')),
+            if (_proof != null)
+              FutureBuilder(
+                future: _proof,
+                builder: (context, s) {
+                  if (s.hasError) return fact('Proof', 'Could not load it. Close this and try again.');
+                  final d = s.data;
+                  if (d == null) return const SizedBox.shrink();
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (d['message'] != null) fact('M-Pesa message', '${d['message']}'),
+                    for (final f in (d['files'] as List? ?? []).cast<Map>())
+                      TextButton.icon(
+                        icon: const Icon(Icons.attach_file, size: 18),
+                        label: Text('${f['name']}', overflow: TextOverflow.ellipsis),
+                        onPressed: () => _openFile('${f['path']}'),
+                      ),
+                  ]);
+                },
+              ),
             if (!widget.isAdmin && !reversed && !settlement)
               Padding(
                 padding: const EdgeInsets.only(top: 10),

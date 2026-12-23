@@ -6,11 +6,9 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-class PickedFile {
-  PickedFile(this.name, this.bytes);
-  final String name;
-  final Uint8List bytes;
-}
+import 'picked_file.dart' show PickedFile;
+
+export 'picked_file.dart' show PickedFile;
 
 /// Opens the browser's file chooser; null if nothing was chosen.
 Future<PickedFile?> pickFile({String accept = '.xlsx,.csv'}) async {

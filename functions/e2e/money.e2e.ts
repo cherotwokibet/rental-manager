@@ -123,6 +123,22 @@ test("cash and bank payments: a second tap is one payment, a likely repeat is as
   await assert.rejects(recordPayment(db, AG, { unitId: "A-4", amountKes: 1000, method: "mpesa", reference: "TQQQQQQQ01", paidOn: "2026-09-10" }, "me", now), /Unmatched payments/);
 });
 
+test("a receipt or M-Pesa message is kept apart from the payment and follows it when moved", async () => {
+  await let_("A-6"); await let_("A-7");
+  const now = new Date("2026-09-10T09:00:00Z");
+  const mpesaMessage = "TPPPPPPP01 Confirmed. You have received Ksh1,000.00 from JANE DEMO on 9/9/26 at 4:05 PM New M-PESA balance is Ksh90,000.00.";
+  const file = { path: `paymentProofs/${AG}/me/a.png`, name: "screenshot.png" };
+  const base = { unitId: "A-6", amountKes: 1000, method: "mpesa" as const, reference: "TPPPPPPP01", paidOn: "2026-09-09" };
+  await assert.rejects(recordPayment(db, AG, { ...base, proofFiles: [{ path: "agreements/x", name: "x" }] }, "me", now), /cannot be attached/);
+  const r = await recordPayment(db, AG, { ...base, mpesaMessage, proofFiles: [file] }, "me", now);
+  const p = (await A.collection("payments").doc(r.paymentId).get()).data()!;
+  assert.ok(!JSON.stringify(p).includes("90,000"), "the tenant can read the payment, not the message");
+  const proof = (await A.collection("paymentProofs").doc(p.proofId).get()).data()!;
+  assert.deepEqual([proof.message, proof.files, proof.addedBy], [mpesaMessage, [file], "me"]);
+  const moved = await rehomePayment(db, AG, r.paymentId, "A-7", null, "wrong unit", "me");
+  assert.equal((await A.collection("payments").doc(moved.paymentId).get()).get("proofId"), p.proofId);
+});
+
 test("money placed after the month was approved goes on the next open statement, once; a later reversal is taken back", async () => {
   const lease = await let_("C-1", "LATE");
   await mpesa("TCCCCCCC01", lease, "C-1", 20 * K, "2026-09-02T09:00:00Z");

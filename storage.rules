@@ -40,6 +40,15 @@ service firebase.storage {
         && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
       allow update, delete: if false;
     }
+    // Receipts and bank slips behind payments the office typed in (PDF or photo, under 8 MB): office staff only.
+    match /paymentProofs/{agencyId}/{uid}/{file} {
+      allow read: if live() && request.auth.token.agencyId == agencyId && request.auth.token.role in ['admin', 'accounts'];
+      allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId
+        && request.auth.token.role in ['admin', 'accounts']
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
     match /repairs/{agencyId}/{uid}/{file} {
       allow read: if live() && request.auth.token.agencyId == agencyId;
       allow create: if live() && request.auth.uid == uid && request.auth.token.agencyId == agencyId

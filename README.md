@@ -454,7 +454,10 @@ Code: `functions/src/domain/payouts.ts`, `functions/src/domain/checks.ts`, `func
 
 - **Record payment** (unit page, or a past tenancy): cash, bank or an M-Pesa message typed in by the
   office (`recordManualPayment`). A repeated tap is one payment; a likely repeat is asked about; an
-  M-Pesa code already in the books or in Unmatched payments is refused.
+  M-Pesa code already in the books or in Unmatched payments is refused. A receipt or bank slip
+  (PDF or photo, up to 3) can be attached, and a pasted M-Pesa message fills in the code, amount and
+  day. They are kept in `paymentProofs` (files in Storage under the same name), office staff only,
+  and open from the payment on the statement; a moved payment keeps them.
 - Open a payment on a tenant's statement to **move** it to the right tenant (`moveTenantPayment`, both
   sides in one transaction) or **reverse** it (`reverseTenantPayment`). Admins only. Nothing is deleted:
   the first payment stays, marked `reversed`, so a repeated M-Pesa callback still cannot post twice.

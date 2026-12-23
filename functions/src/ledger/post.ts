@@ -201,7 +201,7 @@ export async function movePayment(
   const moved: Payment = {
     id, ...to, amountCents: p.amountCents, account: p.account, method: p.method, mpesaReceipts: p.mpesaReceipts ?? [],
     period: p.period, paidAt: p.paidAt, source: "manual", flags: [...(p.flags ?? []), `moved_by:${by}`],
-    ...(p.reference ? { reference: p.reference } : {}), movedFrom: paymentId,
+    ...(p.reference ? { reference: p.reference } : {}), ...(p.proofId ? { proofId: p.proofId } : {}), movedFrom: paymentId,
   };
   await commitParts(db, agencyId, [
     reversalPart(db, agencyId, p, reason, by, new Date().toISOString(), id),
