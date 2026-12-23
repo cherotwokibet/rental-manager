@@ -91,3 +91,16 @@ test("reversal cancels exactly and cannot itself be reversed", () => {
   assert.equal(project([orig, { ...rev, id: "r" }]).totalCents, 0);
   assert.throws(() => reversalOf({ ...rev, id: "r" }, "again", "x"));
 });
+
+test("a reversed payment leaves nothing behind but the original charge", () => {
+  const base = { leaseId: "L", unitId: "U", landlordId: "X", account: "rent" as const, period: "2026-11" };
+  const entries: LedgerEntry[] = [
+    { ...base, id: "a", type: "invoice", amountCents: 1_000, period: "2026-10", effectiveAt: "2026-10-01" },
+    { ...base, id: "b", type: "payment", amountCents: -1_000, effectiveAt: "2026-11-05" },
+    { ...base, id: "c", type: "reversal", amountCents: 1_000, effectiveAt: "2026-11-09", reversesEntryId: "b" },
+  ];
+  const p = project(entries);
+  assert.equal(p.totalCents, 1_000);
+  assert.equal(p.lastPaymentAt, null);
+  assert.deepEqual(allocate(entries).get("rent"), [{ period: "2026-10", unpaidCents: 1_000 }]);
+});

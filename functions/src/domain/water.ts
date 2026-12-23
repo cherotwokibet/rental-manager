@@ -35,3 +35,42 @@ export function waterChargeCents(consumptionM3: number, rateCentsPerM3: Cents): 
 }
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** A tenancy of the unit, with the meter as read when it began and ended (null: not read). Days are YYYY-MM-DD. */
+export interface WaterTenancy {
+  leaseId: string;
+  start: string;
+  end: string | null;
+  inM3: number | null;
+  outM3: number | null;
+}
+
+export interface WaterShare { leaseId: string; usedM3: number; /** The tenancy was over by the reading: its last water bill. */ final: boolean }
+
+/**
+ * Who used the water between two meter readings. With one tenant all along it is theirs. When
+ * the tenant changed, each pays up to and from the meter reading taken at the change; water used
+ * while the unit stood empty is nobody's. Returns null when a change has no reading: the bill
+ * then waits for the office instead of going to the wrong person.
+ */
+export function splitWater(
+  prev: { m3: number; day: string }, now: { m3: number; day: string }, tenancies: WaterTenancy[],
+): WaterShare[] | null {
+  const all = [...tenancies].sort((a, b) => a.start.localeCompare(b.start));
+  const here = all.filter((t) => t.start <= now.day
+    && !(t.end !== null && (t.end < prev.day || (t.end === prev.day && (t.outM3 === null || t.outM3 <= prev.m3)))));
+  const out: WaterShare[] = [];
+  let reached = prev.m3;
+  for (const [i, t] of here.entries()) {
+    const before = here[i - 1], after = here[i + 1];
+    const from = before ? t.inM3 ?? before.outM3 : t.inM3 !== null && t.start >= prev.day ? Math.max(t.inM3, prev.m3) : prev.m3;
+    const left = t.outM3 ?? after?.inM3 ?? null;
+    // On the day of the reading itself, the meter says which came first.
+    const over = !!after || (t.end !== null && (t.end < now.day || (t.end === now.day && left !== null && left <= now.m3)));
+    const to = over ? left : now.m3;
+    if (from === null || to === null || from < reached || to < from || to > now.m3) return null;
+    reached = to;
+    if (to > from) out.push({ leaseId: t.leaseId, usedM3: round3(to - from), final: over });
+  }
+  return out;
+}

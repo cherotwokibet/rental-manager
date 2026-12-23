@@ -1,7 +1,7 @@
 // Landlord statements: gather the month's ledger documents, calculate, store
 // a versioned snapshot and a PDF. Statements are never edited; regenerating
 // creates the next version.
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import type { Bucket } from "@google-cloud/storage";
 import PDFDocument from "pdfkit";
 import { buildStatement, Statement, StatementInputs } from "./domain/statement";
@@ -9,21 +9,54 @@ import { formatKes } from "./domain/ledger";
 import type { Account, UnitUse } from "./domain/types";
 import { commissionFor } from "./commission";
 import { advancesDue, recurringFor } from "./domain/payouts";
-import { assertStatementOpen, payoutForStatement, statementExtras } from "./payouts";
+import { monthName as monthOf } from "./domain/statementEmail";
+import { Alloc, PaymentRow, pickPayments, Picked } from "./domain/statementCarry";
+import { assertStatementOpen, closedStatements, payoutForStatement, statementExtras } from "./payouts";
 
-export async function gatherInputs(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<StatementInputs> {
+/** Split at posting (deposit first); older payments carry a single account. */
+export const allocationOf = (d: DocumentSnapshot): Alloc[] =>
+  (d.get("allocation") as Alloc[] | undefined) ?? [{ account: d.get("account"), amountCents: d.get("amountCents") }];
+
+/**
+ * The payments this landlord's statement for `period` counts: the month's own, what was recorded
+ * for closed months since, and what has to be taken back (see domain/statementCarry).
+ */
+async function statementPayments(db: Firestore, agencyId: string, landlordId: string, period: string): Promise<Picked> {
+  const a = db.collection("agencies").doc(agencyId);
+  const closed = (await closedStatements(db, agencyId, landlordId)).filter((s) => s.period !== period);
+  const mine = a.collection("payments").where("landlordId", "==", landlordId);
+  // A few minutes early, so a payment saved while the statement was being made is looked at too.
+  const since = (s: { generatedAt: string }) => new Date(new Date(s.generatedAt).getTime() - 10 * 60_000).toISOString();
+  const leftOut = [...new Set(closed.flatMap((s) => s.leftOutPaymentIds ?? []))].map((id) => a.collection("payments").doc(id));
+  const found = await Promise.all([
+    mine.where("period", "==", period).get(),
+    mine.where("reversed", "==", true).get(),
+    ...closed.filter((s) => s.period < period).map((s) => mine.where("period", "==", s.period).where("createdAt", ">", since(s)).get()),
+  ]);
+  const docs = new Map(found.flatMap((q) => q.docs as DocumentSnapshot[]).map((d) => [d.id, d]));
+  if (leftOut.length) for (const d of await db.getAll(...leftOut)) if (d.exists) docs.set(d.id, d);
+  const rows: PaymentRow[] = [...docs.values()].sort((x, y) => x.id.localeCompare(y.id)).map((d) => ({
+    id: d.id, unitId: d.get("unitId"), period: d.get("period"), createdAt: d.get("createdAt") ?? "",
+    reversed: d.get("reversed") === true, collected: allocationOf(d),
+  }));
+  return pickPayments(period, rows, closed);
+}
+
+export async function gatherInputs(
+  db: Firestore, agencyId: string, landlordId: string, period: string,
+): Promise<StatementInputs & { payments: Picked }> {
   const a = db.collection("agencies").doc(agencyId);
   const [landlord, units, invoices, payments, expenses, extras] = await Promise.all([
     a.collection("landlords").doc(landlordId).get(),
     a.collection("units").where("landlordId", "==", landlordId).get(),
     a.collection("invoices").where("landlordId", "==", landlordId).where("period", "==", period).get(),
-    a.collection("payments").where("landlordId", "==", landlordId).where("period", "==", period).get(),
+    statementPayments(db, agencyId, landlordId, period),
     a.collection("expenses").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     statementExtras(db, agencyId, landlordId),
   ]);
   if (!landlord.exists) throw new Error(`no landlord ${landlordId}`);
-  // Reversed payments are excluded: a reversal marker exists for their ledger entry.
   return {
+    payments,
     landlord: {
       id: landlord.id, name: landlord.get("name"), commission: await commissionFor(landlord, period),
       residency: landlord.get("residency") ?? "resident", mriWithholding: landlord.get("mriWithholding") === true,
@@ -36,9 +69,8 @@ export async function gatherInputs(db: Firestore, agencyId: string, landlordId: 
     })),
     billed: invoices.docs.flatMap((d) =>
       (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents }))),
-    // Payments split at posting (deposit first) carry an allocation; older ones a single account.
-    collected: payments.docs.flatMap((d) => ((d.get("allocation") as { account: Account; amountCents: number }[] | undefined)
-      ?? [{ account: d.get("account"), amountCents: d.get("amountCents") }]).map((a) => ({ unitId: d.get("unitId"), ...a }))),
+    collected: payments.own.flatMap((p) => p.collected.map((c) => ({ unitId: p.unitId, ...c }))),
+    carried: payments.carried,
     expenses: [
       ...expenses.docs.filter((d) => d.get("cancelled") !== true)
         .map((d) => ({ description: d.get("description"), unitId: d.get("unitId") ?? undefined, amountCents: d.get("amountCents") })),
@@ -52,7 +84,9 @@ export async function generateStatement(
   db: Firestore, bucket: Bucket | null, agencyId: string, landlordId: string, period: string, by: string,
 ): Promise<{ id: string; statement: Statement; pdfPath: string | null }> {
   await assertStatementOpen(db, agencyId, landlordId, period);
-  const statement = buildStatement(await gatherInputs(db, agencyId, landlordId, period));
+  const generatedAt = new Date().toISOString(); // before reading, so nothing saved meanwhile is taken as counted
+  const inputs = await gatherInputs(db, agencyId, landlordId, period);
+  const statement = buildStatement(inputs);
   const col = db.collection("agencies").doc(agencyId).collection("landlordStatements");
   const prior = await col.where("landlordId", "==", landlordId).where("period", "==", period).get();
   const version = prior.size + 1;
@@ -62,7 +96,10 @@ export async function generateStatement(
     pdfPath = `statements/${agencyId}/${id}.pdf`;
     await bucket.file(pdfPath).save(await renderPdf(statement, version), { contentType: "application/pdf" });
   }
-  await col.doc(id).create({ ...statement, version, pdfPath, generatedAt: new Date().toISOString(), generatedBy: by });
+  await col.doc(id).create({
+    ...statement, version, pdfPath, generatedAt, generatedBy: by,
+    countedPaymentIds: inputs.payments.own.map((p) => p.id), leftOutPaymentIds: inputs.payments.leftOut,
+  });
   await payoutForStatement(db, agencyId, id, statement, version, by);
   return { id, statement, pdfPath };
 }
@@ -111,6 +148,17 @@ export function renderPdf(s: Statement, version: number): Promise<Buffer> {
       .text(s.tax.note, 40);
     for (const w of s.warnings) doc.fillColor("#b45309").text(`Note: ${w}`, 40);
     doc.moveDown().fillColor("#000").fontSize(9);
+
+    if (s.carriedItems?.length) {
+      doc.font("Helvetica-Bold").text("From earlier months (included above)", 40).font("Helvetica");
+      for (const c of s.carriedItems) {
+        const yy = doc.y;
+        const what = c.kind === "late" ? "payment recorded after that statement was closed" : "payment counted on that statement, since reversed";
+        doc.text(`${c.unitId} · ${monthOf(c.period)}: ${what}`, 40, yy, { width: 400 });
+        doc.text(k(c.amountCents), 450, yy, { width: 100, align: "right" });
+      }
+      doc.moveDown();
+    }
 
     if (s.expenseItems?.length) {
       doc.font("Helvetica-Bold").text("Expenses deducted", 40).font("Helvetica");

@@ -22,6 +22,7 @@ import 'invoices.dart';
 import 'inbox.dart';
 import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
+import 'payments.dart';
 import 'agreements.dart';
 import 'tenancy_notices.dart';
 import 'tenant_message.dart' show openTenantMessage;
@@ -429,6 +430,9 @@ class UnitDetailBody extends StatelessWidget {
         ('Charge for damage', Icons.build_outlined, () => open(DamageDialog(agency: agency, leaseId: lease, unitId: unit.code))),
       if ((unit.status == 'notice' ? lease : (lease == null ? unit.lastLeaseId : null)) case final l?)
         ('Deposit at move-out', Icons.savings_outlined, () => open(DepositDialog(agency: agency, leaseId: l, unitId: unit.code))),
+      if (lease != null || unit.lastLeaseId != null)
+        ('Water meter at change of tenant', Icons.water_drop_outlined,
+            () => open(MeterHandoverDialog(agency: agency, unitId: unit.code, leaseId: lease, lastLeaseId: unit.lastLeaseId))),
     ];
 
     final facts = [
@@ -482,6 +486,14 @@ class UnitDetailBody extends StatelessWidget {
                   builder: (_) =>
                       LetUnitDialog(agency: agency, unitId: unit.code, baseRentCents: unit.baseRentCents, depositCents: unit.depositCents));
             },
+          ),
+        if (lease != null)
+          FilledButton.tonalIcon(
+            key: const Key('unit-record-payment'),
+            icon: const Icon(Icons.payments_outlined, size: 18),
+            label: const Text('Record payment'),
+            onPressed: () => open(RecordPaymentDialog(
+                agencyId: agency.id, unitId: unit.code, tenantName: unit.tenantName, owedCents: unit.balance.totalCents)),
           ),
         if (lease != null)
           FilledButton.tonalIcon(
@@ -619,7 +631,10 @@ class LeaseLedger extends StatelessWidget {
         builder: (context, snap) {
           if (snap.hasError) return Text('${snap.error}');
           if (!snap.hasData) return const LedgerLoading();
-          final view = LedgerView(lines: snap.data!.docs.map(LedgerLine.fromDoc).toList());
+          final view = LedgerView(
+            lines: snap.data!.docs.map(LedgerLine.fromDoc).toList(),
+            onPayment: (id) => openPayment(context, agency, id),
+          );
           return scroll ? SingleChildScrollView(child: view) : view;
         },
       );

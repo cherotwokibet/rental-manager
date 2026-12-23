@@ -122,12 +122,17 @@ class LedgerLine {
   final String type, account, period, effectiveAt;
   final String? description;
   final int amountCents;
+  /// The entry's own id, what made it ("payments/TLA0000001"), and for a reversal the entry it cancels.
+  final String? id, ref, reversesEntryId;
   LedgerLine.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : type = d['type'],
         account = d['account'],
         period = d['period'],
         effectiveAt = d['effectiveAt'],
         description = d.data()?['description'],
+        id = d.id,
+        ref = d.data()?['ref'],
+        reversesEntryId = d.data()?['reversesEntryId'],
         amountCents = (d['amountCents'] as num).toInt();
 
   /// A ledger line built in code (previews and tests).
@@ -138,7 +143,14 @@ class LedgerLine {
     required this.effectiveAt,
     required this.amountCents,
     this.description,
+    this.id,
+    this.ref,
+    this.reversesEntryId,
   });
+
+  /// The payment that made this line, when it is one the office can move or reverse.
+  String? get paymentId =>
+      type == 'payment' && description != 'Paid from deposit' && (ref ?? '').startsWith('payments/') ? ref!.substring(9) : null;
 
   String get typeLabel => switch (type) {
         'opening_balance' => 'Balance b/f',
@@ -149,3 +161,6 @@ class LedgerLine {
         _ => type,
       };
 }
+
+/// Ids of lines that were reversed. A payment taken back is not money paid, nor its reversal a new bill.
+Set<String> reversedIds(Iterable<LedgerLine> lines) => {for (final l in lines) ?l.reversesEntryId};

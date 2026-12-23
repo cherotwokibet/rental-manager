@@ -1,5 +1,6 @@
 // Monthly landlord statement: pure calculation, no Firestore.
 import type { Account, Cents, UnitUse } from "./types";
+import type { Alloc, CarriedItem } from "./statementCarry";
 import { CommissionTerms, computeCommission, describeTerms } from "./commission";
 import { recoverAdvances } from "./payouts";
 
@@ -19,6 +20,8 @@ export interface StatementInputs {
   billed: { unitId: string; account: Account; amountCents: Cents }[];
   /** Payments whose period is the statement period. */
   collected: { unitId: string; account: Account; amountCents: Cents }[];
+  /** Payments for months already paid out: recorded late, or reversed since (see domain/statementCarry). */
+  carried?: { item: CarriedItem; collected: Alloc[] }[];
   expenses: { description: string; unitId?: string; amountCents: Cents }[];
   /** Agency advances to the landlord still being recovered (see domain/payouts). */
   advances?: { id: string; description: string; remainingCents: Cents; installmentCents: Cents }[];
@@ -71,6 +74,8 @@ export interface Statement {
   /** Each expense deducted (repairs and others), so the landlord sees what was spent. */
   expenseItems: { description: string; unitId: string | null; amountCents: Cents }[];
   /** Each advance recovered, and what is left on it after this month. */
+  /** Money of earlier months counted (or taken back, minus) on this statement. */
+  carriedItems: CarriedItem[];
   advanceItems: { id: string; description: string; amountCents: Cents; remainingAfterCents: Cents }[];
   warnings: string[];
 }
@@ -102,7 +107,9 @@ export function buildStatement(i: StatementInputs): Statement {
   for (const u of i.units) line(u.code);
   for (const b of i.billed) if (b.account === "rent") line(b.unitId).rentBilledCents += b.amountCents;
   let deposits = 0, service = 0, penalties = 0, damage = 0;
-  for (const c of i.collected) {
+  const carried = i.carried ?? [];
+  const collected = [...i.collected, ...carried.flatMap((c) => c.collected.map((x) => ({ unitId: c.item.unitId, ...x })))];
+  for (const c of collected) {
     if (c.account === "deposit") deposits += c.amountCents;
     if (c.account === "service") service += c.amountCents;
     if (c.account === "penalty") penalties += c.amountCents;
@@ -165,6 +172,7 @@ export function buildStatement(i: StatementInputs): Statement {
     tax, commissionBps: terms?.rateBps ?? null,
     commission: terms ? { ...terms, label: describeTerms(terms) } : null,
     expenseItems: i.expenses.map((e) => ({ description: e.description, unitId: e.unitId ?? null, amountCents: e.amountCents })),
+    carriedItems: carried.map((c) => c.item),
     advanceItems: adv.items,
     warnings,
   };

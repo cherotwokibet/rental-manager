@@ -5,11 +5,12 @@
 //   agencies/{a}/recurringExpenses/{id}  monthly costs (caretaker wage, security...)
 //   agencies/{a}/advances/{id}           money advanced to a landlord, recovered monthly
 //   agencies/{a}/payouts/{landlord-period}
-import { FieldValue, Firestore } from "firebase-admin/firestore";
+import { FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
 import {
   AdvanceRow, ExpenseError, locksStatement, nextStatus, PayoutAction, PayoutError, PayoutStatus, previousPeriod,
   validateAdvance, validateExpense, ExpenseInput, AdvanceInput,
 } from "./domain/payouts";
+import { ClosedStatement, countedTwice } from "./domain/statementCarry";
 
 const agency = (db: Firestore, a: string) => db.collection("agencies").doc(a);
 export const payoutId = (landlordId: string, period: string) => `${landlordId}-${period}`;
@@ -120,6 +121,28 @@ export async function statementExtras(db: Firestore, agencyId: string, landlordI
   };
 }
 
+/** The statements behind this landlord's approved and paid payouts. */
+export async function closedStatements(
+  db: Firestore, agencyId: string, landlordId: string, tx?: Transaction,
+): Promise<(ClosedStatement & { leftOutPaymentIds?: string[] })[]> {
+  const a = agency(db, agencyId);
+  const q = a.collection("payouts").where("landlordId", "==", landlordId);
+  const payouts = await (tx ? tx.get(q) : q.get());
+  const refs = payouts.docs.filter((p) => locksStatement(p.get("status")) && p.get("statementId"))
+    .map((p) => a.collection("landlordStatements").doc(p.get("statementId")));
+  if (!refs.length) return [];
+  return (await (tx ? tx.getAll(...refs) : db.getAll(...refs))).filter((s) => s.exists).map((s) => ({
+    period: s.get("period"), generatedAt: s.get("generatedAt") ?? "", countedPaymentIds: s.get("countedPaymentIds"),
+    carriedItems: s.get("carriedItems"), leftOutPaymentIds: s.get("leftOutPaymentIds"),
+  }));
+}
+
+/** Months of this landlord that are approved or paid. */
+export async function closedMonths(db: Firestore, agencyId: string, landlordId: string): Promise<Set<string>> {
+  const q = await agency(db, agencyId).collection("payouts").where("landlordId", "==", landlordId).get();
+  return new Set(q.docs.filter((p) => locksStatement(p.get("status"))).map((p) => p.get("period") as string));
+}
+
 /** Called before a statement is made: refuses a month whose payout is approved or paid. */
 export async function assertStatementOpen(db: Firestore, agencyId: string, landlordId: string, period: string) {
   const s = await payoutStatus(db, agencyId, landlordId, period);
@@ -158,6 +181,12 @@ export async function payoutStep(
     const items = (st.get("advanceItems") ?? []) as { id: string; amountCents: number }[];
     const advRefs = items.map((i) => a.collection("advances").doc(i.id));
     const advs = await Promise.all(advRefs.map((r) => tx.get(r)));
+    if (action === "approve") {
+      const twice = countedTwice({
+        period, generatedAt: st.get("generatedAt") ?? "", countedPaymentIds: st.get("countedPaymentIds"), carriedItems: st.get("carriedItems"),
+      }, await closedStatements(db, agencyId, landlordId, tx));
+      if (twice.length) throw new PayoutError("Another month was approved since this statement was made, and it counts some of the same payments. Make this statement again first");
+    }
     const update: Record<string, unknown> = { status: to, updatedAt: now };
     if (action === "check") Object.assign(update, { checkedBy: by, checkedAt: now });
     if (action === "approve") {

@@ -63,10 +63,12 @@ String ledgerLineTitle(LedgerLine l) {
 }
 
 class LedgerView extends StatefulWidget {
-  const LedgerView({super.key, required this.lines, this.monthsShown = 6});
+  const LedgerView({super.key, required this.lines, this.monthsShown = 6, this.onPayment});
   final List<LedgerLine> lines;
   /// Months shown before "Show earlier months".
   final int monthsShown;
+  /// Opens a payment (to move or reverse it). Without it payments are plain lines.
+  final void Function(String paymentId)? onPayment;
   @override
   State<LedgerView> createState() => _LedgerViewState();
 }
@@ -79,6 +81,7 @@ class _LedgerViewState extends State<LedgerView> {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final months = ledgerMonths(widget.lines);
+    final reversed = reversedIds(widget.lines);
     if (months.isEmpty) return Text('Nothing on this ledger yet.', style: t.bodyMedium?.copyWith(color: b.textMuted));
     final shown = _all ? months : months.take(widget.monthsShown).toList();
     final hidden = months.length - shown.length;
@@ -116,7 +119,7 @@ class _LedgerViewState extends State<LedgerView> {
                 ],
               ),
             ),
-            for (final l in m.lines) _line(context, l, phone),
+            for (final l in m.lines) _line(context, l, phone, reversed.contains(l.id)),
           ]),
         ),
       );
@@ -137,10 +140,11 @@ class _LedgerViewState extends State<LedgerView> {
     ]);
   }
 
-  Widget _line(BuildContext context, LedgerLine l, bool phone) {
+  Widget _line(BuildContext context, LedgerLine l, bool phone, bool reversed) {
     final t = Theme.of(context).textTheme;
     final b = context.brand;
     final paid = l.amountCents < 0;
+    final paymentId = widget.onPayment == null ? null : l.paymentId;
     final amount = paid ? '− ${kes(-l.amountCents)}' : kes(l.amountCents);
     final detail = [
       // "Rent November 2026" under "Rent invoice" in November says nothing new.
@@ -150,8 +154,9 @@ class _LedgerViewState extends State<LedgerView> {
       else if (l.type == 'invoice' && l.effectiveAt.length >= 7 && l.effectiveAt.substring(0, 7) != l.period)
         'For ${formatMonth(l.period)}',
       if (l.effectiveAt.length >= 10) friendlyDay(l.effectiveAt),
+      if (reversed) 'Reversed',
     ].join(' · ');
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       child: Row(children: [
         Icon(paid ? Icons.south_west : Icons.north_east, size: 16, color: paid ? b.success : b.textMuted),
@@ -167,9 +172,18 @@ class _LedgerViewState extends State<LedgerView> {
         Text(amount,
             style: t.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
-                color: paid ? b.success : null,
+                color: reversed ? b.textMuted : (paid ? b.success : null),
+                decoration: reversed ? TextDecoration.lineThrough : null,
                 fontFeatures: const [FontFeature.tabularFigures()])),
+        if (widget.onPayment != null)
+          SizedBox(width: 24, child: paymentId == null ? null : Icon(Icons.chevron_right, size: 18, color: b.textMuted)),
       ]),
+    );
+    if (paymentId == null) return row;
+    return InkWell(
+      key: Key('payment-line-${l.id}'),
+      onTap: () => widget.onPayment!(paymentId),
+      child: Tooltip(message: 'Open this payment', child: row),
     );
   }
 }

@@ -45,6 +45,12 @@ export interface Settlement {
   /** Deposit used, by account: damage first, then (if chosen) unpaid rent and bills, oldest first. */
   applied: { account: Account; amountCents: Cents }[];
   appliedCents: Cents;
+  /** Money the tenant had paid ahead. It pays what they owe first; the rest is part of the refund. */
+  creditCents: Cents;
+  /** The ledger moves that empty the credit, per account: minus for credit used or handed back, plus for a bill it paid. */
+  creditMoves: { account: Account; amountCents: Cents }[];
+  creditRefundCents: Cents;
+  /** What goes back to the tenant: deposit left over plus money paid ahead. */
   refundCents: Cents;
   /** What the former tenant still owes after the deposit is used up. */
   stillOwedCents: Cents;
@@ -52,7 +58,8 @@ export interface Settlement {
 
 /**
  * entries: the lease ledger BEFORE the move-out damage is posted. Unpaid damage
- * already billed while the tenant lived there counts as damage too.
+ * already billed while the tenant lived there counts as damage too. Money paid ahead (rent for
+ * a month they will not stay) covers what they owe before the deposit is touched.
  */
 export function settle(entries: LedgerEntry[], heldCents: Cents, newDamage: DamageItem[], deductUnpaid: boolean): Settlement {
   const newDamageCents = newDamage.reduce((s, i) => s + i.amountCents, 0);
@@ -66,29 +73,45 @@ export function settle(entries: LedgerEntry[], heldCents: Cents, newDamage: Dama
   }
   others.sort((a, b) => a.period.localeCompare(b.period));
 
-  let left = heldCents;
-  const applied = new Map<Account, Cents>();
-  const take = (account: Account, cents: Cents) => {
-    const t = Math.min(left, cents);
-    if (t > 0) { applied.set(account, (applied.get(account) ?? 0) + t); left -= t; }
+  const net = new Map<Account, Cents>();
+  for (const e of entries) net.set(e.account, (net.get(e.account) ?? 0) + e.amountCents);
+  const credits = [...net].filter(([, c]) => c < 0).map(([account, c]) => ({ account, cents: -c }));
+  const creditCents = credits.reduce((s, c) => s + c.cents, 0);
+
+  const owing: { account: Account; cents: Cents }[] = [{ account: "damage", cents: damageCents }, ...others];
+  /** Pays the oldest first out of `money`; returns what is left of it. */
+  const pay = (money: Cents, on: { account: Account; cents: Cents }[], paid: Map<Account, Cents>): Cents => {
+    for (const o of on) {
+      const t = Math.min(money, o.cents);
+      if (t > 0) { paid.set(o.account, (paid.get(o.account) ?? 0) + t); o.cents -= t; money -= t; }
+    }
+    return money;
   };
-  take("damage", damageCents);
-  if (deductUnpaid) for (const o of others) take(o.account, o.cents);
+  const totalOwed = owing.reduce((s, o) => s + o.cents, 0);
+  const fromCredit = new Map<Account, Cents>();
+  const creditRefundCents = pay(creditCents, owing, fromCredit);
+  const applied = new Map<Account, Cents>();
+  const left = pay(heldCents, deductUnpaid ? owing : owing.slice(0, 1), applied);
   const appliedCents = heldCents - left;
-  const otherOwed = others.reduce((s, o) => s + o.cents, 0);
-  const totalOwed = damageCents + otherOwed;
   return {
     heldCents, damageCents, applied: [...applied].map(([account, amountCents]) => ({ account, amountCents })), appliedCents,
-    refundCents: left,
-    stillOwedCents: Math.max(totalOwed - appliedCents, 0),
+    creditCents, creditRefundCents,
+    creditMoves: [
+      ...credits.map((c) => ({ account: c.account, amountCents: -c.cents })),
+      ...[...fromCredit].map(([account, amountCents]) => ({ account, amountCents })),
+    ],
+    refundCents: left + creditRefundCents,
+    stillOwedCents: totalOwed - (creditCents - creditRefundCents) - appliedCents,
   };
 }
 
 export function settlementText(p: { firstName: string; unitCode: string; s: Settlement }): string {
   const k = (c: Cents) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 2 })}`;
   const parts = [`Hello ${p.firstName}, your deposit for ${p.unitCode} is settled. Deposit ${k(p.s.heldCents)}`];
+  if (p.s.creditCents) parts.push(`money you had paid ahead ${k(p.s.creditCents)}`);
   if (p.s.damageCents) parts.push(`damage ${k(p.s.damageCents)}`);
-  const other = p.s.appliedCents - Math.min(p.s.damageCents, p.s.appliedCents);
+  const used = p.s.appliedCents + p.s.creditCents - p.s.creditRefundCents;
+  const other = used - Math.min(p.s.damageCents, used);
   if (other > 0) parts.push(`unpaid rent and bills ${k(other)}`);
   let text = parts.join(", ") + `. Refund to you: ${k(p.s.refundCents)}.`;
   if (p.s.stillOwedCents > 0) text += ` Still owed: ${k(p.s.stillOwedCents)}.`;

@@ -12,7 +12,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function changeUnitStatus(
   db: Firestore, sink: ListingSink, agencyId: string, unitId: string,
-  input: { to: UnitStatus; moveOutDate?: string; note?: string }, by: string, now = new Date(),
+  input: { to: UnitStatus; moveOutDate?: string; note?: string; /** Water meter at move-out (checked already). */ waterM3?: number }, by: string, now = new Date(),
 ): Promise<{ from: UnitStatus; to: UnitStatus; leaseEnded: string | null }> {
   const a = db.collection("agencies").doc(agencyId);
   const uref = a.collection("units").doc(unitId);
@@ -41,6 +41,7 @@ export async function changeUnitStatus(
           status: "ended", endedAt: today, endedBy: by, unitLabel: u.get("label") ?? unitId,
           propertyName: u.get("propertyName") ?? null, tenantName: u.get("tenantName") ?? null,
           balanceAtMoveOutCents: (u.get("balanceLeaseId") === leaseEnded ? u.get("balance.totalCents") : null) ?? null,
+          ...(input.waterM3 !== undefined ? { waterOut: { readingM3: input.waterM3, readAt: now.toISOString(), by } } : {}),
         }, { merge: true });
       }
       Object.assign(update, {

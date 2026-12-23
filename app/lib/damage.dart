@@ -162,11 +162,14 @@ class _DepositDialogState extends State<DepositDialog> {
             Text(kes(v), style: strong ? t.titleSmall : t.bodyMedium),
           ]),
         );
-    final other = c('appliedCents') - (c('damageCents') < c('appliedCents') ? c('damageCents') : c('appliedCents'));
+    // Money paid ahead covers what they owe before the deposit does.
+    final used = c('appliedCents') + c('creditCents') - c('creditRefundCents');
+    final other = used - (c('damageCents') < used ? c('damageCents') : used);
     return Column(children: [
       row('Deposit held', c('heldCents')),
+      if (c('creditCents') > 0) row('Rent paid ahead', c('creditCents')),
       row('Damage', c('damageCents')),
-      if (other > 0) row('Unpaid rent and bills taken from the deposit', other),
+      if (other > 0) row(c('creditCents') > 0 ? 'Unpaid rent and bills taken off' : 'Unpaid rent and bills taken from the deposit', other),
       row('Refund to the tenant', c('refundCents'), strong: true),
       if (c('stillOwedCents') > 0) row('Still owed by the tenant', c('stillOwedCents')),
     ]);
@@ -220,7 +223,7 @@ class _DepositDialogState extends State<DepositDialog> {
                   ] else
                     Text('No refund due.', style: t.bodyMedium),
                 ] else ...[
-                  Text('List the damage found at the inspection (leave empty if none). It is taken from the deposit and the rest is refunded.',
+                  Text('List the damage found at the inspection (leave empty if none). It is taken from the deposit and the rest is refunded, with any rent paid ahead.',
                       style: t.bodySmall),
                   _Items(rows: _rows, onChanged: () => setState(() => _preview = null)),
                   CheckboxListTile(

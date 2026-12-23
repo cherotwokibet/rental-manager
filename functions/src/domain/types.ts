@@ -65,8 +65,19 @@ export interface Payment {
   mpesaReceipts: string[];
   period: string;
   paidAt: string;
-  source: "daraja" | "stk" | "import" | "manual" | "deposit";
+  /** "refund": rent paid ahead, given back at move-out (amountCents is minus, or 0 when it only paid other bills). */
+  source: "daraja" | "stk" | "import" | "manual" | "deposit" | "refund";
   flags: string[];
+  /** Bank reference or cash receipt number typed by the office. */
+  reference?: string | null;
+  note?: string | null;
+  /** Set when a payment recorded on the wrong unit was moved: the payment it replaces, and what replaced it. */
+  movedFrom?: string;
+  movedTo?: string;
+  /** Set by reverseEntry. The money no longer counts on the tenant's balance, statements or the dashboard. */
+  reversed?: boolean;
+  reversedAt?: string;
+  reversedReason?: string;
   /** How the money was applied, set when posted (deposit owed first, then oldest bills). */
   allocation?: { account: Account; amountCents: Cents }[];
 }

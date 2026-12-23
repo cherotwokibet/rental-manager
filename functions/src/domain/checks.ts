@@ -25,6 +25,8 @@ export interface ChecksInputs {
   lastMonth: { landlordId: string; hasStatement: boolean; payout: string | null }[];
   vacant: { unitId: string; since: string | null; advertised: boolean }[];
   failedMessages: { id: string; unitId: string; kind: string; at: string }[];
+  /** Water readings not billed: the tenant changed and nobody read the meter that day. */
+  heldWater?: { unitId: string; period: string; usedM3: number }[];
   /** Phones, emails or ID numbers on more than one current tenant's record. */
   shared?: SharedDetail[];
 }
@@ -67,6 +69,11 @@ export function monthChecks(i: ChecksInputs): Check[] {
       ref: m.landlordId, label: names.get(m.landlordId) ?? m.landlordId,
       detail: !m.hasStatement ? "No statement yet" : m.payout === "approved" ? "Approved, not marked paid" : m.payout === "checked" ? "Checked, waiting for approval" : "Not checked yet",
     })),
+  });
+  out.push({
+    id: "water-held", title: "Water not billed: the tenant changed", severity: "fix", page: "units",
+    why: "There is no meter reading for the day the tenant changed, so the system cannot tell whose water it was. Open the unit, then More, Water meter at change of tenant, and type the reading.",
+    items: (i.heldWater ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${w.usedM3} m³ in ${w.period}` })),
   });
   out.push({
     id: "no-phone", title: "Tenants with no phone number", severity: "look", page: "units",
