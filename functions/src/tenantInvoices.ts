@@ -13,6 +13,8 @@ import { isEmail, monthName } from "./domain/statementEmail";
 import { normalisePhone } from "./domain/lease";
 import type { Auth } from "firebase-admin/auth";
 import { retireTenantEmail } from "./tenantLogin";
+import { canTakeFromFormer } from "./domain/tenantIdentity";
+import { ContactClashError, findClashes, takeFromFormer } from "./tenantIdentity";
 import { payAccount } from "./domain/formerTenants";
 import { lateFeeText, termsFromDocs } from "./domain/charges";
 import {
@@ -253,26 +255,43 @@ export async function setInvoiceDay(db: Firestore, agencyId: string, landlordId:
   return { invoiceDay: d };
 }
 
-/** A tenant's phone and email, for SMS and emailed invoices. */
+/**
+ * A tenant's phone and email, for SMS and emailed invoices. They are the person's
+ * own: if another tenant already has them, nothing is saved (ContactClashError),
+ * unless [takeFromFormer] and the other is a former tenant. A person renting
+ * several units has one record, so this changes all their units.
+ */
 export async function setTenantContact(
-  db: Firestore, agencyId: string, leaseId: string, input: { phone?: unknown; email?: unknown }, by: string,
+  db: Firestore, agencyId: string, leaseId: string, input: { phone?: unknown; email?: unknown; takeFromFormer?: unknown }, by: string,
   auth?: Auth,
 ) {
   const a = db.collection("agencies").doc(agencyId);
-  const lease = await a.collection("leases").doc(leaseId).get();
-  if (!lease.exists) throw new InvoiceSettingError(`No lease ${leaseId}`);
-  const tref = a.collection("tenants").doc(lease.get("tenantId"));
-  const t = await tref.get();
   const phone = normalisePhone(String(input.phone ?? ""));
   if (!phone) throw new InvoiceSettingError("Enter a Kenyan mobile number, e.g. 0712 345 678");
   const raw = String(input.email ?? "").trim().toLowerCase();
   if (raw && !isEmail(raw)) throw new InvoiceSettingError(`Not an email address: ${raw}`);
-  const others = ((t.get("phones") as string[] | undefined) ?? []).filter((p) => p !== phone);
-  await tref.update({ phones: [phone, ...others], email: raw || null, contactUpdatedBy: by, contactUpdatedAt: new Date().toISOString() });
-  // The tenant signs in with this email: an account for the old one stops opening this tenancy.
-  const old = (t.get("email") as string | null | undefined) ?? null;
-  if (auth && old && old !== (raw || null)) await retireTenantEmail(auth, old, agencyId, leaseId);
-  return { phone, email: raw || null };
+  const r = await db.runTransaction(async (tx) => {
+    const lease = await tx.get(a.collection("leases").doc(leaseId));
+    if (!lease.exists) throw new InvoiceSettingError(`No lease ${leaseId}`);
+    const tref = a.collection("tenants").doc(lease.get("tenantId"));
+    const t = await tx.get(tref);
+    const units = await tx.get(a.collection("leases").where("tenantId", "==", tref.id));
+    const clashes = await findClashes(tx, a, { phone, email: raw || null, name: (t.get("name") as string | undefined) ?? "" }, tref.id);
+    const formerSnaps = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+    if (clashes.length) {
+      if (!(input.takeFromFormer === true && canTakeFromFormer(clashes))) throw new ContactClashError(clashes);
+      for (const c of clashes) formerSnaps.set(c.tenantId, await tx.get(a.collection("tenants").doc(c.tenantId)));
+      takeFromFormer(tx, a, clashes, { phone, email: raw || null }, formerSnaps, by);
+    }
+    const others = ((t.get("phones") as string[] | undefined) ?? []).filter((p) => p !== phone);
+    tx.update(tref, { phones: [phone, ...others], email: raw || null, contactUpdatedBy: by, contactUpdatedAt: new Date().toISOString() });
+    return { old: (t.get("email") as string | null | undefined) ?? null, leaseIds: units.docs.filter((l) => l.get("status") === "active").map((l) => l.id) };
+  });
+  // The tenant signs in with this email: an account for the old one stops opening their tenancies.
+  if (auth && r.old && r.old !== (raw || null)) {
+    for (const id of new Set([leaseId, ...r.leaseIds])) await retireTenantEmail(auth, r.old, agencyId, id);
+  }
+  return { phone, email: raw || null, units: r.leaseIds.length };
 }
 
 /** Office staff send one message to the tenants they picked (current or former); the placeholders are filled in. */

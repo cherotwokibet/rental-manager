@@ -202,11 +202,13 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
               name: s.name,
               detail: s.loaded ? '${nOf(s.units, 'unit')}${s.metersLeft > 0 ? ' · ${nOf(s.metersLeft, 'meter')} to read' : ''}' : '',
               trailing: s.loaded && s.openRepairs > 0 ? nOf(s.openRepairs, 'repair') : null,
+              rank: s.loaded ? s.openRepairs * 1000 + s.metersLeft : null,
             );
           }(),
       ],
       _property,
       allDetail: 'All ${widget.propertyIds.length} on one page, with what each needs',
+      rankLabel: 'Needs most work',
     );
     if (picked == null || !mounted) return;
     if (picked.isEmpty) {

@@ -24,7 +24,9 @@ import 'ui/live.dart';
 /// statement month by month with invoice PDFs, and repairs.
 class TenantHome extends StatefulWidget {
   final String agencyId, unitId, leaseId;
-  const TenantHome({super.key, required this.agencyId, required this.unitId, required this.leaseId});
+  /// After switching to another unit the same person rents: read the new sign-in.
+  final VoidCallback? onSwitched;
+  const TenantHome({super.key, required this.agencyId, required this.unitId, required this.leaseId, this.onSwitched});
   @override
   State<TenantHome> createState() => _TenantHomeState();
 }
@@ -37,6 +39,12 @@ class _TenantHomeState extends State<TenantHome> {
       .call({'agencyId': widget.agencyId})
       .then((r) => (r.data as Map).cast<String, dynamic>());
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _lease = agency.collection('leases').doc(widget.leaseId).liveSnapshots();
+  /// Every unit this person rents (one tenant record), found by the phone or email they signed in with.
+  late final Future<List<Map<String, dynamic>>> _myUnits = functions
+      .httpsCallable('linkMyTenancy')
+      .call({'list': true})
+      .then((r) => ((r.data['choices'] as List?) ?? []).map((c) => (c as Map).cast<String, dynamic>()).toList())
+      .catchError((_) => <Map<String, dynamic>>[]);
 
   void go(int tab) => setState(() => _tab = tab);
 
@@ -171,6 +179,7 @@ class _Overview extends StatelessWidget {
               title: phone ? null : 'Home',
               subtitle: 'What you owe, how to pay, and your latest payments.',
               children: [
+                _MyUnits(home: home),
                 TenantNoticeCard(agency: home.agency, leaseId: home.widget.leaseId),
                 LayoutBuilder(
                   builder: (context, c) {
@@ -209,6 +218,64 @@ class _Overview extends StatelessWidget {
               ],
             );
           },
+        );
+      },
+    );
+  }
+}
+
+/// Someone renting two or more units: which one they are looking at, and a switch.
+class _MyUnits extends StatefulWidget {
+  final _TenantHomeState home;
+  const _MyUnits({required this.home});
+  @override
+  State<_MyUnits> createState() => _MyUnitsState();
+}
+
+class _MyUnitsState extends State<_MyUnits> {
+  String? _switching;
+
+  Future<void> _switch(String leaseId) async {
+    setState(() => _switching = leaseId);
+    try {
+      await functions.httpsCallable('linkMyTenancy').call({'leaseId': leaseId});
+      widget.home.widget.onSwitched?.call();
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not switch unit')));
+        setState(() => _switching = null);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: widget.home._myUnits,
+      builder: (context, s) {
+        final units = (s.data ?? []).where((c) => c['agencyId'] == widget.home.widget.agencyId).toList();
+        if (units.length < 2) return const SizedBox.shrink();
+        final t = Theme.of(context).textTheme;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Panel(
+            key: const Key('my-units'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('You rent ${units.length} units', style: t.titleSmall),
+              const SizedBox(height: 2),
+              Text('Each unit has its own balance and account number. Tap one to see it.', style: t.bodySmall),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final c in units)
+                  ChoiceChip(
+                    label: Text(c['unitId'] as String),
+                    selected: c['leaseId'] == widget.home.widget.leaseId,
+                    avatar: _switching == c['leaseId'] ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                    onSelected: _switching != null || c['leaseId'] == widget.home.widget.leaseId ? null : (_) => _switch(c['leaseId'] as String),
+                  ),
+              ]),
+            ]),
+          ),
         );
       },
     );

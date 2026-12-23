@@ -25,7 +25,11 @@ export interface ChecksInputs {
   lastMonth: { landlordId: string; hasStatement: boolean; payout: string | null }[];
   vacant: { unitId: string; since: string | null; advertised: boolean }[];
   failedMessages: { id: string; unitId: string; kind: string; at: string }[];
+  /** Phones, emails or ID numbers on more than one current tenant's record. */
+  shared?: SharedDetail[];
 }
+
+import type { SharedDetail } from "./tenantIdentity";
 
 const kes = (c: number) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 0 })}`;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a.slice(0, 10))) / 86_400_000);
@@ -68,6 +72,15 @@ export function monthChecks(i: ChecksInputs): Check[] {
     id: "no-phone", title: "Tenants with no phone number", severity: "look", page: "units",
     why: "They get no receipts, bills or reminders by SMS, and cannot sign in to the tenant app.",
     items: i.leases.filter((l) => !l.hasPhone).map((l) => ({ ref: l.unitId, label: l.unitId, detail: l.tenantName ?? "Tenant" })),
+  });
+  const FIELD = { phone: "Phone", email: "Email", idNumber: "ID number" } as const;
+  out.push({
+    id: "shared-contact", title: "Same phone, email or ID on different tenants", severity: "fix", page: "units",
+    why: "Each person's details must be their own: SMS, invoices and the tenant app would reach the wrong person. Open a unit's contact details to fix it, or choose \"Same person\" if one person rents these units.",
+    items: (i.shared ?? []).map((d) => ({
+      ref: `${d.field}:${d.value}`, label: d.tenants.flatMap((t) => t.units)[0] ?? d.value,
+      detail: `${FIELD[d.field]} ${d.value} · ${d.tenants.map((t) => `${t.name} (${t.units.join(", ")})`).join(" and ")}`,
+    })),
   });
   out.push({
     id: "not-advertised", title: "Vacant for over two weeks and not advertised", severity: "look", page: "vacancies",

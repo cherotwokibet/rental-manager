@@ -8,6 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+// Each run its own phone numbers and emails: one person's details can belong to only one tenant.
+const RUN = String(Date.now()).slice(-4);
+const tel = (n: string) => `07${RUN}${n}`;
+
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -57,9 +61,10 @@ test("setup: one landlord, three shops, two let to the same trader", async () =>
   const { landlordId } = await call("saveAgencyLandlord", { name: `Inbox Test ${stamp}`, paybill: PAYBILL });
   const { propertyId } = await call("saveAgencyProperty", { name: `Match Arcade ${stamp}`, landlordId, prefix: PREFIX });
   await call("addPropertyUnits", { propertyId, units: [U1, U2, U3].map((code) => ({ code, rentKes: "12000" })) });
-  await call("letUnit", { unitId: U1, tenantName: "Zawadi Mkenya", phone: "0712000481", rentKes: 12000, depositKes: 0, startDate: "2026-12-01" });
-  await call("letUnit", { unitId: U2, tenantName: "Zawadi Mkenya", phone: "0712000481", rentKes: 15000, depositKes: 0, startDate: "2026-12-01" });
-  await call("letUnit", { unitId: U3, tenantName: "Hamisi Oduya", phone: "0712000999", rentKes: 12000, depositKes: 0, startDate: "2026-12-01" });
+  const z = await call("letUnit", { unitId: U1, tenantName: "Zawadi Mkenya", phone: tel("0481"), rentKes: 12000, depositKes: 0, startDate: "2026-12-01" });
+  // The same person rents a second unit: one tenant record for both ("Same person").
+  await call("letUnit", { unitId: U2, tenantName: "Zawadi Mkenya", phone: tel("0481"), rentKes: 15000, depositKes: 0, startDate: "2026-12-01", tenantId: z.tenantId });
+  await call("letUnit", { unitId: U3, tenantName: "Hamisi Oduya", phone: tel("0999"), rentKes: 12000, depositKes: 0, startDate: "2026-12-01" });
 });
 
 test("a mistyped account lands in the inbox with the payer's last phone digits, and the right shop is suggested", async () => {
