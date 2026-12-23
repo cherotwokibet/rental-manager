@@ -118,9 +118,9 @@ const paymentErr = (e: unknown): never => {
 
 /** Office: cash, a bank transfer or an M-Pesa message, put on the tenant's balance. The tenant gets a receipt by SMS. */
 export const recordManualPayment = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate } = req.data ?? {};
+  const { agencyId, unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate, mpesaMessage, proofFiles } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  return recordPayment(db, agencyId, { unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate }, uid).catch(paymentErr);
+  return recordPayment(db, agencyId, { unitId, leaseId, amountKes, method, reference, paidOn, requestId, sureNotDuplicate, mpesaMessage, proofFiles }, uid).catch(paymentErr);
 });
 
 /** Admin: take a payment off (typed twice, bounced cheque). It stays on record as reversed. */

@@ -73,6 +73,8 @@ export interface Payment {
   /** Bank reference or cash receipt number typed by the office. */
   reference?: string | null;
   note?: string | null;
+  /** The receipt, bank slip or M-Pesa message kept with it: a paymentProofs document, for office staff only. */
+  proofId?: string;
   /** Set when a payment recorded on the wrong unit was moved: the payment it replaces, and what replaced it. */
   movedFrom?: string;
   movedTo?: string;

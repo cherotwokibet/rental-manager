@@ -16,6 +16,33 @@ export interface ManualPaymentInput {
   /** Made by the app for each form, so a repeated tap is one payment. */
   requestId?: string | null;
   sureNotDuplicate?: boolean;
+  /** The M-Pesa message, pasted whole. */
+  mpesaMessage?: string | null;
+  /** Receipt, bank slip or screenshot, uploaded by this user (see storage.rules). */
+  proofFiles?: ProofFile[] | null;
+}
+
+export interface ProofFile { path: string; name: string }
+
+export const MAX_PROOF_FILES = 3;
+
+/** The M-Pesa code a message starts with, or null. A code mixes letters and digits, so a phone number is not one. */
+export const codeInMessage = (text: string): string | null =>
+  text.toUpperCase().match(/\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{10}\b/)?.[0] ?? null;
+
+/** What is kept to show the money came in; null when nothing was attached. */
+export function checkProof(i: Partial<ManualPaymentInput>, reference: string | null, uploads: string) {
+  const message = i.method === "mpesa" ? String(i.mpesaMessage ?? "").trim() : "";
+  if (message.length > 1000) throw new ManualPaymentError("Paste only the one M-Pesa message");
+  if (message && codeInMessage(message) !== reference) {
+    throw new ManualPaymentError("The code typed is not the one in the M-Pesa message. Check both");
+  }
+  const files = (Array.isArray(i.proofFiles) ? i.proofFiles : []).map((f) => ({
+    path: String(f?.path ?? ""), name: String(f?.name ?? "").trim().slice(0, 120) || "Attachment",
+  }));
+  if (files.length > MAX_PROOF_FILES) throw new ManualPaymentError(`Attach up to ${MAX_PROOF_FILES} files`);
+  if (files.some((f) => !f.path.startsWith(uploads) || f.path.slice(uploads.length).includes("/"))) throw new ManualPaymentError("That file cannot be attached");
+  return message || files.length ? { message: message || null, files } : null;
 }
 
 const MAX_KES = 10_000_000;

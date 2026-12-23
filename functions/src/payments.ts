@@ -4,7 +4,7 @@ import { AlreadyPosted, movePayment, nextPaymentId, postPayment, ReversalError, 
 import { formatKes } from "./domain/ledger";
 import { nairobiPeriod } from "./domain/mpesa";
 import { nairobiDate } from "./domain/reminders";
-import { checkManualPayment, ManualPaymentError, ManualPaymentInput } from "./domain/manualPayment";
+import { checkManualPayment, checkProof, ManualPaymentError, ManualPaymentInput } from "./domain/manualPayment";
 import { openMonth } from "./domain/statementCarry";
 import { closedMonths } from "./payouts";
 import type { Payment } from "./domain/types";
@@ -47,6 +47,7 @@ async function mpesaId(db: Firestore, agencyId: string, receipt: string): Promis
 
 export async function recordPayment(db: Firestore, agencyId: string, raw: Partial<ManualPaymentInput>, by: string, now = new Date()) {
   const i = checkManualPayment(raw, nairobiDate(now));
+  const proof = checkProof(raw, i.reference, `paymentProofs/${agencyId}/${by}/`);
   const to = await tenancyOf(db, agencyId, i.unitId, i.leaseId);
   const payments = agency(db, agencyId).collection("payments");
   // The same tap sent twice (weak signal) is one payment.
@@ -63,14 +64,19 @@ export async function recordPayment(db: Firestore, agencyId: string, raw: Partia
       ? (await payments.where("reference", "==", i.reference).get()).docs.find((d) => d.get("reversed") !== true) : undefined;
     if (ref) throw new PossibleDuplicate(`Reference ${i.reference} is already recorded on ${ref.get("unitId")} (${formatKes(ref.get("amountCents"))})`);
   }
+  // Kept apart from the payment, which the tenant can read: the message shows the office phone's own balance.
+  const proofRef = proof ? agency(db, agencyId).collection("paymentProofs").doc() : null;
+  await proofRef?.create({ ...proof, addedBy: by, addedAt: now.toISOString() });
   const p: Payment = {
     id, ...to, amountCents: i.amountCents, account: "rent", method: i.method,
     mpesaReceipts: i.method === "mpesa" ? [i.reference!] : [], period: nairobiPeriod(paidAt), paidAt, source: "manual",
     flags: [`entered_by:${by}`], ...(i.method !== "mpesa" && i.reference ? { reference: i.reference } : {}),
+    ...(proofRef ? { proofId: proofRef.id } : {}),
   };
   try {
     await postPayment(db, agencyId, p);
   } catch (e) {
+    await proofRef?.delete();
     if (e instanceof AlreadyPosted) throw new ManualPaymentError("This payment is already recorded");
     throw e;
   }

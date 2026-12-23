@@ -1,10 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rental_admin/ledger_view.dart';
 import 'package:rental_admin/models.dart';
 import 'package:rental_admin/payments.dart';
+import 'package:rental_admin/ui/date_picker.dart';
 import 'package:rental_admin/ui/theme.dart';
+import 'package:rental_admin/picked_file.dart';
 
 const units = [
   Unit(code: 'KS-7', propertyId: 'ks', propertyName: 'Kilima Shops', status: 'occupied', tenantName: 'Asha Demo', leaseId: 'KS-7-L1', landlordId: 'baraka'),
@@ -63,6 +67,62 @@ void main() {
     expect((data['amountKes'], data['method'], data['reference'], data.containsKey('leaseId')), (12000, 'bank', 'FT-99', false));
     expect((data['requestId'] as String).length, 24);
     expect(find.textContaining('goes on the January 2099 statement'), findsOneWidget);
+  });
+
+  test('an M-Pesa message is read whichever phone it came from', () {
+    expect(readMpesaMessage('TLA1B2C3D4 Confirmed. You have received Ksh12,000.00 from JANE DEMO 0712345678 on 3/12/26 at 4:05 PM New M-PESA balance is Ksh90,000.00.'),
+        (code: 'TLA1B2C3D4', amount: 12000.0, day: '2026-12-03'));
+    expect(readMpesaMessage('TLA1B2C3D5 Confirmed. Ksh1,500.50 sent to JOHN DEMO 0712345678 on 13/2/2026 at 9:00 AM. Transaction cost, Ksh23.00.'),
+        (code: 'TLA1B2C3D5', amount: 1500.5, day: '2026-02-13'));
+    expect(readMpesaMessage('call 0712345678 on 31/2/26'), (code: null, amount: null, day: null));
+  });
+
+  testWidgets('a pasted M-Pesa message fills the form and is sent with it', (t) async {
+    final d = DateTime.now().subtract(const Duration(days: 2));
+    final text = 'TLA1B2C3D4 Confirmed. You have received Ksh12,000.00 from JANE DEMO on ${d.day}/${d.month}/${d.year % 100} at 4:05 PM';
+    await show(t, RecordPaymentDialog(agencyId: 'a', unitId: 'KS-7', call: call), size: const Size(390, 800));
+    await t.tap(find.text('M-Pesa'));
+    await t.pump();
+    await t.enterText(find.byKey(const Key('pay-message')), text);
+    await t.pump();
+    await t.tap(find.byKey(const Key('pay-save')));
+    await t.pumpAndSettle();
+    final data = calls.single.$2;
+    expect((data['amountKes'], data['reference'], data['paidOn'], data['mpesaMessage']), (12000, 'TLA1B2C3D4', isoDay(d), text));
+  });
+
+  testWidgets('a bank slip is checked, sent once even when saving is tried again, and named', (t) async {
+    final picks = [PickedFile('slip.docx', Uint8List(3)), PickedFile('slip.pdf', Uint8List(3))];
+    var sent = 0;
+    answers = [FirebaseFunctionsException(code: 'already-exists', message: 'Like one', details: {'possibleDuplicate': true})];
+    await show(t, RecordPaymentDialog(
+        agencyId: 'a', unitId: 'KS-7', call: call,
+        pick: ({String accept = ''}) async => picks.removeAt(0),
+        upload: (agency, id, f) async => 'paymentProofs/$agency/me/${++sent}.pdf'));
+    await t.tap(find.text('Bank'));
+    await t.enterText(find.byKey(const Key('pay-amount')), '500');
+    await t.pump();
+    expect(find.text('Attach bank slip or receipt'), findsOneWidget);
+    await t.tap(find.byKey(const Key('pay-attach')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Attach a PDF or a photo'), findsOneWidget);
+    await t.tap(find.byKey(const Key('pay-attach')));
+    await t.pumpAndSettle();
+    expect(find.text('slip.pdf'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.byKey(const Key('pay-save')));
+      await t.pumpAndSettle();
+    }
+    expect(sent, 1);
+    expect(calls[1].$2['proofFiles'], [{'path': 'paymentProofs/a/me/1.pdf', 'name': 'slip.pdf'}]);
+  });
+
+  testWidgets('the message and files show on the payment', (t) async {
+    await show(t, PaymentDialog(
+        agencyId: 'a', paymentId: 'x', payment: payment({'proofId': 'q'}), isAdmin: false, loadUnits: () async => units, call: call,
+        loadProof: () async => {'message': 'TLA0000001 Confirmed.', 'files': [{'path': 'p', 'name': 'slip.pdf'}]}));
+    expect(find.text('TLA0000001 Confirmed.'), findsOneWidget);
+    expect(find.text('slip.pdf'), findsOneWidget);
   });
 
   testWidgets('a likely repeat is asked about, and recorded only on a second yes', (t) async {
