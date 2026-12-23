@@ -6,12 +6,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'models.dart';
 import 'invoices.dart' show openTenantSms;
+import 'statement_format.dart';
 import 'ui/date_picker.dart';
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'ui/live.dart';
 import 'water.dart' show unitsText;
+import 'picked_file.dart' if (dart.library.js_interop) 'web_files.dart' show downloadBytes;
 
 FirebaseFunctions get functions => FirebaseFunctions.instanceFor(region: 'africa-south1');
 
@@ -140,15 +142,7 @@ class _StatementCard extends StatelessWidget {
           const SizedBox(height: 4),
           Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             _EmailButton(doc: doc),
-            if (d['pdfPath'] != null)
-              TextButton.icon(
-                icon: const Icon(Icons.picture_as_pdf_outlined),
-                label: const Text('Open PDF'),
-                onPressed: () async {
-                  final url = await FirebaseStorage.instance.ref(d['pdfPath']).getDownloadURL();
-                  await launchUrl(Uri.parse(url));
-                },
-              ),
+            _DownloadButton(doc: doc),
           ]),
           const Divider(height: 20),
           Wrap(runSpacing: 12, children: [
@@ -308,6 +302,47 @@ class _PayoutStepsState extends State<PayoutSteps> {
       },
     );
   }
+}
+
+/// This statement version as the PDF made with it, or its figures as Excel or CSV.
+class _DownloadButton extends StatefulWidget {
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const _DownloadButton({required this.doc});
+  @override
+  State<_DownloadButton> createState() => _DownloadButtonState();
+}
+
+class _DownloadButtonState extends State<_DownloadButton> {
+  StatementFormat? _busy;
+
+  Future<void> _get(StatementFormat f) async {
+    setState(() => _busy = f);
+    final m = ScaffoldMessenger.of(context);
+    try {
+      if (f == StatementFormat.pdf) {
+        final url = await FirebaseStorage.instance.ref(widget.doc['pdfPath'] as String).getDownloadURL();
+        await launchUrl(Uri.parse(url));
+      } else {
+        final r = await functions.httpsCallable('exportLandlordStatement').call({
+          'agencyId': widget.doc.reference.parent.parent!.id, 'statementId': widget.doc.id, 'format': f.name,
+        });
+        final file = statementFile(r.data as Map);
+        downloadBytes(file.name, file.bytes, type: file.type);
+        m.showSnackBar(SnackBar(content: Text('Saved ${file.name}')));
+      }
+    } on FirebaseException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => StatementDownloadMenu(
+        busy: _busy,
+        onPick: _get,
+        formats: [for (final f in StatementFormat.values) if (f != StatementFormat.pdf || widget.doc.data()['pdfPath'] != null) f],
+      );
 }
 
 /// Email this statement version to its landlord; shows when it was sent.

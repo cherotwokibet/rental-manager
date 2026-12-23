@@ -10,3 +10,6 @@ class PickedFile {
 
 /// Stands in for the browser's chooser where there is no browser (see payments.dart's import).
 Future<PickedFile?> pickFile({String accept = ''}) async => null;
+
+/// Stands in for the browser's downloads (see statements.dart's import).
+void downloadBytes(String fileName, Uint8List bytes, {String type = 'application/pdf'}) {}

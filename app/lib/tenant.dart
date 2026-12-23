@@ -672,7 +672,7 @@ class _StatementState extends State<_Statement> {
             key: const Key('my-statement-open'),
             style: FilledButton.styleFrom(minimumSize: Size(phone ? double.infinity : 0, 46)),
             icon: const Icon(Icons.download_rounded),
-            label: const Text('Download statement (PDF)'),
+            label: const Text('Download statement'),
             onPressed: widget.home.downloadStatement,
           );
           return ResidentPage(

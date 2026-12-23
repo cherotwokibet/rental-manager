@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import {
   checkRange, lineTitle, overlaps, rangeLabel, statementFileName, TenancyInfo, tenancyStatement, TenantStatementError,
 } from "../src/domain/tenantStatement";
-import { renderTenantStatementPdf } from "../src/tenantStatements";
+import { renderTenantStatementPdf } from "../src/tenantStatementPdf";
 import type { LedgerEntry } from "../src/domain/types";
 
 const t: TenancyInfo = {
