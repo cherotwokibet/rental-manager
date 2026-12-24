@@ -76,6 +76,8 @@ class Unit {
   final Map<String, dynamic>? legalNotice;
   /// A change of rent waiting for its month: {from (YYYY-MM), rentCents}.
   final Map<String, dynamic>? nextRent;
+  /// Water meter still to be read at a move-out or move-in: {out|in: {leaseId, day}}.
+  final Map<String, dynamic>? meterDue;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : code = d.id,
         label = d.data()?['label'] ?? d.id,
@@ -94,7 +96,8 @@ class Unit {
         depositCents = (d.data()?['depositCents'] as num?)?.toInt(),
         balance = Balance.fromMap((d.data()?['balance'] as Map?)?.cast<String, dynamic>()),
         legalNotice = (d.data()?['legalNotice'] as Map?)?.cast<String, dynamic>(),
-        nextRent = (d.data()?['nextRent'] as Map?)?.cast<String, dynamic>();
+        nextRent = (d.data()?['nextRent'] as Map?)?.cast<String, dynamic>(),
+        meterDue = (d.data()?['meterDue'] as Map?)?.cast<String, dynamic>();
 
   /// A unit built in code (previews and tests).
   const Unit({
@@ -116,6 +119,7 @@ class Unit {
     this.balance = const Balance(0, 0, 0, null),
     this.legalNotice,
     this.nextRent,
+    this.meterDue,
   });
 
   /// A tenant is in the unit (including one who has given notice).

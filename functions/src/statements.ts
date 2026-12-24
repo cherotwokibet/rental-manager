@@ -47,13 +47,14 @@ export async function gatherInputs(
   db: Firestore, agencyId: string, landlordId: string, period: string,
 ): Promise<StatementInputs & { payments: Picked }> {
   const a = db.collection("agencies").doc(agencyId);
-  const [landlord, units, invoices, payments, expenses, extras] = await Promise.all([
+  const [landlord, units, invoices, payments, expenses, extras, empty] = await Promise.all([
     a.collection("landlords").doc(landlordId).get(),
     a.collection("units").where("landlordId", "==", landlordId).get(),
     a.collection("invoices").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     statementPayments(db, agencyId, landlordId, period),
     a.collection("expenses").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     statementExtras(db, agencyId, landlordId),
+    a.collection("meterReadings").where("emptyWater.landlordId", "==", landlordId).where("period", "==", period).get(),
   ]);
   if (!landlord.exists) throw new Error(`no landlord ${landlordId}`);
   return {
@@ -81,6 +82,9 @@ export async function gatherInputs(
       ...recurringFor(period, extras.recurring),
     ],
     advances: advancesDue(period, extras.advances),
+    emptyWater: empty.docs.map((d) => ({
+      unitId: d.get("unitId"), units: d.get("emptyWater.units"), parts: d.get("emptyWater.parts"), amountCents: d.get("emptyWater.amountCents"),
+    })).sort((x, y) => x.unitId.localeCompare(y.unitId, "en", { numeric: true })),
   };
 }
 

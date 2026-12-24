@@ -25,7 +25,7 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
-import { billFinalWater, billWater, checkHandover, processReading, readAgain, ReadingError, recordHandover } from "./water";
+import { billFinalWater, billFirstReading, billWater, checkHandover, lastMeter, processReading, readAgain, ReadingError, recordHandover, showStart } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { cancelRentChange, changeTerms, NeedsAgreement, startDueRents } from "./tenancyTerms";
@@ -373,11 +373,25 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
   return { ...r, finalWaterCents };
 });
 
-/** Office: the water meter at a move-in or move-out, entered afterwards. Water held for it is billed. */
+/** What the unit's water meter showed last, for the move-out and move-in pop-ups. */
+export const unitMeterNow = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
+  await requireUnitAccess(req, agencyId, String(unitId));
+  return lastMeter(db, agencyId, String(unitId), nairobiDate(new Date()));
+});
+
+/** The water meter at a move-in or move-out, entered afterwards. Water held for it is billed. Caretakers fill in a missing number; only the office changes one. */
 export const recordMeterHandover = onCall({ region: REGION }, async (req) => {
   const { agencyId, leaseId, kind, readingM3 } = req.data ?? {};
-  const uid = requireStaff(req, agencyId);
+  const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   if (kind !== "in" && kind !== "out") throw new HttpsError("invalid-argument", "kind must be in or out");
+  if (claims(req).role === "caretaker") {
+    const lease = await db.doc(`agencies/${agencyId}/leases/${String(leaseId)}`).get();
+    if (!lease.exists) throw new HttpsError("not-found", "No such tenancy");
+    await requireUnitAccess(req, agencyId, lease.get("unitId"));
+    if (lease.get(kind === "in" ? "waterIn" : "waterOut")) throw new HttpsError("failed-precondition", "This number is already typed. Ask the office to change it");
+  }
   return recordHandover(db, agencyId, String(leaseId), kind, readingM3, uid).catch(statusErr);
 });
 
@@ -388,17 +402,25 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
   try { charges = leaseCharges(req.data ?? {}); } catch (e) { leaseErr(e); }
-  const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
-  return startLease(db, await listingSink(agencyId), agencyId, String(unitId), {
+  // The number belongs to the day they move in: entered late, it is checked against that day; ahead of time, it is read on the day.
+  const today = nairobiDate(new Date()), start = String(startDate ?? "");
+  const water = waterM3 == null || start > today ? undefined
+    : await checkHandover(db, agencyId, String(unitId), waterM3, /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : today).catch(statusErr);
+  const r = await startLease(db, await listingSink(agencyId), agencyId, String(unitId), {
     charges, waterM3: water,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
     tenantId: tenantId ? String(tenantId) : null, takeFromFormer: takeFromFormer === true,
     rentCents: toCents(Number(rentKes)), depositCents: toCents(Number(depositKes ?? 0)),
-    startDate: String(startDate ?? ""), endDate: endDate ? String(endDate) : null,
+    startDate: start, endDate: endDate ? String(endDate) : null,
   }, uid).catch((e) => {
     if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message);
     return clashErr(e);
   });
+  if (water !== undefined) {
+    await showStart(db, agencyId, r.leaseId);
+    await billFirstReading(db, agencyId, String(unitId));
+  }
+  return r;
 });
 
 /** A lease's monthly charges (service charge, garbage, or any of the agency's own charge types), from the next invoice. */

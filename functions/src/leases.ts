@@ -1,10 +1,11 @@
 // Move-in: a vacant unit is let to a new tenant. Creates the tenant and the lease,
 // marks the unit occupied (which takes down any listing), and posts the move-in
 // bill (deposit + first part-month's rent) through the ledger.
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, Firestore } from "firebase-admin/firestore";
 import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease } from "./domain/lease";
 import { postInvoice } from "./ledger/post";
 import { nairobiDate } from "./domain/reminders";
+import { straightAfter } from "./domain/water";
 import type { Invoice } from "./domain/types";
 import { ListingSink, takeDown } from "./listings";
 import { ChargeError, chargesFromList, LeaseCharge } from "./domain/charges";
@@ -47,6 +48,14 @@ export async function setLeaseCharges(db: Firestore, agencyId: string, leaseId: 
 
 export class LeaseError extends Error {}
 
+/** units/{u}.meterDue: the water meter still to be read for a move-in, until someone types the number. */
+function meterDueAtMoveIn(input: { startDate: string; waterM3?: number }, leaseId: string, rate: unknown, lastLeft: unknown) {
+  if (!rate) return {};
+  if (input.waterM3 === undefined) return { "meterDue.in": { leaseId, day: input.startDate } };
+  // In straight after the last tenant: this one number serves both.
+  return typeof lastLeft === "string" && straightAfter(lastLeft, input.startDate) ? { meterDue: FieldValue.delete() } : { "meterDue.in": FieldValue.delete() };
+}
+
 export async function startLease(
   db: Firestore, sink: ListingSink, agencyId: string, unitId: string, input: NewLeaseInput & { charges?: LeaseCharge[]; /** Water meter at move-in (checked already). */ waterM3?: number } & LeaseTenantChoice, by: string, now = new Date(),
 ): Promise<{ leaseId: string; tenantId: string; moveInInvoiceId: string; moveInCents: number }> {
@@ -61,6 +70,7 @@ export async function startLease(
     if (!u.exists) throw new LeaseError(`no unit ${unitId}`);
     if (u.get("status") !== "vacant") throw new LeaseError(`Only a vacant unit can be let (this one is ${u.get("status")})`);
     const prior = await tx.get(a.collection("leases").where("unitId", "==", unitId));
+    const property = u.get("propertyId") ? await tx.get(a.collection("properties").doc(u.get("propertyId"))) : null;
     const leaseId = `${unitId}-L${prior.size + 1}`;
     const email = input.email ? emailKey(input.email) : null;
     const idNumber = input.idNumber?.trim() || null;
@@ -118,6 +128,7 @@ export async function startLease(
       moveOutDate: null, baseRentCents: input.rentCents, statusChangedAt: now.toISOString(),
       balance: { totalCents: 0, byAccount: {}, oldestUnpaidPeriod: null, oldestUnpaidDue: null, lastPaymentAt: null, entryCount: 0 },
       balanceLeaseId: leaseId,
+      ...meterDueAtMoveIn(input, leaseId, property?.get("waterRateCents"), u.get("meterDue.out.day")),
     });
     tx.create(uref.collection("statusHistory").doc(), {
       from: "vacant", to: "occupied", at: now.toISOString(), by, note: same ? `Let to ${tenantName}, who rents with us already (${leaseId})` : `Let to new tenant (${leaseId})`,

@@ -40,13 +40,17 @@ class CaretakerBuilding {
     this.owedCents = 0,
     this.metersRead = 0,
     this.metersDue = 0,
+    this.metersChanged = 0,
     this.openRepairs = 0,
   });
   final String id, name;
   final bool loaded;
   final int units, let, empty, owing, notice, owedCents, metersRead, metersDue, openRepairs;
 
-  int get metersLeft => (metersDue - metersRead).clamp(0, metersDue);
+  /// Meters to read because a tenant moved out or in, on top of the monthly round.
+  final int metersChanged;
+
+  int get metersLeft => (metersDue - metersRead).clamp(0, metersDue) + metersChanged;
 
   /// Jobs waiting: meters to read and repairs open (owing is the office's to chase).
   int get toDo => metersLeft + openRepairs;
@@ -74,6 +78,7 @@ class CaretakerBuilding {
       owedCents: owing.fold(0, (s, u) => s + u.balance.totalCents),
       metersRead: let.where((u) => readThisMonth.contains(u.code)).length,
       metersDue: let.length,
+      metersChanged: MeterDue.of(live, DateTime.now().toIso8601String().substring(0, 10)).length,
       openRepairs: openRepairs,
     );
   }
@@ -664,6 +669,24 @@ class MeterRow {
   bool get read => now != null;
 }
 
+/// A meter to read because the tenant changed: units/{u}.meterDue, set until someone types the number.
+class MeterDue {
+  const MeterDue({required this.unit, required this.kind, required this.leaseId, required this.day});
+  final Unit unit;
+
+  /// 'out' (move-out) or 'in' (move-in).
+  final String kind;
+  final String leaseId, day;
+
+  /// What is waiting in these units by [today] (YYYY-MM-DD), oldest first.
+  static List<MeterDue> of(Iterable<Unit> units, String today) => [
+        for (final u in units)
+          for (final kind in const ['out', 'in'])
+            if (u.meterDue?[kind] case final Map d when '${d['day']}'.compareTo(today) <= 0)
+              MeterDue(unit: u, kind: kind, leaseId: '${d['leaseId']}', day: '${d['day']}'),
+      ]..sort((a, b) => a.day.compareTo(b.day));
+}
+
 /// The month's water meter round for one building: progress, then the units
 /// floor by floor, unread first, a page at a time. [onRead] starts entering at
 /// one unit and walks on through the rest of [todo] (Save and next).
@@ -677,7 +700,13 @@ class CaretakerMetersView extends StatefulWidget {
     required this.onRead,
     this.onReadAgain,
     this.header,
+    this.dues = const [],
+    this.onReadDue,
   });
+
+  /// Meters to read because a tenant moved out or in.
+  final List<MeterDue> dues;
+  final void Function(MeterDue due)? onReadDue;
   final String buildingId;
   final List<MeterRow> rows;
   final String period;
@@ -744,6 +773,31 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
       subtitle: 'Read every occupied unit once a month. Save and next moves to the next unit on the floor.',
       children: [
         if (widget.header != null) ...[widget.header!, const SizedBox(height: 12)],
+        if (widget.dues.isNotEmpty) ...[
+          Panel(
+            key: const Key('meters-due'),
+            title: 'Tenant changed: read these meters',
+            subtitle: 'A tenant leaving pays up to this number; a new tenant pays from it. Read it the same day.',
+            child: Column(
+              children: [
+                for (final (i, d) in widget.dues.indexed) ...[
+                  if (i > 0) const Divider(height: 1),
+                  ListRow(
+                    leading: CodeBadge(d.unit.code),
+                    title: 'Moved ${d.kind} · ${friendlyDay(d.day)}',
+                    subtitle: d.kind == 'in' ? d.unit.tenantName : null,
+                    trailing: FilledButton.tonal(
+                      key: Key('due-${d.unit.code}-${d.kind}'),
+                      onPressed: widget.onReadDue == null ? null : () => widget.onReadDue!(d),
+                      child: const Text('Read'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Panel(
           title: 'Water readings · ${formatMonth(widget.period)}',
           action: Text('$done / ${rows.length}', style: t.titleMedium?.copyWith(color: scheme.primary)),
@@ -979,7 +1033,10 @@ class ReadingSheet extends StatefulWidget {
   final MeterRow row;
   final String period;
   final bool hasNext;
-  const ReadingSheet({super.key, required this.row, required this.period, required this.hasNext});
+
+  /// Said instead of the tenant and month, when the meter is read because the tenant changed.
+  final String? about;
+  const ReadingSheet({super.key, required this.row, required this.period, required this.hasNext, this.about});
   @override
   State<ReadingSheet> createState() => _ReadingSheetState();
 }
@@ -1025,7 +1082,7 @@ class _ReadingSheetState extends State<ReadingSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Water meter', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('${row.unit.tenantName ?? ''} · ${formatMonth(widget.period)}', style: t.bodySmall),
+                      Text(widget.about ?? '${row.unit.tenantName ?? ''} · ${formatMonth(widget.period)}', style: t.bodySmall),
                     ],
                   ),
                 ),

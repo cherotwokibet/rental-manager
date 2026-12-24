@@ -3,6 +3,7 @@
 // a former tenant's arrears are still owed and can still be paid).
 import { FieldValue, Firestore } from "firebase-admin/firestore";
 import { canChange, endsListing, isMoveOut, listable, toListing } from "./domain/vacancy";
+import { nairobiDate } from "./domain/reminders";
 import type { UnitStatus } from "./domain/types";
 import { ListingSink, takeDown } from "./listings";
 
@@ -22,7 +23,7 @@ export async function changeUnitStatus(
     const from = u.get("status") as UnitStatus;
     const to = input.to;
     if (!canChange(from, to)) throw new StatusError(`A unit cannot go from ${from} to ${to}`);
-    const today = now.toISOString().slice(0, 10);
+    const today = nairobiDate(now);
     const update: Record<string, unknown> = { status: to, statusChangedAt: now.toISOString() };
     let leaseEnded: string | null = null;
 
@@ -33,6 +34,11 @@ export async function changeUnitStatus(
     if (from === "notice" && to === "occupied") update.moveOutDate = null;
     if (isMoveOut(from, to)) {
       leaseEnded = u.get("currentLeaseId") ?? null;
+      const property = u.get("propertyId") ? await tx.get(a.collection("properties").doc(u.get("propertyId"))) : null;
+      if (leaseEnded && property?.get("waterRateCents")) {
+        // The meter still to be read for this move-out, until someone types the number.
+        update["meterDue.out"] = input.waterM3 === undefined ? { leaseId: leaseEnded, day: today } : FieldValue.delete();
+      }
       if (leaseEnded) {
         const lref = a.collection("leases").doc(leaseEnded);
         // The tenancy is closed, not removed: its ledger, balance and deposit stay on the lease,

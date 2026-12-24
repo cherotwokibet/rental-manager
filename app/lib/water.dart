@@ -33,6 +33,62 @@ bool tooManyUnits(int used, List<num> recent) {
   return used > (avg * 3 > avg + 10 ? avg * 3 : avg + 10);
 }
 
+/// What a unit's meter showed last (callable `unitMeterNow`), so a move-out or move-in shows
+/// its units and amount before it is saved.
+class MeterBefore {
+  const MeterBefore({this.rateCents, this.last, this.day, this.outDue = false});
+  MeterBefore.from(Map<String, dynamic> d)
+      : rateCents = (d['rateCents'] as num?)?.toInt(),
+        last = ((d['last'] as Map?)?['m3'] as num?)?.toInt(),
+        day = (d['last'] as Map?)?['day'] as String?,
+        outDue = d['outDue'] == true;
+  final int? rateCents, last;
+  final String? day;
+
+  /// Nobody has typed the number from the day the last tenant left.
+  final bool outDue;
+}
+
+/// The line under a move-out ([leaving]) or move-in number: what it comes to, and whose it is.
+({String text, bool warn, bool wrong}) handoverLine(MeterBefore b, num? typed, {required bool leaving}) {
+  final last = b.last;
+  if (last == null) {
+    return (
+      text: leaving ? 'No earlier number for this unit, so nothing is billed now. This one is kept.' : 'They pay for water from this number on.',
+      warn: false,
+      wrong: false,
+    );
+  }
+  final since = b.day == null ? '' : ' on ${friendlyDay(b.day!)}';
+  if (typed == null) return (text: 'The meter was at $last$since.', warn: false, wrong: false);
+  final used = wholeUnits(typed) - last;
+  if (used < 0) return (text: 'Lower than the last number ($last$since). Look at the meter again.', warn: true, wrong: true);
+  final lot = used > 100 ? ' That is a lot: were the red numbers typed too?' : '';
+  if (leaving) {
+    final amount = b.rateCents == null ? '' : ', ${kes((used * b.rateCents! / 100).round() * 100)}';
+    return (
+      text: used == 0 ? 'Nothing used since the last number.' : '${unitsText(used)} used since the last number ($last$since)$amount. Billed to them now, so it can come off the deposit.$lot',
+      warn: used > 100,
+      wrong: false,
+    );
+  }
+  if (b.outDue) {
+    return (
+      text: 'The meter was at $last$since, but nobody typed it when the last tenant left. Type that number too, so each pays their own part: '
+          'open the unit, then More, Water meter at change of tenant.$lot',
+      warn: true,
+      wrong: false,
+    );
+  }
+  return (
+    text: used == 0
+        ? 'Nothing used since the last number ($last$since).'
+        : '${unitsText(used)} used since the last number ($last$since), while the unit was empty. The landlord\'s, not this tenant\'s.$lot',
+    warn: used > 100,
+    wrong: false,
+  );
+}
+
 /// The tenant's latest meter reading (leases/{l}.waterUse): units used and what they come to.
 class WaterUseCard extends StatelessWidget {
   const WaterUseCard({super.key, required this.use});
@@ -65,7 +121,9 @@ class WaterUseCard extends StatelessWidget {
           if (units == null) ...[
             Text('Meter at ${use['to']}', style: big),
             const SizedBox(height: 4),
-            Text('First reading$day. Nothing to pay for it: your units are counted from here, at $rate a unit.', style: t.bodySmall),
+            Text(use['start'] == true
+                  ? 'The number when you moved in. You pay only for units used from here, at $rate a unit.'
+                  : 'First reading$day. Nothing to pay for it: your units are counted from here, at $rate a unit.', style: t.bodySmall),
           ] else ...[
             SizedBox(
               width: double.infinity,

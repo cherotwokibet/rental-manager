@@ -56,7 +56,11 @@ export interface StatementInputs {
   expenses: { description: string; unitId?: string; amountCents: Cents }[];
   /** Agency advances to the landlord still being recovered (see domain/payouts). */
   advances?: { id: string; description: string; remainingCents: Cents; installmentCents: Cents }[];
+  emptyWater?: EmptyUnitWater[];
 }
+
+/** Water used while a unit stood empty: the landlord's. Shown, never taken off the payout (the landlord pays the building's water bill already). */
+export interface EmptyUnitWater { unitId: string; units: number; parts: { from: number; to: number }[]; /** At the tenants' price. */ amountCents: Cents }
 
 /**
  * One unit's month. It adds up across:
@@ -133,6 +137,8 @@ export interface Statement {
   /** Money of earlier months counted (or taken back, minus) on this statement. */
   carriedItems: CarriedItem[];
   advanceItems: { id: string; description: string; amountCents: Cents; remainingAfterCents: Cents }[];
+  /** Missing on older statements. */
+  emptyWater?: EmptyUnitWater[];
   warnings: string[];
 }
 
@@ -267,6 +273,7 @@ export function buildStatement(i: StatementInputs): Statement {
     expenseItems: i.expenses.map((e) => ({ description: e.description, unitId: e.unitId ?? null, amountCents: e.amountCents })),
     carriedItems: carried.map((c) => c.item),
     advanceItems: adv.items,
+    emptyWater: i.emptyWater ?? [],
     warnings,
   };
 }

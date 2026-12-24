@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReading, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
+import { checkReading, emptyWater, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
 
 // Most cases are about who pays for how much; the meter numbers have their own test.
 const splitWater = (...a: Parameters<typeof split>) => split(...a)?.map(({ leaseId, usedM3, final }) => ({ leaseId, usedM3, final })) ?? null;
@@ -52,14 +52,29 @@ test("one tenant all month pays all of it", () => {
   assert.deepEqual(splitWater(from, to, [T("L1", "2025-01-01", null)]), [{ leaseId: "L1", usedM3: 20, final: false }]);
 });
 
-test("a change of tenant: each pays their own part, and the empty days are nobody's", () => {
+test("a change of tenant: each pays their own part, and the empty days are the landlord's", () => {
   assert.deepEqual(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-10", null, 108), T("L2", "2026-10-15", null, 110)]), [
     { leaseId: "L1", usedM3: 8, final: true }, { leaseId: "L2", usedM3: 10, final: false },
   ]);
-  // Only one of the two readings: it stands for both.
-  assert.deepEqual(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-10"), T("L2", "2026-10-15", null, 110)]), [
-    { leaseId: "L1", usedM3: 10, final: true }, { leaseId: "L2", usedM3: 10, final: false },
-  ]);
+  assert.deepEqual(emptyWater(100, 120, split(from, to, [T("L1", "2025-01-01", "2026-10-10", null, 108), T("L2", "2026-10-15", null, 110)])!),
+    { units: 2, parts: [{ from: 108, to: 110 }] });
+  // Straight after: one of the two readings stands for both.
+  for (const pair of [[T("L1", "2025-01-01", "2026-10-10"), T("L2", "2026-10-11", null, 110)], [T("L1", "2025-01-01", "2026-10-10", null, 110), T("L2", "2026-10-10", null)]]) {
+    assert.deepEqual(splitWater(from, to, pair), [{ leaseId: "L1", usedM3: 10, final: true }, { leaseId: "L2", usedM3: 10, final: false }]);
+  }
+});
+
+test("empty for some days with only one number: nobody pays for water that may be the landlord's", () => {
+  assert.equal(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-10"), T("L2", "2026-10-15", null, 110)]), null);
+  assert.equal(splitWater(from, to, [T("L1", "2025-01-01", "2026-10-10", null, 108), T("L2", "2026-10-15", null)]), null);
+  assert.equal(splitWater(from, to, [T("L2", "2026-10-15", null)]), null, "empty at the last reading, then let with no number");
+  assert.deepEqual(splitWater(from, to, [T("L2", "", null)]), [{ leaseId: "L2", usedM3: 20, final: false }], "move-in day not known: they were there");
+});
+
+test("empty all along, or before and after a tenant: every empty stretch is the landlord's", () => {
+  assert.deepEqual(emptyWater(100, 120, split(from, to, [])!), { units: 20, parts: [{ from: 100, to: 120 }] });
+  assert.deepEqual(emptyWater(100, 120, split(from, to, [T("L1", "2026-10-02", "2026-10-20", 103, 115)])!), { units: 8, parts: [{ from: 100, to: 103 }, { from: 115, to: 120 }] });
+  assert.deepEqual(emptyWater(100, 120, split(from, to, [T("L1", "2025-01-01", null)])!), { units: 0, parts: [] });
 });
 
 test("a change of tenant with no reading waits for the office", () => {

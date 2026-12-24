@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { crc32, inflateRawSync } from "node:zlib";
 import { buildStatement, Statement } from "../src/domain/statement";
-import { ExportError, exportFormat, landlordTables, tenantTables, toCsv, workings } from "../src/domain/statementExport";
+import { emptyWaterNote, ExportError, exportFormat, landlordTables, tenantTables, toCsv, workings } from "../src/domain/statementExport";
+import { statementEmail } from "../src/domain/statementEmail";
 import type { TenancyStatement } from "../src/domain/tenantStatement";
 import { renderStatementPdf } from "../src/statementPdf";
 import { toXlsx } from "../src/xlsx";
@@ -54,7 +55,7 @@ test("a landlord statement as CSV: one plain table, amounts in shillings, no ten
   assert.ok(csv.startsWith("\ufeffMonth,Landlord,Unit,"), "Excel needs the mark at the start to read ĩ");
   const lines = csv.trim().split("\r\n");
   assert.equal(lines.length, 3);
-  assert.equal(lines[1], '2026-11,"Ngũgĩ & Sons, Ltd",A-1,Residential,3000,10000,8,1200.5,0,14200.5,8000,6200.5,0');
+  assert.equal(lines[1], '2026-11,"Ngũgĩ & Sons, Ltd",A-1,Residential,3000,10000,8,1200.5,0,14200.5,8000,6200.5,0,');
   assert.doesNotMatch(csv, /Secret|Total/);
 });
 
@@ -107,4 +108,16 @@ test("the landlord PDF draws for a long list, no units and a month that lost mon
   const [a, b] = await Promise.all([long, empty, loss].map((x) => renderStatementPdf(x, i)));
   const pages = (p: Buffer) => (p.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
   assert.ok(pages(a) >= 4 && pages(b) === 1, `${pages(a)} and ${pages(b)}`);
+});
+
+test("water used while a unit was empty is shown to the landlord and changes no money", () => {
+  const base = { landlord: { id: "l", name: "L", commission: null, residency: "resident" as const, mriWithholding: false }, period: "2026-10",
+    units: [{ code: "A-1", use: "residential" as const, tenantName: null, balanceCents: 0 }], billed: [], collected: [], expenses: [] };
+  const plain = buildStatement(base);
+  const s = buildStatement({ ...base, emptyWater: [{ unitId: "A-1", units: 3, parts: [{ from: 112, to: 115 }], amountCents: 45_000 }] });
+  assert.deepEqual(s.totals, plain.totals);
+  assert.deepEqual(emptyWaterNote(plain), []);
+  assert.match(emptyWaterNote(s)[0], /A-1 3 units \(meter 112 to 115, KES 450\)/);
+  assert.equal(landlordTables(s, { version: 1, agencyName: "X", made: "today" })[0].rows[0].at(-1), 3);
+  assert.match(statementEmail(s, 1, "X").text, /while units were empty: A-1 3 units/);
 });

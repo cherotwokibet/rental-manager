@@ -504,9 +504,14 @@ Check: `cd functions && npm run e2e:terms` (Firestore emulator only).
   the landlord's first open month, and one reversed later is taken back there
   (`domain/statementCarry.ts`; each statement keeps `countedPaymentIds` and `carriedItems`).
 - **Water when the tenant changes** (buildings with a price per unit of water): the move-out and move-in pop-ups
-  ask for the meter. The leaving tenant is billed up to it at once, the new one from it. With no
-  reading, that month's water is held and shows in the month-end checks until it is typed under
-  More, Water meter at change of tenant.
+  ask for the meter and show the units and amount before saving (`unitMeterNow`). The leaving tenant is
+  billed up to their number at once and the new one from theirs, which they see on their Home straight away.
+  Water used in between, while the unit is empty, is the landlord's: no bill, but listed on that month's
+  statement (`meterReadings.emptyWater`), and not taken off the payout because the landlord already pays the
+  building's water bill. A number left out waits in `units/{u}.meterDue`: it shows on the caretaker's Meters
+  page and in the month-end checks, and that water is held until it is typed there or under More, Water meter
+  at change of tenant. One number serves both only when the next tenant came the same or the next day. A
+  move-in number typed after the first monthly reading bills that first water then.
 - **Rent paid ahead** covers what a leaving tenant owes, then goes back with the deposit, and comes off
   the landlord's statement (a `payments` document with a minus amount, source `refund`).
 

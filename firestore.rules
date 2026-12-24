@@ -105,7 +105,7 @@ service cloud.firestore {
         // `advert` names photo files the server reads and sends out, so only the server writes it.
         allow update: if isAdmin(agencyId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['balance', 'balanceLeaseId',
-               'status', 'currentLeaseId', 'tenantName', 'vacantSince', 'moveOutDate', 'listing', 'advert', 'legalNotice', 'nextRent']);
+               'status', 'currentLeaseId', 'tenantName', 'vacantSince', 'moveOutDate', 'listing', 'advert', 'legalNotice', 'nextRent', 'meterDue']);
         allow delete: if false;
         // Status changes and listings go through functions so each one is recorded.
         match /statusHistory/{h} { allow read: if staffOf(agencyId); allow write: if false; }

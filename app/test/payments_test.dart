@@ -8,6 +8,7 @@ import 'package:rental_admin/models.dart';
 import 'package:rental_admin/payments.dart';
 import 'package:rental_admin/ui/date_picker.dart';
 import 'package:rental_admin/ui/theme.dart';
+import 'package:rental_admin/water.dart';
 import 'package:rental_admin/picked_file.dart';
 
 const units = [
@@ -178,6 +179,26 @@ void main() {
     await t.enterText(find.byKey(const Key('moveout-water')), '12x');
     await t.pump();
     expect(enabled(t, 'moveout-confirm'), isFalse);
+  });
+
+  testWidgets('move-out shows the units and the amount before it is saved', (t) async {
+    await show(t, const MoveOutDialog(unitId: 'KS-7', metered: true, meter: MeterBefore(rateCents: 15000, last: 100, day: '2026-09-28')));
+    await t.enterText(find.byKey(const Key('moveout-water')), '112');
+    await t.pump();
+    expect(find.textContaining('12 units used since the last number (100'), findsOneWidget);
+    expect(find.textContaining('KES 1,800'), findsOneWidget);
+    expect(enabled(t, 'moveout-confirm'), isTrue);
+    await t.enterText(find.byKey(const Key('moveout-water')), '95');
+    await t.pump();
+    expect(enabled(t, 'moveout-confirm'), isFalse, reason: 'lower than the last number');
+  });
+
+  test('a move-in number says what was used while the unit was empty, and whose it is', () {
+    const b = MeterBefore(rateCents: 15000, last: 112, day: '2026-10-10');
+    expect(handoverLine(b, 115, leaving: false).text, allOf(contains('3 units used'), contains("The landlord's")));
+    expect(handoverLine(b, 112, leaving: false).text, contains('Nothing used'));
+    expect(handoverLine(b, 11500, leaving: false).warn, isTrue);
+    expect(handoverLine(const MeterBefore(last: 100, outDue: true), 115, leaving: false).text, contains('nobody typed it when the last tenant left'));
   });
 
   testWidgets('payments on a statement open; a reversed one is struck out, its reversal is a plain line', (t) async {
