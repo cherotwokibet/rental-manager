@@ -8,7 +8,7 @@ import 'advertise.dart';
 import 'charges_editor.dart';
 import 'main.dart' show demoControls;
 import 'models.dart';
-import 'payments.dart' show billsWaterByMeter, MoveOutDialog, parseAmount;
+import 'payments.dart' show billsWaterByMeter, meterBefore, MoveOutDialog, parseAmount;
 import 'tenancy_terms.dart';
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
@@ -19,7 +19,7 @@ import 'ui/format.dart' show friendlyDay, relativeDays, daysFromToday;
 import 'vacancies_view.dart';
 import 'ui/live.dart';
 import 'tenant_identity.dart';
-import 'water.dart' show meterHelp;
+import 'water.dart' show handoverLine, MeterBefore, meterHelp;
 
 export 'vacancies_view.dart' show daysVacant, rentLostCents;
 
@@ -62,7 +62,9 @@ Future<bool> changeUnitStatus(BuildContext context,
   if (movingOut && context.mounted) {
     final metered = await billsWaterByMeter(agency, unitId).catchError((_) => false);
     if (!context.mounted) return false;
-    final r = await showDialog<({num? waterM3})>(context: context, builder: (_) => MoveOutDialog(unitId: unitId, metered: metered));
+    final meter = metered ? await meterBefore(agency.id, unitId) : null;
+    if (!context.mounted) return false;
+    final r = await showDialog<({num? waterM3})>(context: context, builder: (_) => MoveOutDialog(unitId: unitId, metered: metered, meter: meter));
     if (r == null) return false;
     waterM3 = r.waterM3;
   }
@@ -259,6 +261,9 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   /// Asked for only where water is billed by meter.
   final _water = TextEditingController();
   bool _metered = false;
+  MeterBefore? _meter;
+  /// Let ahead of time: the meter is read on the day they move in.
+  bool get _later => _d(_start).compareTo(_d(DateTime.now())) > 0;
   DateTime _start = DateTime.now();
   DateTime? _end;
   bool _busy = false;
@@ -314,8 +319,11 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
     widget.agency.collection('units').doc(widget.unitId).get().then((u) {
       if (mounted && _charges.lines.isEmpty) _charges.load(u.data()?['charges']);
     });
-    billsWaterByMeter(widget.agency, widget.unitId).then((m) {
-      if (mounted && m) setState(() => _metered = true);
+    billsWaterByMeter(widget.agency, widget.unitId).then((m) async {
+      if (!mounted || !m) return;
+      setState(() => _metered = true);
+      final before = await meterBefore(widget.agency.id, widget.unitId);
+      if (mounted) setState(() => _meter = before);
     }, onError: (_) {});
   }
 
@@ -345,7 +353,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         'rentKes': num.tryParse(_rent.text.replaceAll(',', '')) ?? 0,
         'depositKes': num.tryParse(_deposit.text.replaceAll(',', '')) ?? 0,
         'charges': _charges.toPayload(),
-        'waterM3': ?parseAmount(_water.text),
+        if (_metered && !_later) 'waterM3': ?parseAmount(_water.text),
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
       });
@@ -367,6 +375,11 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final askMeter = _metered && !_later;
+    final meterTyped = _water.text.trim().isNotEmpty;
+    final m3 = parseAmount(_water.text);
+    final meterLine = _meter == null ? null : handoverLine(_meter!, m3, leaving: false);
+    final meterWrong = askMeter && meterTyped && (m3 == null || m3 < 0 || meterLine?.wrong == true);
     return AppDialog(
       title: Text('Let ${widget.unitId}'),
       content: SizedBox(
@@ -458,14 +471,25 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
                   onChanged: (v) => setState(() => _end = DateTime.parse(v)),
                 ),
             ]),
-            if (_metered)
+            if (_metered && _later)
+              Text('Read the water meter on the day they move in. Until then it waits on the caretaker\'s Meters page.', style: t.bodySmall),
+            if (askMeter) ...[
               TextField(
                 key: const Key('let-water'),
                 controller: _water,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
                     labelText: 'Number on the water meter at move-in', helperText: 'They pay for water from here on. $meterHelp', helperMaxLines: 2),
+                onChanged: (_) => setState(() {}),
               ),
+              if (meterLine != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(meterLine.text,
+                      key: const Key('let-water-line'),
+                      style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: meterLine.warn ? context.brand.warning : null)),
+                ),
+            ],
             const SizedBox(height: 8),
             Text('The move-in bill is the deposit plus rent for the rest of the first month. Monthly rent starts the month after.',
                 style: t.bodySmall),
@@ -479,8 +503,8 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         // Off while the details are another tenant's: "Same person" (when the names match) or new details.
         FilledButton(
             key: const Key('let-unit-save'),
-            onPressed: _busy || _searching || _clash != null ? null : () => _save(),
-            child: const Text('Let unit')),
+            onPressed: _busy || _searching || _clash != null || meterWrong ? null : () => _save(),
+            child: Text(askMeter && !meterTyped ? 'Let unit, read meter later' : 'Let unit')),
       ],
     );
   }

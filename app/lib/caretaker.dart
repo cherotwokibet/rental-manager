@@ -559,6 +559,22 @@ class _ReadingsState extends State<_Readings> {
     }
   }
 
+  /// The number at a move-out or move-in. Needs signal: water waiting for it is billed at once.
+  Future<void> _readDue(MeterDue d) async {
+    final got = await showAdaptiveSheet<(double, bool)>(
+      context,
+      builder: (_) => ReadingSheet(row: MeterRow(unit: d.unit), period: thisPeriod(), hasNext: false, about: 'Moved ${d.kind} · ${friendlyDay(d.day)}'),
+    );
+    if (got == null || !mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    try {
+      await callFunction('recordMeterHandover', {'agencyId': widget.agency.id, 'leaseId': d.leaseId, 'kind': d.kind, 'readingM3': got.$1});
+      m.showSnackBar(SnackBar(content: Text('${d.unit.code} saved: meter ${wholeUnits(got.$1)} at move-${d.kind}.')));
+    } on FirebaseFunctionsException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.code == 'unavailable' || e.code == 'internal' ? 'No signal. Try again when you are online.' : e.plain)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final period = thisPeriod();
@@ -607,6 +623,8 @@ class _ReadingsState extends State<_Readings> {
                   : 'Just type the number on each meter. The units used and the amount (${kes(rate.toInt())} a unit) are worked out for you.',
               onRead: (todo) => _enter(todo, period),
               onReadAgain: (r) => _readAgain(r, period),
+              dues: MeterDue.of(us.data!.docs.map(Unit.fromDoc), DateTime.now().toIso8601String().substring(0, 10)),
+              onReadDue: _readDue,
             );
           },
         ),

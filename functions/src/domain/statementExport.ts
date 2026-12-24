@@ -2,6 +2,7 @@
 // The workings of a landlord statement live here too, so the PDF and the spreadsheet agree.
 import type { Cents } from "./types";
 import type { Statement } from "./statement";
+import { unitsText } from "./water";
 import { monthName } from "./statementEmail";
 import { rangeLabel, Range, TenancyStatement } from "./tenantStatement";
 
@@ -34,6 +35,15 @@ export interface Table {
 }
 
 export const OTHER_NOTE = "Other: late fees, service charge, damage, deposits and corrections.";
+
+/** Water used while units stood empty, for the landlord to see. Empty when there was none. */
+export function emptyWaterNote(s: Statement): string[] {
+  const all = s.emptyWater ?? [];
+  if (!all.length) return [];
+  const kes = (c: Cents) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 2 })}`;
+  const each = all.map((e) => `${e.unitId} ${unitsText(e.units)} (meter ${e.parts.map((p) => `${p.from} to ${p.to}`).join(", ")}, ${kes(e.amountCents)})`);
+  return [`Water used while units were empty: ${each.join("; ")}. No tenant is billed for it, so it is yours as part of the building's water bill. Nothing is taken off this payout for it.`];
+}
 
 export interface Working { kind: "row" | "item" | "total" | "net"; label: string; cents: Cents; sub?: string }
 
@@ -98,15 +108,17 @@ export function landlordTables(s: Statement, info: { version: number; agencyName
         { head: "Month", kind: "month", width: 11 }, { head: "Landlord", kind: "text", width: 26 }, { head: "Unit", kind: "text", width: 12 },
         { head: "Use", kind: "text", width: 13 }, money("Brought forward", 16), money("Rent"), { head: "Water units", kind: "number", width: 12, sum: true },
         money("Water"), money("Other charges"), money("To be paid"), money("Paid"), money("Balance"), { ...money("Of balance: moved-out tenants", 18) },
+        { head: "Water units while empty", kind: "number", width: 16, sum: true },
       ],
       rows: s.lines.map((l) => [
         s.period, s.landlordName, l.unitId, l.use === "unknown" ? null : cap(l.use), l.broughtForwardCents ?? null, l.rentBilledCents,
         l.waterUnits || null, l.waterBilledCents ?? null, l.otherBilledCents ?? null, l.dueCents ?? null, l.paidCents ?? null, l.balanceCents,
-        l.pastTenantsCents ?? 0,
+        l.pastTenantsCents ?? 0, s.emptyWater?.find((e) => e.unitId === l.unitId)?.units ?? null,
       ]),
       notes: [
         "Amounts in KES. Brought forward + rent + water + other charges = to be paid. To be paid less paid = balance. A minus balance is money paid ahead.",
         OTHER_NOTE,
+        ...emptyWaterNote(s),
         ...(old ? ["This statement was made before every column was kept. Make a new version of it to fill the empty ones."] : []),
       ],
     },

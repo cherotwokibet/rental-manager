@@ -2,6 +2,7 @@
 // names stay out of email, as they stay out of the statement PDF.
 import type { Statement } from "./statement";
 import { formatKes } from "./ledger";
+import { emptyWaterNote } from "./statementExport";
 
 /** A plain check: something@domain.tld, no spaces, one @. */
 export function isEmail(s: unknown): s is string {
@@ -48,6 +49,7 @@ export function statementEmail(s: Statement, version: number, agencyName: string
     ...rows,
     "",
     ...(version > 1 ? ["This revised statement replaces the earlier version for this month.", ""] : []),
+    ...emptyWaterNote(s).flatMap((n) => [n, ""]),
     ...(s.warnings.length ? ["Notes:", ...s.warnings.map((w) => `  - ${w}`), ""] : []),
     "Please reply to this email if anything looks wrong.",
     "",

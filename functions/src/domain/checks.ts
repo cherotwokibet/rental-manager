@@ -27,6 +27,8 @@ export interface ChecksInputs {
   failedMessages: { id: string; unitId: string; kind: string; at: string }[];
   /** Water readings not billed: the tenant changed and nobody read the meter that day. */
   heldWater?: { unitId: string; period: string; usedM3: number }[];
+  /** Move-ins and move-outs whose water meter nobody has read yet. */
+  metersDue?: { unitId: string; kind: "in" | "out"; day: string }[];
   /** Meter readings that look wrong, with no later reading to put them right. */
   waterChecks?: { unitId: string; period: string; reading: number; reason: string }[];
   /** Phones, emails or ID numbers on more than one current tenant's record. */
@@ -76,9 +78,12 @@ export function monthChecks(i: ChecksInputs): Check[] {
     })),
   });
   out.push({
-    id: "water-held", title: "Water not billed: the tenant changed", severity: "fix", page: "units",
-    why: "There is no meter reading for the day the tenant changed, so the system cannot tell whose water it was. Open the unit, then More, Water meter at change of tenant, and type the reading.",
-    items: (i.heldWater ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${unitsText(w.usedM3)} in ${monthName(w.period)}` })),
+    id: "water-held", title: "Water meter not read when the tenant changed", severity: "fix", page: "units",
+    why: "The leaving tenant pays up to the number at move-out, the next one from the number at move-in, and the landlord bears what is used in between. Until the number is typed, that water is not billed. Open the unit, then More, Water meter at change of tenant. The caretaker can also type it on their Meters page.",
+    items: [
+      ...(i.metersDue ?? []).map((d) => ({ ref: d.unitId, label: d.unitId, detail: `Meter not read at move-${d.kind}, ${shortDate(d.day)}` })),
+      ...(i.heldWater ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${unitsText(w.usedM3)} in ${monthName(w.period)} not billed` })),
+    ],
   });
   out.push({
     id: "water-check", title: "Water meter readings to read again", severity: "fix", page: "units",

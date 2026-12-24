@@ -93,6 +93,21 @@ void main() {
     expect(walked!.every((r) => r.unit.floor == 'Floor 2'), isTrue);
   });
 
+  testWidgets('a change of tenant asks the caretaker for the meter, from its day on', (t) async {
+    const units = [
+      Unit(code: 'A1', propertyId: 'p', propertyName: 'P', meterDue: {'out': {'leaseId': 'A1-L1', 'day': '2026-12-10'}}),
+      Unit(code: 'A2', propertyId: 'p', propertyName: 'P', status: 'occupied', tenantName: 'Jane', meterDue: {'in': {'leaseId': 'A2-L2', 'day': '2026-12-30'}}),
+    ];
+    expect(MeterDue.of(units, '2026-12-24').map((d) => d.leaseId), ['A1-L1']);
+    final dues = MeterDue.of(units, '2026-12-30');
+    expect(dues.length, 2);
+    expect(CaretakerBuilding.of(id: 'p', name: 'P', units: [units.first], readThisMonth: {}, openRepairs: 0).metersLeft, DateTime.now().isBefore(DateTime(2026, 12, 10)) ? 0 : 1);
+    MeterDue? read;
+    await pump(t, CaretakerMetersView(buildingId: 'p', rows: const [], period: '2026-12', rateLine: '', onRead: (_) {}, dues: dues, onReadDue: (d) => read = d));
+    await t.tap(find.byKey(const Key('due-A2-in')));
+    expect(read!.kind, 'in');
+  });
+
   testWidgets('searching a unit already read does not say every unit is read', (t) async {
     final rows = [
       for (final u in tower().where((u) => u.occupied)) MeterRow(unit: u, last: 10, now: u.code == 'T201' ? 12 : null, status: u.code == 'T201' ? 'ok' : null),

@@ -1,6 +1,6 @@
 // Meter readings (written by caretakers, offline-capable) and water bills.
-import type { DocumentReference, DocumentSnapshot, Firestore } from "firebase-admin/firestore";
-import { checkReading, splitWater, waterChargeCents, waterLine, WaterShare, WaterTenancy, wholeUnits } from "./domain/water";
+import { DocumentReference, DocumentSnapshot, FieldValue, Firestore } from "firebase-admin/firestore";
+import { checkReading, emptyWater, splitWater, waterChargeCents, waterLine, WaterShare, WaterTenancy, wholeUnits } from "./domain/water";
 import { nairobiDate } from "./domain/reminders";
 import { termsFromDocs } from "./domain/charges";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
@@ -34,8 +34,11 @@ async function earlierReadings(a: DocumentReference, r: DocumentSnapshot): Promi
   const recent = good.map((d) => d.get("consumptionM3")).filter((c): c is number => typeof c === "number");
   if (good[0]) return { prev: { m3: good[0].get("readingM3"), period: good[0].get("period"), day: null }, recent };
   const readOn = dayOf(r.get("readAt"), `${r.get("period")}-28`);
-  const change = handovers(await waterTenancies(a, r.get("unitId"))).filter((h) => h.day <= readOn).at(-1);
-  return { prev: change ? { ...change, period: null } : null, recent };
+  const changes = handovers(await waterTenancies(a, r.get("unitId"))).filter((h) => h.day <= readOn);
+  // From the move-out before the last move-in, so water used while the unit was empty is seen too.
+  const last = changes.at(-1), before = changes.at(-2);
+  const change = last?.kind === "in" && before?.kind === "out" ? before : last;
+  return { prev: change ? { m3: change.m3, day: change.day, period: null } : null, recent };
 }
 
 /** Where a reading counts from: the last monthly reading (period), or the meter at a move-in or move-out (day). */
@@ -43,11 +46,11 @@ interface MeterStart { m3: number; period: string | null; day: string | null }
 const startOf = (prev: MeterStart | null) => ({ previousPeriod: prev?.period ?? null, previousDay: prev?.day ?? null });
 
 /** The meter as read at each move-in and move-out, oldest first. */
-const handovers = (tenancies: WaterTenancy[]): { m3: number; day: string }[] =>
+const handovers = (tenancies: WaterTenancy[]): { m3: number; day: string; kind: "in" | "out" }[] =>
   tenancies.flatMap((t) => [
-    ...(t.inM3 !== null && t.start ? [{ m3: t.inM3, day: t.start }] : []),
-    ...(t.outM3 !== null && t.end ? [{ m3: t.outM3, day: t.end }] : []),
-  ]).sort((x, y) => x.day.localeCompare(y.day) || x.m3 - y.m3);
+    ...(t.inM3 !== null && t.start ? [{ m3: t.inM3, day: t.start, kind: "in" as const }] : []),
+    ...(t.outM3 !== null && t.end ? [{ m3: t.outM3, day: t.end, kind: "out" as const }] : []),
+  ]).sort((x, y) => x.day.localeCompare(y.day) || x.m3 - y.m3 || (x.kind === "out" ? -1 : 1));
 
 /** Who used the water of a checked reading (null: the tenant changed and nobody read the meter). */
 async function sharesOf(a: DocumentReference, r: DocumentSnapshot): Promise<WaterShare[] | null> {
@@ -148,6 +151,11 @@ async function billReading(
   }
   const made = [];
   for (const s of shares) made.push(await postWater(a, agency, unit, s, rate, period, now));
+  // Used while the unit stood empty: no tenant's bill, shown to the landlord on this month's statement.
+  const empty = emptyWater(wholeUnits(r.get("previousM3")), wholeUnits(r.get("readingM3")), shares);
+  if (empty.units) {
+    await r.ref.update({ emptyWater: { ...empty, rateCents: rate, amountCents: waterChargeCents(empty.units, rate), landlordId: unit.get("landlordId") } });
+  }
   if (made.length) {
     await r.ref.update({
       billedInvoiceId: made[made.length - 1].id, billedInvoiceIds: made.map((m) => m.id),
@@ -273,7 +281,54 @@ export async function billFinalWater(db: Firestore, agencyId: string, leaseId: s
   return r.posted ? r.cents : 0;
 }
 
-/** Office: the meter at a move-in or move-out, entered afterwards. Bills that were waiting for it go out. */
+/** For the move-out and move-in pop-ups: what the meter showed last, so the units and the amount are seen before saving. */
+export async function lastMeter(db: Firestore, agencyId: string, unitId: string, day: string) {
+  const a = db.collection("agencies").doc(agencyId);
+  const unit = await a.collection("units").doc(unitId).get();
+  const [rate, { last }] = await Promise.all([rateOf(a, unit.get("propertyId")), meterRange(a, unitId, day)]);
+  return { rateCents: rate, last, outDue: !!unit.get("meterDue.out") };
+}
+
+/** The new tenant sees the number they start from as soon as they move in. */
+export async function showStart(db: Firestore, agencyId: string, leaseId: string): Promise<void> {
+  const a = db.collection("agencies").doc(agencyId);
+  const lease = await a.collection("leases").doc(leaseId).get();
+  const m3 = lease.get("waterIn.readingM3");
+  if (typeof m3 !== "number" || lease.get("status") !== "active") return;
+  const unit = await a.collection("units").doc(lease.get("unitId")).get();
+  const rate = await rateOf(a, unit.get("propertyId"));
+  const seen = lease.get("waterUse");
+  if (!rate || (seen && seen.start !== true)) return;
+  await lease.ref.update({
+    waterUse: {
+      period: String(lease.get("startDate")).slice(0, 7), to: wholeUnits(m3), rateCents: rate, readAt: lease.get("startDate"),
+      from: null, units: null, amountCents: null, billed: false, start: true,
+    },
+  });
+}
+
+/**
+ * A number typed after the unit's first monthly reading: that reading had nothing to count from
+ * and billed nothing. Now it does. Its bill goes out at once when its bill day has passed.
+ */
+export async function billFirstReading(db: Firestore, agencyId: string, unitId: string, now = new Date()): Promise<number> {
+  const a = db.collection("agencies").doc(agencyId);
+  const q = await a.collection("meterReadings").where("unitId", "==", unitId).get();
+  const first = q.docs.filter((d) => d.get("status") === "ok" || d.get("status") === "baseline")
+    .sort((x, y) => String(x.get("period")).localeCompare(y.get("period")))[0];
+  if (first?.get("status") !== "baseline") return 0;
+  const { prev } = await earlierReadings(a, first);
+  const used = prev ? wholeUnits(first.get("readingM3")) - prev.m3 : -1;
+  if (!prev || used < 0) return 0;
+  await first.ref.update({ status: "ok", reason: null, previousM3: prev.m3, consumptionM3: used, ...startOf(prev), processedAt: now.toISOString() });
+  const r = await first.ref.get();
+  await showTenant(a, r);
+  const rate = await rateOf(a, r.get("propertyId"));
+  if (!rate || r.get("period") >= nairobiDate(now).slice(0, 7)) return 0;
+  return (await billReading(a, await a.get(), r, rate, now)).cents;
+}
+
+/** Office or caretaker: the meter at a move-in or move-out, entered afterwards. Bills that were waiting for it go out. */
 export async function recordHandover(
   db: Firestore, agencyId: string, leaseId: string, kind: "in" | "out", readingM3: unknown, by: string, now = new Date(),
 ): Promise<{ billedCents: number }> {
@@ -285,8 +340,19 @@ export async function recordHandover(
   const unitId = lease.get("unitId") as string;
   const day = (kind === "in" ? lease.get("startDate") : lease.get("endedAt")) ?? nairobiDate(now);
   const m3 = await checkHandover(db, agencyId, unitId, readingM3, day, { leaseId, kind });
+  const after = await a.collection("meterReadings").where("unitId", "==", unitId).get();
+  const billed = after.docs.some((d) => {
+    if (!d.get("billedInvoiceId") && !d.get("emptyWater")) return false;
+    const on = dayOf(d.get("readAt"), `${d.get("period")}-28`);
+    return on > day || (on === day && wholeUnits(d.get("readingM3")) > m3);
+  });
+  if (billed) throw new ReadingError("Water after this day is already billed, so this number can no longer change");
   await lease.ref.update({ [kind === "in" ? "waterIn" : "waterOut"]: { readingM3: m3, readAt: now.toISOString(), by } });
-  let cents = kind === "out" ? await billFinalWater(db, agencyId, leaseId, now) : 0;
+  const unit = a.collection("units").doc(unitId);
+  if ((await unit.get()).get(`meterDue.${kind}.leaseId`) === leaseId) await unit.update({ [`meterDue.${kind}`]: FieldValue.delete() });
+  if (kind === "in") await showStart(db, agencyId, leaseId);
+  let cents = await billFinalWater(db, agencyId, leaseId, now);
+  cents += await billFirstReading(db, agencyId, unitId, now);
   const agency = await a.get();
   const held = await a.collection("meterReadings").where("unitId", "==", unitId).where("billingHold", "==", "tenant_changed").get();
   for (const r of held.docs) {

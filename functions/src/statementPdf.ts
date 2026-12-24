@@ -2,7 +2,7 @@
 // every unit on a line of its own. Tenant names are left out (data minimisation).
 import type { Statement } from "./domain/statement";
 import { monthName } from "./domain/statementEmail";
-import { OTHER_NOTE, paidParts, workings } from "./domain/statementExport";
+import { emptyWaterNote, OTHER_NOTE, paidParts, workings } from "./domain/statementExport";
 import { amount, C, cell, dayInKenya, F, kes, L, R, Sheet, tone, W } from "./pdfKit";
 
 export interface StatementPdfInfo {
@@ -139,6 +139,7 @@ function drawUnits(p: Sheet, s: Statement, month: string): void {
     "Brought forward + charges = to be paid. To be paid less paid = balance. A minus means the tenant has paid ahead.",
     `Paid is made up of ${paidParts(s).map(([n, c]) => `${n} ${amount(c)}`).join(", ") || "nothing this month"}.`,
     ...(s.lines.some((l) => l.otherBilledCents) ? [OTHER_NOTE] : []),
+    ...emptyWaterNote(s),
     ...(s.lines.some((l) => l.pastTenantsCents) ? ["* Part of this balance belongs to a tenant who has moved out."] : []),
   ].join("\n"));
 }

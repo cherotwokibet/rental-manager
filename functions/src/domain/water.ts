@@ -79,11 +79,15 @@ export interface WaterTenancy {
 
 export interface WaterShare { leaseId: string; usedM3: number; /** The meter at each end of their part. */ fromM3: number; toM3: number; /** The tenancy was over by the reading: its last water bill. */ final: boolean }
 
+/** Out one day and in by the next: the unit never stood empty, so one meter reading serves both. */
+export const straightAfter = (left: string, came: string) => Date.parse(came) - Date.parse(left) <= 86_400_000;
+
 /**
  * Who used the water between two meter readings. With one tenant all along it is theirs. When
  * the tenant changed, each pays up to and from the meter reading taken at the change; water used
- * while the unit stood empty is nobody's. Returns null when a change has no reading: the bill
- * then waits for the office instead of going to the wrong person.
+ * while the unit stood empty is the landlord's (see emptyWater). Returns null when a change has
+ * no reading: the bill then waits for the number instead of going to the wrong person. One of
+ * the two numbers is enough only when the next tenant came straight after.
  */
 export function splitWater(
   prev: { m3: number; day: string }, now: { m3: number; day: string }, tenancies: WaterTenancy[],
@@ -95,8 +99,11 @@ export function splitWater(
   let reached = prev.m3;
   for (const [i, t] of here.entries()) {
     const before = here[i - 1], after = here[i + 1];
-    const from = before ? t.inM3 ?? before.outM3 : t.inM3 !== null && t.start >= prev.day ? Math.max(t.inM3, prev.m3) : prev.m3;
-    const left = t.outM3 ?? after?.inM3 ?? null;
+    const from = before ? t.inM3 ?? (before.end !== null && straightAfter(before.end, t.start) ? before.outM3 : null)
+      : t.start < prev.day ? prev.m3
+      : t.inM3 !== null ? Math.max(t.inM3, prev.m3)
+      : straightAfter(prev.day, t.start) ? prev.m3 : null;
+    const left = t.outM3 ?? (after && t.end !== null && straightAfter(t.end, after.start) ? after.inM3 : null);
     // On the day of the reading itself, the meter says which came first.
     const over = !!after || (t.end !== null && (t.end < now.day || (t.end === now.day && left !== null && left <= now.m3)));
     const to = over ? left : now.m3;
@@ -105,4 +112,18 @@ export function splitWater(
     if (to > from) out.push({ leaseId: t.leaseId, usedM3: to - from, fromM3: from, toM3: to, final: over });
   }
   return out;
+}
+
+export interface EmptyWater { units: number; /** The meter at each end of every empty stretch. */ parts: { from: number; to: number }[] }
+
+/** What no tenant used between two readings: the unit stood empty, so it is the landlord's. */
+export function emptyWater(prevM3: number, nowM3: number, shares: WaterShare[]): EmptyWater {
+  const parts: EmptyWater["parts"] = [];
+  let reached = prevM3;
+  for (const s of [...shares].sort((x, y) => x.fromM3 - y.fromM3)) {
+    if (s.fromM3 > reached) parts.push({ from: reached, to: s.fromM3 });
+    reached = Math.max(reached, s.toM3);
+  }
+  if (nowM3 > reached) parts.push({ from: reached, to: nowM3 });
+  return { units: parts.reduce((n, p) => n + p.to - p.from, 0), parts };
 }

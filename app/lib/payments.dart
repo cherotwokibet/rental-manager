@@ -574,11 +574,23 @@ Future<bool> billsWaterByMeter(DocumentReference agency, String unitId) async {
   return ((p.data()?['waterRateCents'] as num?) ?? 0) > 0;
 }
 
+/// What the unit's meter showed last. Null with no signal: the pop-up then works without it.
+Future<MeterBefore?> meterBefore(String agencyId, String unitId) async {
+  try {
+    return MeterBefore.from(await callFunction('unitMeterNow', {'agencyId': agencyId, 'unitId': unitId}));
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Asks before a move-out is recorded. Pops with (water meter reading or null) when confirmed.
 class MoveOutDialog extends StatefulWidget {
   final String unitId;
   final bool metered;
-  const MoveOutDialog({super.key, required this.unitId, required this.metered});
+
+  /// What the meter showed last; null when it could not be loaded.
+  final MeterBefore? meter;
+  const MoveOutDialog({super.key, required this.unitId, required this.metered, this.meter});
   @override
   State<MoveOutDialog> createState() => _MoveOutDialogState();
 }
@@ -597,6 +609,7 @@ class _MoveOutDialogState extends State<MoveOutDialog> {
     final t = Theme.of(context).textTheme;
     final typed = _water.text.trim().isNotEmpty;
     final m3 = parseAmount(_water.text);
+    final line = widget.meter == null ? null : handoverLine(widget.meter!, m3, leaving: true);
     return AppDialog(
       title: Text('Moved out of ${widget.unitId}'),
       content: SizedBox(
@@ -613,10 +626,14 @@ class _MoveOutDialogState extends State<MoveOutDialog> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 6),
-            Text(
+            if (line != null)
+              Text(line.text,
+                  key: const Key('moveout-water-line'),
+                  style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: line.warn ? context.brand.warning : null)),
+            if (line == null || !typed) Text(
               typed
                   ? 'Their water up to this reading is billed now, so it can come off the deposit.'
-                  : 'Read the meter today: it is how their last water is told apart from the next tenant\'s. Without it, that water is not billed until you type it.',
+                  : 'Read the meter before they leave. They pay up to this number, and water used after it is not theirs. Without it, their last water waits until you or the caretaker type it.',
               style: t.bodySmall,
             ),
           ],
@@ -626,7 +643,7 @@ class _MoveOutDialogState extends State<MoveOutDialog> {
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           key: const Key('moveout-confirm'),
-          onPressed: typed && (m3 == null || m3 < 0) ? null : () => Navigator.pop(context, (waterM3: m3)),
+          onPressed: typed && (m3 == null || m3 < 0 || line?.wrong == true) ? null : () => Navigator.pop(context, (waterM3: m3)),
           child: Text(widget.metered && !typed ? 'Moved out, no reading' : 'Moved out'),
         ),
       ],
@@ -652,7 +669,10 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
   Future<(bool, List<HandoverRow>)> _load() async {
     final metered = await billsWaterByMeter(widget.agency, widget.unitId);
     final rows = <HandoverRow>[];
-    for (final (id, kind) in [(widget.lastLeaseId, 'out'), (widget.leaseId, 'in')]) {
+    final due = (await widget.agency.collection('units').doc(widget.unitId).get()).data()?['meterDue'] as Map?;
+    // The last tenant's own move-in number is asked for only when it was never typed.
+    final lastIn = (due?['in'] as Map?)?['leaseId'] == widget.lastLeaseId ? widget.lastLeaseId : null;
+    for (final (id, kind) in [(lastIn, 'in'), (widget.lastLeaseId, 'out'), (widget.leaseId, 'in')]) {
       if (id == null) continue;
       final l = (await widget.agency.collection('leases').doc(id).get()).data() ?? {};
       rows.add(HandoverRow(
@@ -700,7 +720,7 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
               return const Text('This building is not billed by water meter. Set its price per unit of water on Properties and units to use this.');
             }
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Each tenant pays for water up to, or from, the reading on the day they changed. One reading is enough when nobody used water in between. $meterHelp',
+              Text('The tenant who left pays up to the number at move-out. The new tenant pays from the number at move-in. Water used in between is the landlord\'s. $meterHelp',
                   style: t.bodySmall),
               for (final r in rows)
                 Padding(

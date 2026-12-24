@@ -175,6 +175,9 @@ class _StatementCard extends StatelessWidget {
           for (final e in ((d['expenseItems'] as List?) ?? []).cast<Map>())
             Text('Expense: ${e['unitId'] != null ? '${e['unitId']} · ' : ''}${e['description']} · ${kes((e['amountCents'] as num).toInt())}',
                 style: t.bodySmall),
+          for (final e in ((d['emptyWater'] as List?) ?? []).cast<Map>())
+            Text('Water while empty: ${e['unitId']} · ${unitsText(e['units'] as num)}, worth ${kes((e['amountCents'] as num).toInt())} · the landlord\'s, not taken off the payout',
+                style: t.bodySmall),
           for (final a in ((d['advanceItems'] as List?) ?? []).cast<Map>())
             Text('Advance: ${a['description']} · ${kes((a['amountCents'] as num).toInt())} taken back, ${kes((a['remainingAfterCents'] as num).toInt())} still owed',
                 style: t.bodySmall),
