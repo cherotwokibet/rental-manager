@@ -33,6 +33,8 @@ export function statementEmail(s: Statement, version: number, agencyName: string
     line("Commission", -t.commissionCents),
     t.commissionVatCents ? line("VAT on commission", -t.commissionVatCents) : null,
     t.taxWithheldCents ? line("Tax withheld", -t.taxWithheldCents) : null,
+    t.waterKeptCents ? line("Kept to pay the water bill", -t.waterKeptCents) : null,
+    t.emptyWaterCents ? line("Water while units were empty", -t.emptyWaterCents) : null,
     t.expensesCents ? line("Expenses", -t.expensesCents) : null,
     t.advanceRecoveredCents ? line("Advance recovered", -t.advanceRecoveredCents) : null,
     line("Net due to you", t.netPayoutCents),

@@ -39,6 +39,17 @@ Future<void> pump(WidgetTester t, Widget w, {Size size = const Size(1300, 2600)}
 }
 
 void main() {
+  testWidgets('who pays the water bill: each choice says what it does to the payout', (t) async {
+    var by = 'landlord';
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+        builder: (_, set) => WaterBillChoice(paidBy: by, onChanged: (v) => set(() => by = v))))));
+    expect(find.textContaining('nothing is taken off'), findsOneWidget);
+    await t.tap(find.text('Agency'));
+    await t.pump();
+    expect(by, 'agency');
+    expect(find.textContaining("taken off the landlord's payout"), findsOneWidget);
+  });
+
   test('unit codes sort naturally and floors read as people say them', () {
     final codes = ['B10', 'B2', 'A1', 'B1']..sort(compareCodes);
     expect(codes, ['A1', 'B1', 'B2', 'B10']);

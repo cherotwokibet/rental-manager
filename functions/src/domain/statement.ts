@@ -56,11 +56,18 @@ export interface StatementInputs {
   expenses: { description: string; unitId?: string; amountCents: Cents }[];
   /** Agency advances to the landlord still being recovered (see domain/payouts). */
   advances?: { id: string; description: string; remainingCents: Cents; installmentCents: Cents }[];
-  emptyWater?: EmptyUnitWater[];
+  emptyWater?: Omit<EmptyUnitWater, "deducted">[];
+  /** Units in buildings whose water bill the agency pays: it keeps their water money to pay it with. */
+  agencyWaterUnitIds?: string[];
+  /** Buildings of that kind whose water bill was also typed as an expense. */
+  waterBillTwice?: string[];
 }
 
-/** Water used while a unit stood empty: the landlord's. Shown, never taken off the payout (the landlord pays the building's water bill already). */
-export interface EmptyUnitWater { unitId: string; units: number; parts: { from: number; to: number }[]; /** At the tenants' price. */ amountCents: Cents }
+/**
+ * Water used while a unit stood empty: the landlord's. Only shown where the landlord pays the
+ * building's water bill, which already includes it; taken off the payout where the agency pays the bill.
+ */
+export interface EmptyUnitWater { unitId: string; units: number; parts: { from: number; to: number }[]; /** At the tenants' price. */ amountCents: Cents; /** Taken off this payout. */ deducted: boolean }
 
 /**
  * One unit's month. It adds up across:
@@ -102,6 +109,10 @@ export interface Statement {
     waterUnits?: number;
     waterBilledCents?: Cents;
     waterCollectedCents: Cents;
+    /** Of that, kept by the agency because it pays the building's water bill. Missing on older statements. */
+    waterKeptCents?: Cents;
+    /** Empty units' water, taken off for the same reason. */
+    emptyWaterCents?: Cents;
     /** Deposits paid this month: held for the tenant, not landlord income, not in the payout. */
     depositsReceivedCents: Cents;
     /** Service charge and garbage collected: passed to the landlord, no commission (GUESS). */
@@ -248,7 +259,16 @@ export function buildStatement(i: StatementInputs): Statement {
   const expenses = i.expenses.reduce((s, e) => s + e.amountCents, 0);
   const water = sum((l) => l.waterCollectedCents);
   // GUESS: water collected passes to the landlord (who pays the water bill); commission is on rent only.
-  const before = rentCollected + water + service + penalties + damage - commission - commissionVat - taxWithheld - expenses;
+  // Where the agency pays the building's water bill, it keeps what tenants paid for water, and the
+  // landlord makes up what no tenant is billed for. The bill itself is then not an expense.
+  const agencyWater = new Set(i.agencyWaterUnitIds ?? []);
+  const waterKept = sum((l) => (agencyWater.has(l.unitId) ? l.waterCollectedCents : 0));
+  const empty = (i.emptyWater ?? []).map((e) => ({ ...e, deducted: agencyWater.has(e.unitId) }));
+  const emptyCost = empty.reduce((s, e) => s + (e.deducted ? e.amountCents : 0), 0);
+  for (const b of i.waterBillTwice ?? []) {
+    warnings.push(`${b}: the water bill is also in the expenses, though the agency pays it from the tenants' water money. Cancel that expense, or change who pays the water bill`);
+  }
+  const before = rentCollected + water - waterKept - emptyCost + service + penalties + damage - commission - commissionVat - taxWithheld - expenses;
   const adv = recoverAdvances(before, i.advances ?? []);
   const net = before - adv.totalCents;
   const short = (i.advances ?? []).some((a, n) => adv.items[n].amountCents < Math.min(a.installmentCents, a.remainingCents));
@@ -261,7 +281,7 @@ export function buildStatement(i: StatementInputs): Statement {
       rentBilledCents: sum((l) => l.rentBilledCents), rentCollectedCents: rentCollected,
       residentialRentCollectedCents: residential, commercialRentCollectedCents: commercial,
       waterUnits: allMetered ? sum((l) => l.waterUnits ?? 0) : 0, waterBilledCents: sum((l) => l.waterBilledCents ?? 0),
-      waterCollectedCents: water, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, damageCollectedCents: damage, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
+      waterCollectedCents: water, waterKeptCents: waterKept, emptyWaterCents: emptyCost, depositsReceivedCents: deposits, serviceCollectedCents: service, penaltiesCollectedCents: penalties, damageCollectedCents: damage, commissionCents: commission, commissionVatCents: commissionVat, taxWithheldCents: taxWithheld,
       expensesCents: expenses, advanceRecoveredCents: adv.totalCents, netPayoutCents: net,
       broughtForwardCents: sum((l) => l.broughtForwardCents ?? 0), otherBilledCents: sum((l) => l.otherBilledCents ?? 0),
       dueCents: sum((l) => l.dueCents ?? 0), paidCents: sum((l) => l.paidCents ?? 0), balanceCents: sum((l) => l.balanceCents),
@@ -273,7 +293,7 @@ export function buildStatement(i: StatementInputs): Statement {
     expenseItems: i.expenses.map((e) => ({ description: e.description, unitId: e.unitId ?? null, amountCents: e.amountCents })),
     carriedItems: carried.map((c) => c.item),
     advanceItems: adv.items,
-    emptyWater: i.emptyWater ?? [],
+    emptyWater: empty,
     warnings,
   };
 }

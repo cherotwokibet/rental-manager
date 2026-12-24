@@ -88,6 +88,8 @@ export async function saveProperty(db: Firestore, agencyId: string, raw: Record<
       name: i.name, landlordId: i.landlordId, prefix: i.prefix, location: i.location,
       waterRateCents: i.waterRateCents ?? FieldValue.delete(),
     };
+    // An app opened before this choice existed does not send it: the building keeps what it had.
+    const paidBy = raw.waterPaidBy === undefined ? {} : { waterPaidBy: i.waterPaidBy };
     if (raw.propertyId) {
       const pref = a.collection("properties").doc(String(raw.propertyId));
       const p = await tx.get(pref);
@@ -106,14 +108,14 @@ export async function saveProperty(db: Firestore, agencyId: string, raw: Record<
         });
         if (errs.length) throw new PropertyError(errs.slice(0, 5).join("; "), "already-exists");
       }
-      tx.set(pref, { ...fields, updatedAt: now, updatedBy: by }, { merge: true });
+      tx.set(pref, { ...fields, ...paidBy, updatedAt: now, updatedBy: by }, { merge: true });
       for (const u of units) {
         tx.update(u.ref, { propertyName: i.name, landlordId: i.landlordId, landlordName: landlord.get("name") });
       }
       return { propertyId: pref.id, created: false };
     }
     const id = await freeId(tx, a.collection("properties"), `${i.landlordId}-${i.prefix ?? i.name}`);
-    tx.create(a.collection("properties").doc(id), { ...fields, waterRateCents: i.waterRateCents ?? null, createdAt: now, createdBy: by });
+    tx.create(a.collection("properties").doc(id), { ...fields, waterRateCents: i.waterRateCents ?? null, waterPaidBy: i.waterPaidBy, createdAt: now, createdBy: by });
     return { propertyId: id, created: true };
   });
 }

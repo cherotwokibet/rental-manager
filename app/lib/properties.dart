@@ -393,6 +393,7 @@ class _PropertyDialogState extends State<PropertyDialog> {
   late final _prefix = TextEditingController(text: _d['prefix'] as String? ?? '');
   late final _location = TextEditingController(text: _d['location'] as String? ?? '');
   late final _water = TextEditingController(text: _shillings(_d['waterRateCents'] as num?));
+  late String _waterPaidBy = _d['waterPaidBy'] as String? ?? 'landlord';
   late String? _landlordId = _d['landlordId'] as String? ?? (widget.landlords.length == 1 ? widget.landlords.first.id : null);
   late final Map<String, String> _names = {for (final l in widget.landlords) l.id: l.data()['name'] as String? ?? l.id};
   bool _busy = false;
@@ -433,6 +434,7 @@ class _PropertyDialogState extends State<PropertyDialog> {
         'prefix': _prefix.text,
         'location': _location.text,
         'waterRateKes': _kes(_water),
+        'waterPaidBy': _waterPaidBy,
       });
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
@@ -507,7 +509,9 @@ class _PropertyDialogState extends State<PropertyDialog> {
         TextField(controller: _location, decoration: const InputDecoration(labelText: 'Where (optional)', hintText: 'e.g. Argwings Kodhek Rd, Kilimani')),
         _gap,
         TextField(
+          key: const Key('property-water'),
           controller: _water,
+          onChanged: (_) => setState(() {}),
           keyboardType: TextInputType.number,
           inputFormatters: _digits,
           decoration: const InputDecoration(
@@ -518,6 +522,10 @@ class _PropertyDialogState extends State<PropertyDialog> {
             helperMaxLines: 2,
           ),
         ),
+        if (_water.text.trim().isNotEmpty) ...[
+          _gap,
+          WaterBillChoice(paidBy: _waterPaidBy, onChanged: (v) => setState(() => _waterPaidBy = v)),
+        ],
       ],
     );
   }
