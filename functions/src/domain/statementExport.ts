@@ -38,11 +38,14 @@ export const OTHER_NOTE = "Other: late fees, service charge, damage, deposits an
 
 /** Water used while units stood empty, for the landlord to see. Empty when there was none. */
 export function emptyWaterNote(s: Statement): string[] {
-  const all = s.emptyWater ?? [];
-  if (!all.length) return [];
   const kes = (c: Cents) => `KES ${(c / 100).toLocaleString("en-KE", { maximumFractionDigits: 2 })}`;
-  const each = all.map((e) => `${e.unitId} ${unitsText(e.units)} (meter ${e.parts.map((p) => `${p.from} to ${p.to}`).join(", ")}, ${kes(e.amountCents)})`);
-  return [`Water used while units were empty: ${each.join("; ")}. No tenant is billed for it, so it is yours as part of the building's water bill. Nothing is taken off this payout for it.`];
+  const list = (deducted: boolean) => (s.emptyWater ?? []).filter((e) => !!e.deducted === deducted)
+    .map((e) => `${e.unitId} ${unitsText(e.units)} (meter ${e.parts.map((p) => `${p.from} to ${p.to}`).join(", ")}, ${kes(e.amountCents)})`).join("; ");
+  const shown = list(false), taken = list(true);
+  return [
+    ...(shown ? [`Water used while units were empty: ${shown}. No tenant is billed for it, so it is yours as part of the building's water bill. Nothing is taken off this payout for it.`] : []),
+    ...(taken ? [`Water used while units were empty: ${taken}. No tenant is billed for it, and the agency pays the building's water bill, so it is taken off this payout.`] : []),
+  ];
 }
 
 export interface Working { kind: "row" | "item" | "total" | "net"; label: string; cents: Cents; sub?: string }
@@ -69,6 +72,11 @@ export function workings(s: Statement): Working[] {
   row("Management commission", -t.commissionCents, s.commission?.label);
   if (t.commissionVatCents) row("VAT on commission", -t.commissionVatCents, `${(s.commission?.vatBps ?? 0) / 100}%`);
   if (t.taxWithheldCents) row("Tax withheld", -t.taxWithheldCents, `${s.tax.rateBps / 100}%`);
+  if (t.waterKeptCents) row("Water money kept to pay the water bill", -t.waterKeptCents, "the agency pays it");
+  if (t.emptyWaterCents) {
+    row("Water used while units were empty", -t.emptyWaterCents);
+    for (const e of (s.emptyWater ?? []).filter((x) => x.deducted)) out.push({ kind: "item", label: `${e.unitId}: ${unitsText(e.units)}`, cents: -e.amountCents });
+  }
   if (t.expensesCents) row("Expenses", -t.expensesCents);
   for (const e of s.expenseItems ?? []) out.push({ kind: "item", label: `${e.unitId ? `${e.unitId}: ` : ""}${e.description}`, cents: -e.amountCents });
   if (t.advanceRecoveredCents) row("Advance recovered", -t.advanceRecoveredCents);

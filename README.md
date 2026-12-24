@@ -507,8 +507,12 @@ Check: `cd functions && npm run e2e:terms` (Firestore emulator only).
   ask for the meter and show the units and amount before saving (`unitMeterNow`). The leaving tenant is
   billed up to their number at once and the new one from theirs, which they see on their Home straight away.
   Water used in between, while the unit is empty, is the landlord's: no bill, but listed on that month's
-  statement (`meterReadings.emptyWater`), and not taken off the payout because the landlord already pays the
-  building's water bill. A number left out waits in `units/{u}.meterDue`: it shows on the caretaker's Meters
+  statement (`meterReadings.emptyWater`). What happens to the payout is set per building, under Edit building,
+  "Who pays the building's water bill?" (`properties/{p}.waterPaidBy`). Landlord (default): tenants' water money
+  is passed on and empty units are only shown, as they are in the landlord's own bill. Agency: it keeps the
+  tenants' water money and empty units come off the payout at the tenants' price; the bill is then not an
+  expense too (the statement warns). Worked out after the month was approved, it goes on the next open month.
+  A number left out waits in `units/{u}.meterDue`: it shows on the caretaker's Meters
   page and in the month-end checks, and that water is held until it is typed there or under More, Water meter
   at change of tenant. One number serves both only when the next tenant came the same or the next day. A
   move-in number typed after the first monthly reading bills that first water then.

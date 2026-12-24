@@ -203,6 +203,26 @@ test("water when the tenant changes: the old tenant pays up to the move-out read
 });
 const emptyOf = async (landlordId: string) => (await gatherInputs(db, AG, landlordId, "2026-10")).emptyWater!;
 
+test("water bill paid by the agency: empty-unit water comes off the payout, on the next open month when typed late", async () => {
+  await A.collection("landlords").doc("AP").set({ name: "AP", commissionBps: 1000 });
+  await A.collection("properties").doc("PA").set({ name: "Agency Court", landlordId: "AP", waterRateCents: 15_000, waterPaidBy: "agency" });
+  await A.collection("units").doc("X-1").set({ label: "X-1", use: "residential", landlordId: "AP", propertyId: "PA", propertyName: "PA", status: "vacant", currentLeaseId: null, baseRentCents: 10 * K });
+  const readX = async (period: string, m3: number) => {
+    await A.collection("meterReadings").doc(`X-1_${period}`).set({ unitId: "X-1", propertyId: "PA", period, readingM3: m3, readAt: `${period}-28T08:00:00.000Z` });
+    await processReading(db, AG, `X-1_${period}`);
+  };
+  const old = await let_("X-1", "AP");
+  await readX("2026-09", 100);
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "X-1", { to: "vacant" }, "me", new Date("2026-10-10T09:00:00Z"));
+  await readX("2026-10", 118);
+  assert.equal((await billWater(db, AG, "2026-10")).held, 1);
+  await close("AP", "2026-10");
+  await recordHandover(db, AG, old, "out", 112, "me", new Date("2026-11-05T08:00:00Z"));
+  assert.equal((await totals("AP", "2026-10")).emptyWaterCents, 0, "October is closed");
+  const s = buildStatement(await gatherInputs(db, AG, "AP", "2026-11"));
+  assert.deepEqual([s.emptyWater!.map((e) => [e.unitId, e.units, e.deducted]), s.totals.emptyWaterCents, s.totals.netPayoutCents], [[["X-1", 6, true]], 90_000, -90_000]);
+});
+
 test("the move-in number typed after the first monthly reading: that first water is billed then", async () => {
   const l = await let_("W-7", "W", "2026-10-05");
   assert.equal((await A.collection("units").doc("W-7").get()).get("meterDue.in.day"), "2026-10-05");

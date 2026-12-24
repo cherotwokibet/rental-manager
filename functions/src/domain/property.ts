@@ -47,7 +47,10 @@ export function landlordInput(i: Record<string, unknown>): LandlordInput {
   return { name, paybill: paybillNumber(i.paybill), residency, phone };
 }
 
-export interface PropertyInput { name: string; landlordId: string; prefix: string | null; location: string | null; waterRateCents: number | null }
+export interface PropertyInput { name: string; landlordId: string; prefix: string | null; location: string | null; waterRateCents: number | null;
+  /** Who pays the water company for the building. agency: it keeps the tenants' water money and the landlord pays for empty units (domain/statement). */
+  waterPaidBy: WaterPaidBy }
+export type WaterPaidBy = "landlord" | "agency";
 
 /** Prefix used in unit codes, e.g. KIL in KIL-B4. Letters and digits, 1 to 8. */
 export function unitPrefix(v: unknown): string | null {
@@ -65,6 +68,7 @@ export function propertyInput(i: Record<string, unknown>): PropertyInput {
   return {
     name, landlordId, prefix: unitPrefix(i.prefix), location: text(i.location, 160) || null,
     waterRateCents: kesToCents(i.waterRateKes, "Water price per unit"),
+    waterPaidBy: i.waterPaidBy === "agency" ? "agency" : "landlord",
   };
 }
 

@@ -6,6 +6,8 @@ import { termsFromDocs } from "./domain/charges";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
 import { longDay } from "./domain/rent";
 import { coversBuilding } from "./domain/team";
+import { nextPeriod } from "./domain/lease";
+import { closedMonths } from "./payouts";
 import type { Invoice } from "./domain/types";
 
 /** Runs when a reading is created: finds the previous one and records consumption and status. */
@@ -151,10 +153,17 @@ async function billReading(
   }
   const made = [];
   for (const s of shares) made.push(await postWater(a, agency, unit, s, rate, period, now));
-  // Used while the unit stood empty: no tenant's bill, shown to the landlord on this month's statement.
+  // Used while the unit stood empty: no tenant's bill, shown to the landlord on the month's statement.
   const empty = emptyWater(wholeUnits(r.get("previousM3")), wholeUnits(r.get("readingM3")), shares);
   if (empty.units) {
-    await r.ref.update({ emptyWater: { ...empty, rateCents: rate, amountCents: waterChargeCents(empty.units, rate), landlordId: unit.get("landlordId") } });
+    // Worked out late, after that month's payout was approved: it goes on the next open month, once.
+    const landlordId = unit.get("landlordId") as string;
+    const closed = await closedMonths(a.firestore, a.id, landlordId);
+    let on = period;
+    while (closed.has(on)) on = nextPeriod(on);
+    if (!r.get("emptyWater")) {
+      await r.ref.update({ emptyWater: { ...empty, rateCents: rate, amountCents: waterChargeCents(empty.units, rate), landlordId, period: on } });
+    }
   }
   if (made.length) {
     await r.ref.update({

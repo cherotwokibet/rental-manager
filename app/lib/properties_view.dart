@@ -794,3 +794,37 @@ class PropertyUnitRow extends StatelessWidget {
     );
   }
 }
+
+/// Who pays the water company for the building, and what that does to the landlord's payout.
+class WaterBillChoice extends StatelessWidget {
+  const WaterBillChoice({super.key, required this.paidBy, required this.onChanged});
+  final String paidBy;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Who pays the building\'s water bill?', style: t.titleSmall),
+      const SizedBox(height: 6),
+      SegmentedButton<String>(
+        key: const Key('water-paid-by'),
+        segments: const [
+          ButtonSegment(value: 'landlord', label: Text('Landlord')),
+          ButtonSegment(value: 'agency', label: Text('Agency')),
+        ],
+        selected: {paidBy},
+        onSelectionChanged: (s) => onChanged(s.first),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        paidBy == 'agency'
+            ? 'The agency keeps what tenants pay for water. Water used while a unit is empty is taken off the landlord\'s payout, at the price above. Do not also enter the water bill as an expense.'
+            : 'What tenants pay for water goes to the landlord. Water used while a unit is empty is shown on their statement; nothing is taken off for it.',
+        style: t.bodySmall,
+      ),
+      const SizedBox(height: 4),
+      Text('A change counts for every statement made from now on.', style: t.bodySmall),
+    ]);
+  }
+}

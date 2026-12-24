@@ -116,8 +116,23 @@ test("water used while a unit was empty is shown to the landlord and changes no 
   const plain = buildStatement(base);
   const s = buildStatement({ ...base, emptyWater: [{ unitId: "A-1", units: 3, parts: [{ from: 112, to: 115 }], amountCents: 45_000 }] });
   assert.deepEqual(s.totals, plain.totals);
+  assert.equal(s.emptyWater![0].deducted, false);
   assert.deepEqual(emptyWaterNote(plain), []);
   assert.match(emptyWaterNote(s)[0], /A-1 3 units \(meter 112 to 115, KES 450\)/);
   assert.equal(landlordTables(s, { version: 1, agencyName: "X", made: "today" })[0].rows[0].at(-1), 3);
   assert.match(statementEmail(s, 1, "X").text, /while units were empty: A-1 3 units/);
+});
+
+test("the agency pays the water bill: it keeps the tenants' water money and empty units come off the payout", () => {
+  const base = { landlord: { id: "l", name: "L", commission: null, residency: "resident" as const, mriWithholding: false }, period: "2026-10",
+    units: ["A-1", "B-1"].map((code) => ({ code, use: "residential" as const, tenantName: null, balanceCents: 0 })), billed: [], expenses: [],
+    collected: [{ unitId: "A-1", account: "rent" as const, amountCents: 1_000_000 }, { unitId: "A-1", account: "water" as const, amountCents: 180_000 }, { unitId: "B-1", account: "water" as const, amountCents: 30_000 }],
+    emptyWater: ["A-1", "B-1"].map((unitId) => ({ unitId, units: 3, parts: [{ from: 112, to: 115 }], amountCents: 45_000 })) };
+  assert.equal(buildStatement(base).totals.netPayoutCents, 1_210_000, "the landlord pays it: everything passes on");
+  const s = buildStatement({ ...base, agencyWaterUnitIds: ["A-1"], waterBillTwice: ["Alpha"] });
+  assert.deepEqual([s.totals.waterCollectedCents, s.totals.waterKeptCents, s.totals.emptyWaterCents, s.totals.netPayoutCents], [210_000, 180_000, 45_000, 985_000]);
+  const rows = workings(s).filter((w) => w.kind === "row" || w.kind === "net");
+  assert.equal(rows.filter((w) => w.kind === "row").reduce((n, w) => n + w.cents, 0), rows.at(-1)!.cents, "the workings add up to the net");
+  assert.equal(emptyWaterNote(s).length, 2, "one building of each kind");
+  assert.ok(s.warnings.some((w) => /Alpha: the water bill is also in the expenses/.test(w)));
 });

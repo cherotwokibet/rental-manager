@@ -163,6 +163,8 @@ class _StatementCard extends StatelessWidget {
             kv('Commission', kes(c('commissionCents'))),
             if ((tot['commissionVatCents'] ?? 0) != 0) kv('VAT on commission', kes(c('commissionVatCents'))),
             kv('Tax withheld', kes(c('taxWithheldCents'))),
+            if ((tot['waterKeptCents'] ?? 0) != 0) kv('Kept to pay the water bill', kes(c('waterKeptCents'))),
+            if ((tot['emptyWaterCents'] ?? 0) != 0) kv('Water while empty', kes(c('emptyWaterCents'))),
             kv('Expenses', kes(c('expensesCents'))),
             if ((tot['advanceRecoveredCents'] ?? 0) != 0) kv('Advance recovered', kes(c('advanceRecoveredCents'))),
             kv('Net due to landlord', kes(c('netPayoutCents')), strong: true),
@@ -176,7 +178,7 @@ class _StatementCard extends StatelessWidget {
             Text('Expense: ${e['unitId'] != null ? '${e['unitId']} · ' : ''}${e['description']} · ${kes((e['amountCents'] as num).toInt())}',
                 style: t.bodySmall),
           for (final e in ((d['emptyWater'] as List?) ?? []).cast<Map>())
-            Text('Water while empty: ${e['unitId']} · ${unitsText(e['units'] as num)}, worth ${kes((e['amountCents'] as num).toInt())} · the landlord\'s, not taken off the payout',
+            Text('Water while empty: ${e['unitId']} · ${unitsText(e['units'] as num)}, worth ${kes((e['amountCents'] as num).toInt())} · ${e['deducted'] == true ? 'taken off the payout' : 'the landlord\'s, not taken off the payout'}',
                 style: t.bodySmall),
           for (final a in ((d['advanceItems'] as List?) ?? []).cast<Map>())
             Text('Advance: ${a['description']} · ${kes((a['amountCents'] as num).toInt())} taken back, ${kes((a['remainingAfterCents'] as num).toInt())} still owed',

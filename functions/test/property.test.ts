@@ -36,7 +36,7 @@ test("landlords, paybills and buildings", () => {
   assert.equal(unitPrefix("kil-"), "KIL");
   assert.throws(() => unitPrefix("K I L"), /prefix/);
   assert.deepEqual(propertyInput({ name: "Kilimani Heights", landlordId: "mary", prefix: "kil", waterRateKes: "150" }),
-    { name: "Kilimani Heights", landlordId: "mary", prefix: "KIL", location: null, waterRateCents: 15_000 });
+    { name: "Kilimani Heights", landlordId: "mary", prefix: "KIL", location: null, waterRateCents: 15_000, waterPaidBy: "landlord" });
   assert.throws(() => propertyInput({ name: "Kilimani Heights" }), /Choose the landlord/);
 });
 

@@ -47,16 +47,23 @@ export async function gatherInputs(
   db: Firestore, agencyId: string, landlordId: string, period: string,
 ): Promise<StatementInputs & { payments: Picked }> {
   const a = db.collection("agencies").doc(agencyId);
-  const [landlord, units, invoices, payments, expenses, extras, empty] = await Promise.all([
+  const [landlord, units, invoices, payments, expenses, extras, empty, properties] = await Promise.all([
     a.collection("landlords").doc(landlordId).get(),
     a.collection("units").where("landlordId", "==", landlordId).get(),
     a.collection("invoices").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     statementPayments(db, agencyId, landlordId, period),
     a.collection("expenses").where("landlordId", "==", landlordId).where("period", "==", period).get(),
     statementExtras(db, agencyId, landlordId),
-    a.collection("meterReadings").where("emptyWater.landlordId", "==", landlordId).where("period", "==", period).get(),
+    a.collection("meterReadings").where("emptyWater.landlordId", "==", landlordId).where("emptyWater.period", "==", period).get(),
+    a.collection("properties").where("landlordId", "==", landlordId).get(),
   ]);
   if (!landlord.exists) throw new Error(`no landlord ${landlordId}`);
+  const agencyPays = new Map(properties.docs.filter((p) => p.get("waterPaidBy") === "agency").map((p) => [p.id, p.get("name") as string]));
+  // The agency pays that bill out of the tenants' water money: as an expense it would count twice.
+  const waterBills = [
+    ...expenses.docs.filter((d) => d.get("cancelled") !== true).map((d) => ({ category: d.get("category"), propertyId: d.get("propertyId") as string })),
+    ...extras.recurring.filter((r) => r.startPeriod <= period && (r.endPeriod == null || r.endPeriod >= period)),
+  ].filter((e) => e.category === "Water bill" && agencyPays.has(e.propertyId));
   return {
     payments,
     landlord: {
@@ -82,6 +89,8 @@ export async function gatherInputs(
       ...recurringFor(period, extras.recurring),
     ],
     advances: advancesDue(period, extras.advances),
+    agencyWaterUnitIds: units.docs.filter((u) => agencyPays.has(u.get("propertyId"))).map((u) => u.id),
+    waterBillTwice: [...new Set(waterBills.map((e) => agencyPays.get(e.propertyId)!))],
     emptyWater: empty.docs.map((d) => ({
       unitId: d.get("unitId"), units: d.get("emptyWater.units"), parts: d.get("emptyWater.parts"), amountCents: d.get("emptyWater.amountCents"),
     })).sort((x, y) => x.unitId.localeCompare(y.unitId, "en", { numeric: true })),

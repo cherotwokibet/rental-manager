@@ -114,6 +114,7 @@ export async function statementExtras(db: Firestore, agencyId: string, landlordI
     recurring: recurring.docs.map((d) => ({
       id: d.id, description: d.get("description"), unitId: d.get("unitId") ?? null, amountCents: d.get("amountCents"),
       startPeriod: d.get("startPeriod"), endPeriod: d.get("endPeriod") ?? null,
+      category: d.get("category") ?? null, propertyId: d.get("propertyId") ?? null,
     })),
     advances: advances.docs.map((d) => ({
       id: d.id, description: d.get("description"), amountCents: d.get("amountCents"), installmentCents: d.get("installmentCents"),
