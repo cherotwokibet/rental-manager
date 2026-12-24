@@ -290,9 +290,32 @@ their lease, not the unit card. Move-in happens when a new lease starts.
 
 `publishUnitListing` sends a vacant unit (or one under notice, available from
 the move-out date) to the agency's listing app, built from an allow-list of
-unit fields so no tenant data can leave. Going under repair or off the market
-takes the listing down. The Realtor Platform connection is not built yet:
+unit fields so no tenant data can leave. Letting the unit, a repair or taking it
+off the market takes the listing down.
+
+**Realtor Platform.** An agency that has both connects them once: the owner makes
+a code in Realtor Platform (Users, Rental system) and an office admin pastes it
+under Vacancies, *Connect Realtor Platform*. Then:
+
+- **Advertise** opens a form with the photos, kind of home, area, map pin and
+  text. Rent, deposit and monthly charges come from the unit. The answers are kept
+  (`units/{u}.advert`, and `properties/{p}.advertPlace` for the whole building).
+- Editing the unit or building updates the listing at once.
+- An advert may wait for a manager's approval there; Vacancies shows that, and
+  the reason if it is sent back.
+- If Realtor Platform does not answer, nothing here fails: the unit is marked, and
+  `syncListingApps` (hourly) sends it again or takes it down. The same job reads
+  back what was approved, sent back or closed there.
+- Disconnecting takes every advert down first.
+
+The address and key are in `agencies/{a}/private/listingApp`, which no client can
+read. A code may point only to Google's function addresses, or to the hosts in
+`LISTING_APP_HOSTS` (comma-separated). Demo passes cannot connect. Without a
+connection the Advertise button is hidden, except in the demo, where
 `LISTINGS_ENV=mock` writes listings to `agencies/{a}/mockListingApp`.
+
+The code is `functions/src/listingApp.ts` and `functions/src/domain/advert.ts`.
+`npm run e2e:listings` runs it against a stand-in for Realtor Platform.
 
 ## Overview (agency dashboard)
 

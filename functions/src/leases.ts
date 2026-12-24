@@ -6,7 +6,7 @@ import { moveInLines, NewLeaseInput, nextPeriod, normalisePhone, validateLease }
 import { postInvoice } from "./ledger/post";
 import { nairobiDate } from "./domain/reminders";
 import type { Invoice } from "./domain/types";
-import type { ListingSink } from "./listings";
+import { ListingSink, takeDown } from "./listings";
 import { ChargeError, chargesFromList, LeaseCharge } from "./domain/charges";
 import { canTakeFromFormer, emailKey, idKey, samePersonProblem } from "./domain/tenantIdentity";
 import { ContactClashError, findClashes, takeFromFormer } from "./tenantIdentity";
@@ -139,8 +139,7 @@ export async function startLease(
   await postInvoice(db, agencyId, inv);
 
   if (r.listing?.live && r.listing.externalId) {
-    await sink.withdraw(agencyId, r.listing.externalId);
-    await uref.update({ "listing.live": false, "listing.withdrawnAt": now.toISOString(), "listing.withdrawnReason": "let" });
+    await takeDown(sink, agencyId, uref, "let", "let", now);
   }
   return { leaseId: r.leaseId, tenantId: r.tenantId, moveInInvoiceId: inv.id, moveInCents: total };
 }

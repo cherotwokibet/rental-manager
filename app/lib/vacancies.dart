@@ -1,8 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import 'advertise.dart';
 import 'charges_editor.dart';
+import 'main.dart' show demoControls;
 import 'models.dart';
 import 'payments.dart' show billsWaterByMeter, MoveOutDialog, parseAmount;
 import 'tenancy_terms.dart';
@@ -155,7 +158,10 @@ class _StatusActionsState extends State<StatusActions> {
 
 class VacanciesScreen extends StatefulWidget {
   final DocumentReference agency;
-  const VacanciesScreen({super.key, required this.agency});
+
+  /// Only office admins advertise, or connect Realtor Platform.
+  final bool isAdmin;
+  const VacanciesScreen({super.key, required this.agency, required this.isAdmin});
   @override
   State<VacanciesScreen> createState() => _VacanciesScreenState();
 }
@@ -164,10 +170,18 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
   // Kept in state: a new stream on every build would resubscribe in a loop.
   late final _units = widget.agency.collection('units').where('status', whereIn: ['vacant', 'notice', 'repair']).liveSnapshots();
 
+  late final _agency = widget.agency.withConverter<Map<String, dynamic>>(fromFirestore: (d, _) => d.data() ?? {}, toFirestore: (m, _) => m).liveSnapshots();
+
   DocumentReference get agency => widget.agency;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _agency,
+        builder: (context, snap) => _page(context, ListingApp.from(snap.data?.data())),
+      );
+
+  Widget _page(BuildContext context, ListingApp? app) {
+    Future<void> advert(Vacancy v) => showDialog(context: context, builder: (_) => AdvertiseDialog(agency: agency, vacancy: v, app: app!));
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _units,
       builder: (context, snap) {
@@ -176,21 +190,39 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
         final list = snap.data!.docs.map(Vacancy.fromDoc).toList();
         return VacanciesView(
           vacancies: list,
-          top: LeasesEnding(agency: agency),
+          subtitle: app == null
+              ? (demoControls ? null : 'Empty units, repairs and tenants on notice.')
+              : 'Empty units, repairs and tenants on notice. Advertised units show on Realtor Platform for ${app.agencyName}.',
+          headerActions: [if (widget.isAdmin) ListingAppButton(agency: agency, app: app)],
+          top: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (app?.problem != null) ListingAppProblem(agency: agency, app: app!, isAdmin: widget.isAdmin),
+            LeasesEnding(agency: agency),
+          ]),
           actions: VacancyActions(
+            // The demo has a pretend listing app until a real one is connected.
+            canAdvertise: widget.isAdmin && (app != null || demoControls),
             open: (v) => showUnitDetail(context, unit: v.unit, agency: agency),
             let: (v) => showDialog(
                 context: context,
                 builder: (_) => LetUnitDialog(agency: agency, unitId: v.code, baseRentCents: v.unit.baseRentCents, depositCents: v.unit.depositCents)),
-            advertise: (v) async {
+            editAdvert: app == null ? null : advert,
+            openListing: app == null ? null : (v) => launchUrl(Uri.parse(v.advert!.url!), mode: LaunchMode.externalApplication),
+            advertise: app != null ? advert : (v) async {
               if (await _call(context, 'publishUnitListing', {'agencyId': agency.id, 'unitId': v.code, 'description': ''}) == null &&
                   context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${v.code} is on the listing app.')));
               }
             },
             takeDown: (v) async {
-              if (await _call(context, 'withdrawUnitListing', {'agencyId': agency.id, 'unitId': v.code}) == null && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${v.code} is off the listing app.')));
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                final r = await functions.httpsCallable('withdrawUnitListing').call({'agencyId': agency.id, 'unitId': v.code});
+                messenger.showSnackBar(SnackBar(
+                    content: Text((r.data as Map)['withdrawn'] == true
+                        ? '${v.code} is off the listing app.'
+                        : 'Realtor Platform did not answer. ${v.code} comes down as soon as it does.')));
+              } on FirebaseFunctionsException catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text((e.message ?? e.code).replaceFirst(RegExp(r'\s*\[\d+\]$'), ''))));
               }
             },
             setStatus: (v, to) => changeUnitStatus(context, agency: agency, unitId: v.code, from: v.status, to: to),

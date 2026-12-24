@@ -16,7 +16,9 @@ import { exportStatement, generateStatement, StatementExportError } from "./stat
 import { ExportError, exportFormat } from "./domain/statementExport";
 import { InvalidTerms, setCommission } from "./commission";
 import { changeUnitStatus, publishVacancy, StatusError, withdrawVacancy } from "./vacancy";
-import { mockListingApp, NO_LISTING_APP } from "./listings";
+import { ListingAppError, ListingSink, mockListingApp, NO_LISTING_APP } from "./listings";
+import { AdvertError } from "./domain/advert";
+import { advertForm, connect as connectApp, connectionOf, disconnect as disconnectApp, PROVIDER, realtorPlatform, saveAdvert, syncAfterEdit, syncAllAgencies } from "./listingApp";
 import { NO_PROVIDER, queueReminders, sendQueued } from "./reminders";
 import { getStorage } from "firebase-admin/storage";
 import { defineSecret, defineString } from "firebase-functions/params";
@@ -337,7 +339,20 @@ export const setLandlordCommission = onCall({ region: REGION }, async (req) => {
 // Vacancies: notice, move-out, repair, and advertising on the agency's listing app
 // ---------------------------------------------------------------------------
 const listingsEnv = defineString("LISTINGS_ENV", { default: "none" });
-const listingSink = () => (listingsEnv.value() === "mock" ? mockListingApp(db) : NO_LISTING_APP);
+/** Addresses a connection code may point to besides Google's own, comma-separated (an agency's own domain). */
+const listingAppHosts = () => (process.env.LISTING_APP_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+const bucket = () => getStorage().bucket();
+/** The agency's Realtor Platform once connected; else the demo's pretend app; else none. */
+async function listingSink(agencyId: string): Promise<ListingSink> {
+  const c = await connectionOf(db, agencyId);
+  if (c) return realtorPlatform(db, bucket, c);
+  return listingsEnv.value() === "mock" ? mockListingApp(db) : NO_LISTING_APP;
+}
+const listingErr = (e: unknown): never => {
+  if (e instanceof ListingAppError) throw new HttpsError(e.kind === "unreachable" ? "unavailable" : "failed-precondition", e.message);
+  if (e instanceof StatusError || e instanceof AdvertError) throw new HttpsError("failed-precondition", e.message);
+  throw e;
+};
 const statusErr = (e: unknown): never => {
   if (e instanceof ReadingError) throw new HttpsError("failed-precondition", e.message);
   if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
@@ -350,7 +365,9 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
   const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
-  const r = await changeUnitStatus(db, listingSink(), agencyId, String(unitId), { to, moveOutDate, note, waterM3: water }, uid).catch(statusErr);
+  const r = await changeUnitStatus(db, await listingSink(agencyId), agencyId, String(unitId), { to, moveOutDate, note, waterM3: water }, uid).catch(statusErr);
+  // Still advertised (a notice given, or the tenant gone): when it is available from has changed.
+  await syncAfterEdit(db, bucket, agencyId, { unitId: String(unitId) });
   // Their last water, billed now so it is there when the deposit is settled.
   const finalWaterCents = r.leaseEnded && water !== undefined ? await billFinalWater(db, agencyId, r.leaseEnded) : 0;
   return { ...r, finalWaterCents };
@@ -372,7 +389,7 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   let charges;
   try { charges = leaseCharges(req.data ?? {}); } catch (e) { leaseErr(e); }
   const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
-  return startLease(db, listingSink(), agencyId, String(unitId), {
+  return startLease(db, await listingSink(agencyId), agencyId, String(unitId), {
     charges, waterM3: water,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
     tenantId: tenantId ? String(tenantId) : null, takeFromFormer: takeFromFormer === true,
@@ -471,21 +488,53 @@ export const waiveLateFee = onCall({ region: REGION }, async (req) => {
   return waivePenalty(db, agencyId, String(invoiceId), String(reason ?? ""), uid).catch(penaltyErr);
 });
 
-export const publishUnitListing = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, description } = req.data ?? {};
+/**
+ * Admin: put a vacant unit on the listing app. With Realtor Platform connected, `advert`
+ * is the form (kind of home, area, map pin, text, photos); it is kept for next time.
+ */
+export const publishUnitListing = onCall({ region: REGION, timeoutSeconds: 300, memory: "512MiB" }, async (req) => {
+  const { agencyId, unitId, description, advert } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
-  return publishVacancy(db, listingSink(), agencyId, String(unitId), uid, { description }).catch((e) => {
-    if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
-    if (String(e).includes("No listing app")) throw new HttpsError("failed-precondition", String((e as Error).message));
-    throw e;
-  });
+  try {
+    const sink = await listingSink(agencyId);
+    if (sink.name === PROVIDER && advert) await saveAdvert(db, bucket(), agencyId, String(unitId), advert, uid);
+    return await publishVacancy(db, sink, agencyId, String(unitId), uid, { description: description ?? advert?.description });
+  } catch (e) { return listingErr(e); }
 });
 
 export const withdrawUnitListing = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
-  return withdrawVacancy(db, listingSink(), agencyId, String(unitId), uid);
+  return withdrawVacancy(db, await listingSink(agencyId), agencyId, String(unitId), uid);
 });
+
+/** What the Advertise form opens with. */
+export const getUnitAdvert = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin"]);
+  return advertForm(db, agencyId, String(unitId)).catch(listingErr);
+});
+
+/** Admin: connect the agency's Realtor Platform with the code its owner made there. Not in a demo pass. */
+export const connectListingApp = onCall({ region: REGION }, async (req) => {
+  const { agencyId, code } = req.data ?? {};
+  const uid = requireStaff(req, agencyId, ["admin"]);
+  if ((req.auth?.token as { demoUntil?: number }).demoUntil) throw new HttpsError("permission-denied", "Not in a demo");
+  return connectApp(db, agencyId, code, uid, { hosts: listingAppHosts(), local: process.env.FUNCTIONS_EMULATOR === "true" }).catch(listingErr);
+});
+
+/** Admin: every advert comes down, and the key is forgotten. */
+export const disconnectListingApp = onCall({ region: REGION, timeoutSeconds: 540 }, async (req) => {
+  const { agencyId } = req.data ?? {};
+  requireStaff(req, agencyId, ["admin"]);
+  return disconnectApp(db, bucket, agencyId).catch(listingErr);
+});
+
+/** Hourly: what could not be sent or taken down then, and what was approved, sent back or closed on Realtor Platform. */
+export const syncListingApps = onSchedule(
+  { region: SCHEDULE_REGION, schedule: "25 * * * *", timeZone: "Africa/Nairobi", timeoutSeconds: 900, memory: "512MiB" },
+  async () => logger.info("listing apps", await syncAllAgencies(db, bucket, (agencyId, e) => logger.error("listing app sync failed", { agencyId, error: String(e) }))),
+);
 
 // ---------------------------------------------------------------------------
 // Caretakers and tenants: meter readings, repairs, how to pay
@@ -1051,7 +1100,9 @@ export const saveAgencyLandlord = onCall({ region: REGION }, async (req) => {
 export const saveAgencyProperty = onCall({ region: REGION }, async (req) => {
   const { agencyId, ...input } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin"]);
-  return saveProperty(db, agencyId, input, uid).catch(propertyErr);
+  const r = await saveProperty(db, agencyId, input, uid).catch(propertyErr);
+  if (!r.created) await syncAfterEdit(db, bucket, agencyId, { propertyId: r.propertyId });
+  return r;
 });
 
 /** Admin: stop managing a building (all units empty), or bring it back. */
@@ -1079,7 +1130,9 @@ export const addAgencyChargeType = onCall({ region: REGION }, async (req) => {
 export const editUnit = onCall({ region: REGION }, async (req) => {
   const { agencyId, unitId, ...input } = req.data ?? {};
   const uid = requireStaff(req, agencyId);
-  return updateUnit(db, agencyId, String(unitId), input, uid).catch(propertyErr);
+  const r = await updateUnit(db, agencyId, String(unitId), input, uid).catch(propertyErr);
+  await syncAfterEdit(db, bucket, agencyId, { unitId: String(unitId) });
+  return r;
 });
 
 /** Office: remove an empty unit (deleted if never used, otherwise archived), or restore an archived one. */

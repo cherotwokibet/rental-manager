@@ -15,6 +15,7 @@
     "e2e:pass": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/demoPass.e2e.js",
     "e2e:team": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/team.e2e.js",
     "e2e:payouts": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/payouts.e2e.js",
+    "e2e:listings": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 node --test --test-concurrency=1 lib/e2e/listingApp.e2e.js",
     "e2e:property": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/property.e2e.js",
     "e2e:invoices": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 node --test --test-concurrency=1 lib/e2e/invoices.e2e.js",
     "e2e:past": "tsc && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node --test --test-concurrency=1 lib/e2e/pastTenants.e2e.js",
