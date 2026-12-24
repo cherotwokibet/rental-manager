@@ -10,6 +10,7 @@ import {
   AdvanceRow, ExpenseError, locksStatement, nextStatus, PayoutAction, PayoutError, PayoutStatus, previousPeriod,
   validateAdvance, validateExpense, ExpenseInput, AdvanceInput,
 } from "./domain/payouts";
+import { monthName } from "./domain/statementEmail";
 import { ClosedStatement, countedTwice } from "./domain/statementCarry";
 
 const agency = (db: Firestore, a: string) => db.collection("agencies").doc(a);
@@ -22,7 +23,7 @@ async function payoutStatus(db: Firestore, agencyId: string, landlordId: string,
 
 async function refuseIfLocked(db: Firestore, agencyId: string, landlordId: string, period: string) {
   if (locksStatement(await payoutStatus(db, agencyId, landlordId, period))) {
-    throw new ExpenseError(`The ${period} payout for this landlord is already approved. Ask an admin to reopen it, or put this on next month.`);
+    throw new ExpenseError(`The ${monthName(period)} payout for this landlord is already approved. Ask an admin to reopen it, or put this on next month.`);
   }
 }
 
@@ -146,7 +147,7 @@ export async function closedMonths(db: Firestore, agencyId: string, landlordId: 
 /** Called before a statement is made: refuses a month whose payout is approved or paid. */
 export async function assertStatementOpen(db: Firestore, agencyId: string, landlordId: string, period: string) {
   const s = await payoutStatus(db, agencyId, landlordId, period);
-  if (locksStatement(s)) throw new PayoutError(`The ${period} payout is ${s}; reopen it before making a new statement`);
+  if (locksStatement(s)) throw new PayoutError(`The ${monthName(period)} payout is ${s}; reopen it before making a new statement`);
 }
 
 /** After a statement is made: its payout goes (back) to draft with the new figures. */

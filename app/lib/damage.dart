@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'ui/format.dart';
 
+import 'call_error.dart';
 import 'models.dart' show kes;
 import 'statements.dart' show functions;
 import 'ui/widgets.dart';
@@ -92,7 +94,7 @@ class _DamageDialogState extends State<DamageDialog> {
             content: Text('Billed ${kes((r.data['totalCents'] as num).toInt())} to ${widget.unitId}. The tenant gets an SMS.')));
       }
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -147,7 +149,7 @@ class _DepositDialogState extends State<DepositDialog> {
       final r = await functions.httpsCallable(fn).call(args ?? _args);
       if (fn == 'previewDepositSettlement') setState(() => _preview = (r.data['settlement'] as Map).cast<String, dynamic>());
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -193,7 +195,7 @@ class _DepositDialogState extends State<DepositDialog> {
                 else if (!snap.hasData)
                   const LinearProgressIndicator()
                 else if (done != null) ...[
-                  Text('Settled ${(done['settledAt'] as String).substring(0, 10)}', style: t.labelMedium),
+                  Text('Settled ${dayInLine(done['settledAt'] as String)}', style: t.labelMedium),
                   for (final i in (done['items'] as List).cast<Map>())
                     Text('${i['description']} · ${kes((i['amountCents'] as num).toInt())}', style: t.bodySmall),
                   const SizedBox(height: 8),

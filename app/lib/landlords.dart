@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
@@ -215,7 +216,7 @@ class _CommissionDialogState extends State<CommissionDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -303,7 +304,7 @@ class _ContactDialogState extends State<ContactDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

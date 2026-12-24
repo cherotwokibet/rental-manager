@@ -93,6 +93,17 @@ void main() {
     expect(walked!.every((r) => r.unit.floor == 'Floor 2'), isTrue);
   });
 
+  testWidgets('searching a unit already read does not say every unit is read', (t) async {
+    final rows = [
+      for (final u in tower().where((u) => u.occupied)) MeterRow(unit: u, last: 10, now: u.code == 'T201' ? 12 : null, status: u.code == 'T201' ? 'ok' : null),
+    ];
+    await pump(t, CaretakerMetersView(buildingId: 'p', rows: rows, period: '2026-12', rateLine: '', onRead: (_) {}));
+    await t.enterText(find.byType(TextField).first, 'T201');
+    await t.pump();
+    expect(find.text('All read'), findsNothing);
+    expect(find.text('No units match'), findsOneWidget);
+  });
+
   testWidgets('buildings page loads the rows on screen and pages them', (t) async {
     final shown = <String>{};
     final all = [for (var i = 0; i < 60; i++) CaretakerBuilding(id: 'b$i', name: 'Building ${i.toString().padLeft(2, '0')}')];

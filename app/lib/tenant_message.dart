@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'invoices.dart' show TenantContactDialog;
 import 'message_text.dart';
 import 'message_pages.dart';
@@ -257,7 +258,7 @@ class _TenantMessageSheetState extends State<TenantMessageSheet> {
       });
       messenger.showSnackBar(SnackBar(content: Text('${widget.unit.code}: ${said[0].toUpperCase()}${said.substring(1)}.')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

@@ -41,3 +41,10 @@ const statementPeriods = {
     _ => (null, null),
   };
 }
+
+/// Who lives in each unit now, by lease id, from the units themselves. Tenancies loaded from a
+/// spreadsheet have no name of their own, so lists of tenancies fall back on this.
+Map<String, String> tenantNamesByLease(Iterable<Map<String, dynamic>> units) => {
+  for (final u in units)
+    if (u['currentLeaseId'] is String && u['tenantName'] is String) u['currentLeaseId'] as String: u['tenantName'] as String,
+};

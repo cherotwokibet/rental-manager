@@ -830,9 +830,9 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
           padding: EdgeInsets.symmetric(horizontal: phone ? 6 : 10, vertical: 6),
           child: shown.isEmpty
               ? FriendlyEmpty(
-                  icon: _show == 'todo' ? Icons.task_alt_rounded : Icons.search_off_rounded,
-                  title: _show == 'todo' ? 'All read$where' : 'No units match',
-                  line: _show == 'todo' ? 'Every occupied unit here has this month\'s reading.' : 'Try another filter, floor or search.',
+                  icon: _show == 'todo' && todo.isEmpty ? Icons.task_alt_rounded : Icons.search_off_rounded,
+                  title: _show == 'todo' && todo.isEmpty ? 'All read$where' : 'No units match',
+                  line: _show == 'todo' && todo.isEmpty ? 'Every occupied unit here has this month\'s reading.' : 'Try another filter, floor or search.',
                 )
               : PagedColumn<MeterRow>(
                   id: 'caretaker-meters',

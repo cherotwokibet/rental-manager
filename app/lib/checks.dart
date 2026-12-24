@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -46,7 +47,7 @@ class _ChecksScreenState extends State<ChecksScreen> {
         );
         if (snap.hasError) {
           final e = snap.error;
-          return ListView(padding: pagePadding(context), children: [header, Text(e is FirebaseFunctionsException ? (e.message ?? e.code) : '$e')]);
+          return ListView(padding: pagePadding(context), children: [header, Text(e is FirebaseFunctionsException ? (e.plain) : '$e')]);
         }
         if (!snap.hasData) return ListView(padding: pagePadding(context), children: [header, const LinearProgressIndicator()]);
         final checks = (snap.data!['checks'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();

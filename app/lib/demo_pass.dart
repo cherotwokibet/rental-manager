@@ -1,6 +1,7 @@
 // Personal demo passes: a link per prospect (/demo/<code>), one device, an end
 // time, and its own copy of the sample data. The server side is
 // functions/src/demoPass.ts; this file is what the prospect and the owner see.
+import 'call_error.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -114,7 +115,7 @@ String shortWhen(DateTime d) {
 
 String _message(Object e) => switch (e) {
   // The plugin adds the HTTP status ("[400]") to the server's sentence; people need only the sentence.
-  FirebaseFunctionsException(:final message?) => message.replaceFirst(RegExp(r'\s*\[\d+\]$'), ''),
+  FirebaseFunctionsException(:final message?) => withoutStatus(message),
   FirebaseAuthException(:final message?) => message,
   _ => 'Something went wrong. Check your connection and try again.',
 };

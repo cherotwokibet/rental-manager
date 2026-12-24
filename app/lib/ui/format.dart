@@ -38,6 +38,13 @@ String friendlyDay(String iso) {
   return d.year == DateTime.now().year ? _dayMonth.format(d) : _dayMonthYear.format(d);
 }
 
+/// [friendlyDay] inside a sentence: "moved out today", "paid yesterday", "charged 15 Nov".
+String dayInLine(String iso) => switch (friendlyDay(iso)) {
+  'Today' => 'today',
+  'Yesterday' => 'yesterday',
+  final d => d,
+};
+
 /// "Fri 5 Dec".
 String weekdayDay(DateTime d) => _weekdayDay.format(d);
 

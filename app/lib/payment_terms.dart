@@ -4,7 +4,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'ui/format.dart';
+import 'ui/date_picker.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
@@ -99,7 +102,7 @@ class _PaymentTermsDialogState extends State<PaymentTermsDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -224,7 +227,7 @@ class _LateFeesDialogState extends State<LateFeesDialog> {
     try {
       await functions.httpsCallable('setLeasePenaltyExempt').call({'agencyId': widget.agency.id, 'leaseId': widget.leaseId, 'exempt': v});
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     }
   }
 
@@ -256,7 +259,7 @@ class _LateFeesDialogState extends State<LateFeesDialog> {
         _fees = _loadFees();
       });
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     }
   }
 
@@ -296,10 +299,10 @@ class _LateFeesDialogState extends State<LateFeesDialog> {
                     for (final f in fees)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: Text('${f['period']} · ${kes((f['totalCents'] as num).toInt())}'),
+                        title: Text('${formatMonth(f['period'] as String)} · ${kes((f['totalCents'] as num).toInt())}'),
                         subtitle: waived[f.id] != null
                             ? Text('Waived: ${waived[f.id]!['reason']}', style: t.bodySmall?.copyWith(color: b.success))
-                            : Text('Charged ${(f['issuedAt'] as String).substring(0, 10)}', style: t.bodySmall),
+                            : Text('Charged ${dayInLine(f['issuedAt'] as String)}', style: t.bodySmall),
                         trailing: waived[f.id] != null || !widget.isAdmin
                             ? null
                             : TextButton(onPressed: () => _waive(f.id, (f['totalCents'] as num).toInt()), child: const Text('Waive')),

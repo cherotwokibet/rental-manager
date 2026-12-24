@@ -15,17 +15,26 @@ test("bill lists the lines and how to pay", () => {
     firstName: "Grace", unitCode: "SC-309", dueDate: shortDate("2027-01-05"), balanceAfterCents: 800_000, paybill: "600100",
     lines: [{ description: "Rent 2027-01", amountCents: 800_000 }],
   });
-  assert.equal(t, "Hello Grace, new bill for SC-309: Rent 2027-01 KES 8,000. Due 5 Jan. Total to pay KES 8,000. Pay via M-Pesa Paybill 600100, account SC-309.");
+  assert.equal(t, "Hello Grace, new bill for SC-309: Rent January 2027 KES 8,000. Due 5 Jan. Total to pay KES 8,000. Pay via M-Pesa Paybill 600100, account SC-309.");
 });
 
 test("bill covered by credit says nothing to pay", () => {
   const lines = [{ description: "Rent 2027-01", amountCents: 650_000 }];
   const base = { firstName: "Nekesa", unitCode: "SC-410", dueDate: "5 Jan", paybill: "600100", lines };
-  assert.equal(billText({ ...base, balanceAfterCents: 0 }), "Hello Nekesa, new bill for SC-410: Rent 2027-01 KES 6,500. Due 5 Jan. Your credit covers it, nothing to pay.");
+  assert.equal(billText({ ...base, balanceAfterCents: 0 }), "Hello Nekesa, new bill for SC-410: Rent January 2027 KES 6,500. Due 5 Jan. Your credit covers it, nothing to pay.");
   assert.match(billText({ ...base, balanceAfterCents: -120_000 }), /nothing to pay\. You are still KES 1,200 ahead\.$/);
   assert.doesNotMatch(billText({ ...base, balanceAfterCents: -1 }), /Paybill/);
 });
 
 test("notice carries the building name", () => {
   assert.equal(noticeText("Sunrise Court", " Water off Tuesday 9am-1pm. "), "Sunrise Court: Water off Tuesday 9am-1pm.");
+});
+
+test("a bill SMS has no raw dates in it", () => {
+  const text = billText({
+    firstName: "Faith", unitCode: "SC-103", dueDate: "24 Dec", balanceAfterCents: 880_600, paybill: "600100",
+    lines: [{ description: "Deposit", amountCents: 700_000 }, { description: "Rent 2026-12 from 2026-12-24 (part month)", amountCents: 180_600 }],
+  });
+  assert.match(text, /Rent December 2026 from 24 Dec \(part month\) KES 1,806/);
+  assert.doesNotMatch(text, /\d{4}-\d{2}/);
 });

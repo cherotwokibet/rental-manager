@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'caretaker_view.dart';
 import 'models.dart';
 import 'ui/building_picker.dart' show pickBuilding, BuildingChoice;
@@ -115,7 +116,8 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
   void _changed() {
     if (_queued || !mounted) return;
     _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Asks for a frame too: on a still screen a post-frame callback waits until the next touch.
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
       _queued = false;
       if (mounted) setState(() {});
     });
@@ -167,7 +169,7 @@ class _CaretakerHomeState extends State<_CaretakerApp> {
     );
   }
 
-  String _name(String p) => widget.names?[p] ?? _nameDoc(p)?.data()?['name'] as String? ?? p;
+  String _name(String p) => widget.names?[p] ?? _nameDoc(p)?.data()?['name'] as String? ?? (_nameDoc(p) == null ? '…' : p);
   DocumentSnapshot<Map<String, dynamic>>? _nameDoc(String p) =>
       _watch('name:$p', () => agency.collection('properties').doc(p).snapshots()).value as DocumentSnapshot<Map<String, dynamic>>?;
 
@@ -553,7 +555,7 @@ class _ReadingsState extends State<_Readings> {
       m.showSnackBar(SnackBar(
           content: Text(a['status'] == 'check' ? '${a['reason']}' : '${r.unit.code} saved${units == null ? '' : ': ${unitsText(units)} used'}.')));
     } on FirebaseFunctionsException catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e.code == 'unavailable' || e.code == 'internal' ? 'No signal. Try again when you are online.' : e.message ?? e.code)));
+      m.showSnackBar(SnackBar(content: Text(e.code == 'unavailable' || e.code == 'internal' ? 'No signal. Try again when you are online.' : e.plain)));
     }
   }
 

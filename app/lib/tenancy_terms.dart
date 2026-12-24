@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'payments.dart' show CallFunction, callFunction, parseAmount;
 import 'tenancy_notices.dart' show regimeOf;
@@ -128,7 +129,7 @@ class _TenancyTermsDialogState extends State<TenancyTermsDialog> {
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
       final ask = e.details is Map && (e.details as Map)['needsAgreement'] == true;
-      setState(() => ask ? _caution = e.message : _problem = e.message ?? e.code);
+      setState(() => ask ? _caution = e.plain : _problem = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

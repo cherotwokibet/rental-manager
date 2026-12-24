@@ -4,10 +4,12 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'invoices.dart' show openTenantSms;
 import 'statement_format.dart';
 import 'ui/date_picker.dart';
+import 'ui/format.dart';
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -22,6 +24,9 @@ String lastMonth() {
   final d = DateTime(n.year, n.month - 1, 1);
   return '${d.year}-${d.month.toString().padLeft(2, '0')}';
 }
+
+/// How a landlord was paid, as in the form.
+const _payoutMethods = {'mpesa': 'M-Pesa', 'bank': 'bank transfer', 'cheque': 'cheque', 'cash': 'cash'};
 
 class StatementsScreen extends StatefulWidget {
   final DocumentReference agency;
@@ -49,9 +54,9 @@ class _StatementsScreenState extends State<StatementsScreen> {
         'period': _period,
       });
       final w = (r.data['warnings'] as List).cast<String>();
-      setState(() => _msg = 'Generated ${r.data['id']}${w.isEmpty ? '' : '. ${w.join('. ')}'}');
+      setState(() => _msg = 'Statement for ${formatMonth(_period)} is ready${w.isEmpty ? '' : '. ${w.join('. ')}'}');
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _msg = e.message ?? e.code);
+      setState(() => _msg = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -84,7 +89,7 @@ class _StatementsScreenState extends State<StatementsScreen> {
                 ),
               ),
               SizedBox(
-                width: phone ? double.infinity : 170,
+                width: phone ? double.infinity : 210,
                 child: MonthField(label: 'Month', pickerTitle: 'Statement month', value: _period, onChanged: (v) => setState(() => _period = v)),
               ),
               FilledButton.icon(
@@ -136,7 +141,7 @@ class _StatementCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text('${d['landlordName']}', style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            StatusPill(label: '${d['period']}', color: Theme.of(context).colorScheme.primary),
+            StatusPill(label: formatMonth(d['period'] as String), color: Theme.of(context).colorScheme.primary),
             Text('version ${d['version']}', style: t.bodySmall),
           ]),
           const SizedBox(height: 4),
@@ -153,6 +158,7 @@ class _StatementCard extends StatelessWidget {
             kv('Water collected', kes(c('waterCollectedCents'))),
             if ((tot['serviceCollectedCents'] ?? 0) != 0) kv('Service charge collected', kes(c('serviceCollectedCents'))),
             if ((tot['penaltiesCollectedCents'] ?? 0) != 0) kv('Penalties collected', kes(c('penaltiesCollectedCents'))),
+            if ((tot['damageCollectedCents'] ?? 0) != 0) kv('Damage paid for by tenants', kes(c('damageCollectedCents'))),
             if ((tot['depositsReceivedCents'] ?? 0) != 0) kv('Deposits received (held)', kes(c('depositsReceivedCents'))),
             kv('Commission', kes(c('commissionCents'))),
             if ((tot['commissionVatCents'] ?? 0) != 0) kv('VAT on commission', kes(c('commissionVatCents'))),
@@ -212,7 +218,7 @@ class _PayoutStepsState extends State<PayoutSteps> {
       });
       m.showSnackBar(SnackBar(content: Text('Payout ${r.data['status']}')));
     } on FirebaseFunctionsException catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      m.showSnackBar(SnackBar(content: Text(e.plain)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -287,7 +293,7 @@ class _PayoutStepsState extends State<PayoutSteps> {
           Text('Payout', style: t.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
           dot('Checked', at >= 1),
           dot('Approved', at >= 2),
-          dot(at >= 3 ? 'Paid ${p['paidOn']} · ${p['method']}${p['reference'] != null ? ' ${p['reference']}' : ''}' : 'Paid', at >= 3),
+          dot(at >= 3 ? 'Paid ${dayInLine('${p['paidOn']}')} · ${_payoutMethods[p['method']] ?? p['method']}${p['reference'] != null ? ' ${p['reference']}' : ''}' : 'Paid', at >= 3),
           if (status == 'draft')
             FilledButton.tonal(onPressed: _busy ? null : () => _step('check'), child: const Text('Mark checked')),
           if (status == 'checked')
@@ -331,7 +337,7 @@ class _DownloadButtonState extends State<_DownloadButton> {
         m.showSnackBar(SnackBar(content: Text('Saved ${file.name}')));
       }
     } on FirebaseException catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      m.showSnackBar(SnackBar(content: Text(e.plain)));
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -369,7 +375,7 @@ class _EmailButtonState extends State<_EmailButton> {
       m.showSnackBar(SnackBar(
           content: Text(st == 'sent' ? 'Emailed to ${r.data['to']}' : 'Not sent: ${r.data['error'] ?? st}')));
     } on FirebaseFunctionsException catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      m.showSnackBar(SnackBar(content: Text(e.plain)));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -386,7 +392,7 @@ class _EmailButtonState extends State<_EmailButton> {
         final sent = e?['status'] == 'sent';
         return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
           if (sent)
-            Text('Emailed ${(e!['sentAt'] as String).substring(0, 10)}${e['provider'] == 'mock' ? ' (mock)' : ''}',
+            Text('Emailed ${dayInLine(e!['sentAt'] as String)}${e['provider'] == 'mock' ? ' (mock)' : ''}',
                 style: t.bodySmall),
           if (e?['status'] == 'failed') Text('Email failed: ${e!['error']}', style: t.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error)),
           TextButton.icon(
@@ -540,7 +546,7 @@ class _NoticeDialogState extends State<_NoticeDialog> {
           content: Text('Notice sent to ${d['sent']} of ${d['queued']} tenants'
               '${d['noPhone'] > 0 ? '; ${d['noPhone']} have no phone number' : ''}.')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _msg = e.message ?? e.code);
+      setState(() => _msg = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

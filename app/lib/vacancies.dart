@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'advertise.dart';
 import 'charges_editor.dart';
 import 'main.dart' show demoControls;
@@ -27,7 +28,7 @@ Future<String?> _call(BuildContext context, String name, Map<String, dynamic> da
     await functions.httpsCallable(name).call(data);
     return null;
   } on FirebaseFunctionsException catch (e) {
-    final msg = e.message ?? e.code;
+    final msg = e.plain;
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     return msg;
   }
@@ -222,7 +223,7 @@ class _VacanciesScreenState extends State<VacanciesScreen> {
                         ? '${v.code} is off the listing app.'
                         : 'Realtor Platform did not answer. ${v.code} comes down as soon as it does.')));
               } on FirebaseFunctionsException catch (e) {
-                messenger.showSnackBar(SnackBar(content: Text((e.message ?? e.code).replaceFirst(RegExp(r'\s*\[\d+\]$'), ''))));
+                messenger.showSnackBar(SnackBar(content: Text(e.plain)));
               }
             },
             setStatus: (v, to) => changeUnitStatus(context, agency: agency, unitId: v.code, from: v.status, to: to),
@@ -356,7 +357,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
       _clashedWith = _typed();
-      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
+      setState(() => clash != null ? _clash = clash : _error = e.plain);
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -623,7 +624,7 @@ class _ChargesDialogState extends State<ChargesDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -725,7 +726,7 @@ class _PenaltyDialogState extends State<_PenaltyDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     }
   }
 
