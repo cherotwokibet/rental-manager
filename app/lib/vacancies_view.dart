@@ -21,20 +21,69 @@ int? daysVacant(String? since, DateTime asOf) {
 /// Whole shillings.
 int rentLostCents(int baseRentCents, int? days) => days == null ? 0 : (baseRentCents * days / 3000).round() * 100;
 
+/// Where a unit's advert stands on Realtor Platform (the unit's `listing`, kept by functions/src/listingApp.ts).
+class AdvertState {
+  const AdvertState({this.status, this.url, this.changeWaiting = false, this.reason, this.problem, this.photoProblem, this.takeDownDue = false, this.sentBack = false});
+  static AdvertState? fromListing(Map<String, dynamic>? l) {
+    if (l == null || l['provider'] != 'realtor-platform') return null;
+    final app = Map<String, dynamic>.from(l['app'] as Map? ?? const {});
+    final due = l['takeDownDue'] as Map?;
+    return AdvertState(
+      status: app['status'] as String?,
+      url: app['url'] as String?,
+      changeWaiting: app['editPending'] == true,
+      reason: app['reason'] as String?,
+      problem: (due?['problem'] ?? l['problem']) as String?,
+      photoProblem: l['photoProblem'] as String?,
+      takeDownDue: due != null,
+      sentBack: l['live'] != true && app['status'] == 'draft' && '${l['withdrawnReason']}'.startsWith('sent back'),
+    );
+  }
+
+  /// pending (a manager there has to approve it), live or expired; let, sold or draft once it is down.
+  final String? status;
+  final String? url;
+
+  /// A change waits for a manager's approval there; the listing shows the old details until then.
+  final bool changeWaiting;
+  final String? reason, problem, photoProblem;
+
+  /// The unit is let or off the market but Realtor Platform has not been told yet.
+  final bool takeDownDue;
+
+  /// Someone there sent it back instead of approving it.
+  final bool sentBack;
+
+  /// What the pill says, whether it needs attention, and the whole story. Null while all is well.
+  (String, bool, String)? get note {
+    if (takeDownDue) return ('Still showing', true, 'Not taken down yet: ${problem ?? 'Realtor Platform did not answer.'} It is tried again every hour.');
+    if (problem != null) return ('Change not sent', true, '$problem It is tried again every hour.');
+    if (sentBack) return ('Sent back', true, reason == null || reason!.isEmpty ? 'Sent back on Realtor Platform. Change the advert and send it again.' : 'Sent back on Realtor Platform: $reason');
+    if (status == 'pending') return ('Waiting for approval', false, 'A manager on Realtor Platform has to approve it before it shows.');
+    if (changeWaiting) return ('Change waiting', false, 'The listing is up. A manager on Realtor Platform has to approve the last change.');
+    if (photoProblem != null) return ('Photo missing', true, 'The listing is up, but a photo was not added: $photoProblem');
+    return null;
+  }
+}
+
 /// An empty unit, one under repair, or one whose tenant has given notice.
 class Vacancy {
-  const Vacancy({required this.unit, this.vacantSince, this.advertised = false, this.advertisedAt});
+  const Vacancy({required this.unit, this.vacantSince, this.advertised = false, this.advertisedAt, this.advert});
   Vacancy.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : unit = Unit.fromDoc(d),
         vacantSince = d.data()?['vacantSince'],
         advertised = (d.data()?['listing'] as Map?)?['live'] == true,
-        advertisedAt = (d.data()?['listing'] as Map?)?['publishedAt'] as String?;
+        advertisedAt = (d.data()?['listing'] as Map?)?['publishedAt'] as String?,
+        advert = AdvertState.fromListing(d.data()?['listing'] as Map<String, dynamic>?);
   final Unit unit;
 
   /// YYYY-MM-DD the unit became empty.
   final String? vacantSince;
   final bool advertised;
   final String? advertisedAt;
+
+  /// Null unless the unit is or was on Realtor Platform.
+  final AdvertState? advert;
 
   String get code => unit.code;
   String get status => unit.status;
@@ -47,9 +96,15 @@ class Vacancy {
 /// What the page does when a button is pressed. The live page talks to the
 /// server; previews and tests leave them as they are.
 class VacancyActions {
-  const VacancyActions({this.open, this.let, this.advertise, this.takeDown, this.setStatus});
+  const VacancyActions({this.open, this.let, this.advertise, this.editAdvert, this.openListing, this.takeDown, this.setStatus, this.canAdvertise = true});
   final void Function(Vacancy)? open;
   final Future<void> Function(Vacancy)? let, advertise, takeDown;
+
+  /// Only with Realtor Platform connected: change the advert, see the listing.
+  final Future<void> Function(Vacancy)? editAdvert, openListing;
+
+  /// Off when there is nowhere to advertise, or this person may not: the button is not shown.
+  final bool canAdvertise;
 
   /// Moves the unit to another status: vacant (ready to let / moved out), repair, not_rented, occupied (notice withdrawn).
   final Future<void> Function(Vacancy, String to)? setStatus;
@@ -93,13 +148,17 @@ class _Building {
 
 /// The vacancies page, given the vacancies (so it can be previewed and tested without Firestore).
 class VacanciesView extends StatefulWidget {
-  const VacanciesView({super.key, required this.vacancies, this.actions = const VacancyActions(), this.now, this.top});
+  const VacanciesView({super.key, required this.vacancies, this.actions = const VacancyActions(), this.now, this.top, this.subtitle, this.headerActions = const []});
   final List<Vacancy> vacancies;
   final VacancyActions actions;
   final DateTime? now;
 
   /// Shown under the totals, e.g. leases ending soon.
   final Widget? top;
+
+  /// Beside the page title, e.g. connecting Realtor Platform.
+  final List<Widget> headerActions;
+  final String? subtitle;
   @override
   State<VacanciesView> createState() => _VacanciesViewState();
 }
@@ -339,9 +398,10 @@ class _VacanciesViewState extends State<VacanciesView> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const PageHeader(
+            PageHeader(
               title: 'Vacancies',
-              subtitle: 'Empty units, repairs and tenants on notice. Advertised units go on the agency listing app.',
+              subtitle: widget.subtitle ?? 'Empty units, repairs and tenants on notice. Advertised units go on the agency listing app.',
+              actions: widget.headerActions,
             ),
             _Summary(
               all: all,
@@ -747,11 +807,28 @@ class _Buttons extends StatelessWidget {
       _ => null,
     };
     // Advertising comes second: before a unit empties (notice) or while it waits for a tenant.
-    final canAdvertise = status == 'vacant' || status == 'notice';
+    final canAdvertise = actions.canAdvertise && (status == 'vacant' || status == 'notice');
+    final note = v.advert?.note;
+    final edit = actions.editAdvert;
     final Widget? advert = v.advertised
         ? Tooltip(
-            message: v.advertisedAt == null ? 'On the listing app' : 'On the listing app since ${friendlyDay(v.advertisedAt!)}',
-            child: StatusPill(label: 'Advertised', color: b.success, icon: Icons.campaign_outlined))
+            message: note?.$3 ?? (v.advertisedAt == null ? 'On the listing app' : 'On the listing app since ${friendlyDay(v.advertisedAt!)}'),
+            // A phone shows no tooltip, so tapping opens the advert, which says the same at the top.
+            child: InkWell(
+              key: Key('advert-${v.code}'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: busy || edit == null || !canAdvertise ? null : () => run(() => edit(v)),
+              child: StatusPill(
+                  label: note?.$1 ?? 'Advertised',
+                  color: note == null ? b.success : (note.$2 ? b.warning : b.info),
+                  icon: note?.$2 == true ? Icons.error_outline : Icons.campaign_outlined),
+            ))
+        : canAdvertise && v.advert?.sentBack == true
+            ? OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(visualDensity: density, foregroundColor: b.warning),
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Sent back'),
+                onPressed: busy ? null : () => run(actions.advertise == null ? null : () => actions.advertise!(v)))
         : canAdvertise
             ? OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(visualDensity: density),
@@ -760,7 +837,9 @@ class _Buttons extends StatelessWidget {
                 onPressed: busy ? null : () => run(actions.advertise == null ? null : () => actions.advertise!(v)))
             : null;
     final menu = <(String, IconData, Future<void> Function()?)>[
-      if (v.advertised) ('Take down advert', Icons.unpublished_outlined, actions.takeDown == null ? null : () => actions.takeDown!(v)),
+      if (v.advertised && v.advert?.url != null && actions.openListing != null) ('See the listing', Icons.open_in_new, () => actions.openListing!(v)),
+      if (v.advertised && edit != null && canAdvertise) ('Change the advert', Icons.edit_outlined, () => edit(v)),
+      if (v.advertised && actions.canAdvertise) ('Take down advert', Icons.unpublished_outlined, actions.takeDown == null ? null : () => actions.takeDown!(v)),
       if (status == 'notice') ('Notice withdrawn', Icons.undo, set('occupied')),
       if (status == 'notice') ('Moved out', Icons.logout, set('vacant')),
       if (status == 'vacant' || status == 'not_rented') ('Under repair', Icons.handyman_outlined, set('repair')),

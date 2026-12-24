@@ -35,8 +35,8 @@ interface TokenAuth {
 
 /** Collections whose documents have subcollections of their own. */
 const NESTED = new Set(["leases", "units", "landlords"]);
-/** Not copied: PDFs in Storage that only the source agency can open, and sent mail. */
-const SKIP = new Set(["landlordStatements", "statementEmails"]);
+/** Not copied: PDFs in Storage that only the source agency can open, sent mail, and keys to other systems. */
+const SKIP = new Set(["landlordStatements", "statementEmails", "private"]);
 
 async function copyTree(db: Firestore, from: DocumentReference, to: DocumentReference, src: string, dst: string, w: FirebaseFirestore.BulkWriter): Promise<number> {
   let n = 0;
@@ -61,7 +61,8 @@ export async function makeSandbox(db: Firestore, code: string, label: string) {
   const agencyId = sandboxAgencyId(code);
   const dst = db.doc(`agencies/${agencyId}`);
   const w = db.bulkWriter();
-  w.set(dst, { ...rewriteAgency(srcSnap.data(), template, agencyId) as object, name: label, demoPass: code, copiedFrom: template, createdAt: new Date().toISOString() });
+  const { listingApp: _connected, ...own } = rewriteAgency(srcSnap.data(), template, agencyId) as Record<string, unknown>;
+  w.set(dst, { ...own, name: label, demoPass: code, copiedFrom: template, createdAt: new Date().toISOString() });
   const docs = await copyTree(db, src, dst, template, agencyId, w);
   await w.close();
   // Paybill numbers of their own, so a test payment never lands in another copy.

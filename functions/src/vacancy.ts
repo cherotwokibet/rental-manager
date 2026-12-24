@@ -4,7 +4,7 @@
 import { FieldValue, Firestore } from "firebase-admin/firestore";
 import { canChange, endsListing, isMoveOut, listable, toListing } from "./domain/vacancy";
 import type { UnitStatus } from "./domain/types";
-import type { ListingSink } from "./listings";
+import { ListingSink, takeDown } from "./listings";
 
 export class StatusError extends Error {}
 
@@ -63,8 +63,7 @@ export async function changeUnitStatus(
 
   // Outside the transaction: talk to the listing app.
   if (result.listing?.live && endsListing(result.to) && result.listing.externalId) {
-    await sink.withdraw(agencyId, result.listing.externalId);
-    await uref.update({ "listing.live": false, "listing.withdrawnAt": now.toISOString(), "listing.withdrawnReason": `status ${result.to}` });
+    await takeDown(sink, agencyId, uref, "off-market", `status ${result.to}`, now);
   }
   return { from: result.from, to: result.to, leaseEnded: result.leaseEnded };
 }
@@ -82,11 +81,11 @@ export async function publishVacancy(
     code: u.id, label: u.get("label") ?? u.id, propertyName: u.get("propertyName") ?? "", floor: u.get("floor") ?? null,
     use: u.get("use") ?? "unknown", baseRentCents: u.get("baseRentCents") ?? 0, status, moveOutDate: u.get("moveOutDate"),
   }, now.toISOString().slice(0, 10), opts);
-  const { externalId } = await sink.publish(db.collection("agencies").doc(agencyId).id, listing);
+  const { externalId, ...kept } = await sink.publish(db.collection("agencies").doc(agencyId).id, listing);
   await uref.update({
-    listing: { ...listing, live: true, externalId, provider: sink.name, publishedAt: now.toISOString(), publishedBy: by },
+    listing: { ...listing, ...kept, live: true, externalId, provider: sink.name, publishedAt: now.toISOString(), publishedBy: by },
   });
-  return { externalId, listing };
+  return { externalId, listing, app: kept.app ?? null, photoProblem: kept.photoProblem ?? null };
 }
 
 export async function withdrawVacancy(db: Firestore, sink: ListingSink, agencyId: string, unitId: string, by: string, now = new Date()) {
@@ -94,7 +93,5 @@ export async function withdrawVacancy(db: Firestore, sink: ListingSink, agencyId
   const u = await uref.get();
   const l = u.get("listing") as { externalId?: string; live?: boolean } | undefined;
   if (!l?.live || !l.externalId) return { withdrawn: false };
-  await sink.withdraw(agencyId, l.externalId);
-  await uref.update({ "listing.live": false, "listing.withdrawnAt": now.toISOString(), "listing.withdrawnReason": `by ${by}` });
-  return { withdrawn: true };
+  return { withdrawn: await takeDown(sink, agencyId, uref, "off-market", `by ${by}`, now) };
 }

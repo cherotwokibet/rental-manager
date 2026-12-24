@@ -107,7 +107,7 @@ class _BoardScreenState extends State<BoardScreen> {
         1 => UnitsBoard(agency: agency),
         2 => InboxScreen(agency: agency),
         3 => IssuesList(agency: agency),
-        4 => VacanciesScreen(agency: agency),
+        4 => VacanciesScreen(agency: agency, isAdmin: widget.isAdmin),
         5 => ListView(padding: pagePadding(context), children: [
             const PageHeader(title: 'Repairs', subtitle: 'Reported by caretakers and tenants, newest first.'),
             RepairList(
