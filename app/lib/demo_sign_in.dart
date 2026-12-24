@@ -7,6 +7,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'demo_people_view.dart';
 import 'models.dart';
 import 'ui/widgets.dart';
@@ -27,7 +28,7 @@ Future<bool> demoSignIn(BuildContext context,
     await FirebaseAuth.instance.signInWithCustomToken((r.data as Map)['token'] as String);
     return true;
   } on FirebaseFunctionsException catch (e) {
-    messenger?.showSnackBar(SnackBar(content: Text((e.message ?? e.code).replaceFirst(RegExp(r'\s*\[\d+\]$'), ''))));
+    messenger?.showSnackBar(SnackBar(content: Text(e.plain)));
   } on FirebaseAuthException catch (e) {
     messenger?.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
   } catch (e) {

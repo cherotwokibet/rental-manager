@@ -11,6 +11,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'call_error.dart';
 import 'models.dart' show kes;
 import 'statements.dart' show functions;
 import 'ui/format.dart' show friendlyDay;
@@ -42,8 +43,8 @@ class ListingApp {
 }
 
 /// The words for a failed call: the server's own when it gave some.
-String _why(Object e) => e is FirebaseFunctionsException && e.code != 'internal' && e.message != null
-    ? e.message!.replaceFirst(RegExp(r'\s*\[\d+\]$'), '')
+String _why(Object e) => e is FirebaseFunctionsException && e.code != 'internal'
+    ? e.plain
     : 'Something went wrong. Check your connection and try again.';
 
 // ---------------------------------------------------------------- connecting

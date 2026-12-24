@@ -8,6 +8,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'payment_terms.dart' show Terms;
@@ -218,7 +219,7 @@ class _InvoiceRow extends StatelessWidget {
           content: Text('${doc['unitId']}: '
               '${[if (channels.contains('sms')) 'SMS ${d['sms']?['status']}', if (channels.contains('email')) 'email ${_label(d['email']?['status'])}'].join(', ')}')));
     } on FirebaseFunctionsException catch (e) {
-      m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      m.showSnackBar(SnackBar(content: Text(e.plain)));
     }
   }
 
@@ -321,7 +322,7 @@ class _InvoiceDayDialogState extends State<InvoiceDayDialog> {
       });
       if (mounted) Navigator.pop(context);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -391,7 +392,7 @@ class _SendNowDialogState extends State<_SendNowDialog> {
               ? 'Every ${monthLabel(_month)} invoice for ${widget.landlord['name']} was already sent.'
               : 'Sent ${d['sent']} invoices for ${monthLabel(_month)} (${d['issued']} new).')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _msg = e.message ?? e.code);
+      setState(() => _msg = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -479,7 +480,7 @@ class _TenantSmsScreenState extends State<TenantSmsScreen> {
               '${d['noPhone'] > 0 ? '; ${d['noPhone']} have no phone number' : ''}'
               '${d['queued'] > d['sent'] ? '; the rest wait for the SMS provider' : ''}.')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -726,7 +727,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
       _clashedWith = _typed();
-      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
+      setState(() => clash != null ? _clash = clash : _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -744,7 +745,7 @@ class _TenantContactDialogState extends State<TenantContactDialog> {
               'Open Contact again to change their phone or email.')));
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);
-      setState(() => clash != null ? _clash = clash : _error = e.message ?? e.code);
+      setState(() => clash != null ? _clash = clash : _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

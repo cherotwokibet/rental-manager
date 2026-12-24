@@ -153,7 +153,7 @@ async function main() {
       notes: str(t.notes) || null, importBatch: BATCH,
     }, { merge: true });
     await a.collection("leases").doc(leaseId).set({
-      unitId: code, tenantId, landlordId, status: "active", rentCents,
+      unitId: code, tenantId, tenantName: str(t.tenant_names) || null, propertyName: str(u.property) || null, landlordId, status: "active", rentCents,
       depositHeldCents: numOrNull(t.deposit_held) == null ? null : toCents(numOrNull(t.deposit_held)),
       agreement: str(t.agreement) || "unknown", agreementDate: str(t.agreement_date) || null, importBatch: BATCH,
     }, { merge: true });

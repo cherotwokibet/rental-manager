@@ -10,6 +10,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
@@ -53,7 +54,7 @@ Future<void> openAgreement(BuildContext context, String agencyId, String id) asy
     final d = (r.data as Map).cast<String, dynamic>();
     downloadBytes(d['fileName'] as String, base64Decode(d['base64'] as String), type: d['contentType'] as String);
   } on FirebaseFunctionsException catch (e) {
-    if (context.mounted) _toast(context, e.message ?? 'Could not open the agreement');
+    if (context.mounted) _toast(context, e.plainOr('Could not open the agreement'));
   }
 }
 
@@ -76,9 +77,9 @@ Future<bool> uploadAgreement(BuildContext context, DocumentReference agency, Map
     if (context.mounted) _toast(context, 'Filed ${agreementKinds[party['kind']]?.toLowerCase() ?? 'agreement'}.');
     return true;
   } on FirebaseFunctionsException catch (e) {
-    if (context.mounted) _toast(context, e.message ?? 'Could not file it');
+    if (context.mounted) _toast(context, e.plainOr('Could not file it'));
   } on FirebaseException catch (e) {
-    if (context.mounted) _toast(context, e.message ?? 'Upload failed');
+    if (context.mounted) _toast(context, e.plainOr('Upload failed'));
   }
   return false;
 }
@@ -126,7 +127,7 @@ class AgreementTile extends StatelessWidget {
                 try {
                   await functions.httpsCallable('updateAgreementFile').call({'agencyId': agencyId, 'id': data['id'], 'sharedWithTenants': v});
                 } on FirebaseFunctionsException catch (e) {
-                  if (context.mounted) _toast(context, e.message ?? 'Could not change it');
+                  if (context.mounted) _toast(context, e.plainOr('Could not change it'));
                 }
               },
             ),
@@ -186,7 +187,7 @@ class _LeaseAgreementDialogState extends State<LeaseAgreementDialog> {
       downloadBytes(d['fileName'] as String, base64Decode(d['pdfBase64'] as String));
       if (mounted) _toast(context, 'Draft made. Print it, have it signed, then upload the signed copy.');
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) _toast(context, e.message ?? 'Could not make the draft');
+      if (mounted) _toast(context, e.plainOr('Could not make the draft'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -463,7 +464,7 @@ class _MyAgreementsCardState extends State<MyAgreementsCard> {
       child: FutureBuilder<Map<String, dynamic>>(
         future: _data,
         builder: (context, s) {
-          if (s.hasError) return Text('Could not load them. ${s.error is FirebaseFunctionsException ? (s.error as FirebaseFunctionsException).message : ''}');
+          if (s.hasError) return Text('Could not load them. ${s.error is FirebaseFunctionsException ? (s.error as FirebaseFunctionsException).plain : ''}');
           if (!s.hasData) return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()));
           final list = ((s.data!['agreements'] as List?) ?? []).map((e) => (e as Map).cast<String, dynamic>()).toList();
           final c = (s.data!['contacts'] as Map?)?.cast<String, dynamic>();

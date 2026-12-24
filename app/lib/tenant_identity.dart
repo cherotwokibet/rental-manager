@@ -5,6 +5,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'statements.dart' show functions;
 import 'ui/theme.dart';
 
@@ -41,7 +42,7 @@ class ClashInfo {
   static ClashInfo? from(FirebaseFunctionsException e) {
     if (e.code != 'already-exists' || e.details is! Map) return null;
     final d = e.details as Map;
-    return ClashInfo(e.message ?? 'These details belong to another tenant.',
+    return ClashInfo(e.plainOr('These details belong to another tenant.'),
         ((d['clashes'] as List?) ?? []).map((c) => Clash(c as Map)).toList(), d['canTakeFromFormer'] == true);
   }
 
@@ -193,7 +194,7 @@ class _SamePersonSearchState extends State<SamePersonSearch> {
       final r = await findTenants(widget.agencyId, q);
       if (mine == _seq && mounted) setState(() => (_found = r, _error = null));
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => _error = e.message ?? e.code);
+      if (mounted) setState(() => _error = e.plain);
     } finally {
       if (mine == _seq && mounted) setState(() => _busy = false);
     }

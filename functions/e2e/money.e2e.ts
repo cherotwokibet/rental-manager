@@ -208,12 +208,40 @@ test("no reading at the change: nobody is billed until the office types it", asy
   assert.deepEqual([...await water(old), ...await water(fresh)], []);
   const check = (await agencyChecks(db, AG, "2026-11", "2026-11-02")).find((c) => c.id === "water-held")!;
   assert.deepEqual(check.items.map((i) => i.label), ["W-2"]);
-  await assert.rejects(recordHandover(db, AG, old, "out", 45, "me"), /already at 50/);
+  await assert.rejects(recordHandover(db, AG, old, "out", 45, "me"), /already at 50 on 28 September 2026/);
   await assert.rejects(recordHandover(db, AG, old, "out", 75, "me"), /only at 70/);
   assert.equal((await recordHandover(db, AG, old, "out", 62, "me")).billedCents, 20 * 15_000);
   assert.deepEqual(await water(old), [["water-final", 12]]);
   assert.deepEqual(await water(fresh), [["2026-10-water", 8]]);
   assert.equal((await agencyChecks(db, AG, "2026-11", "2026-11-02")).find((c) => c.id === "water-held")!.items.length, 0);
+});
+
+test("a new tenant's first water counts from the meter at move-in, and a typing mistake is asked about", async () => {
+  const l = await let_("W-4", "W", "2026-10-05", 200);
+  await read("W-4", "2026-10", 209);
+  assert.deepEqual([(await waterUse(l)).from, (await waterUse(l)).units], [200, 9]);
+  assert.equal((await billWater(db, AG, "2026-10")).billed, 1);
+  assert.deepEqual(await water(l), [["2026-10-water", 9]]);
+
+  const m = await let_("W-5", "W", "2026-10-05", 200);
+  await read("W-5", "2026-10", 20945);
+  const r = () => A.collection("meterReadings").doc("W-5_2026-10").get();
+  assert.equal((await r()).get("status"), "check");
+  assert.equal((await readAgain(db, AG, caretaker, "W-5", "2026-10", 209, new Date("2026-10-29T08:00:00Z"))).units, 9);
+  assert.equal((await r()).get("previousDay"), "2026-10-05");
+  assert.equal((await waterUse(m)).units, 9);
+});
+
+test("the unit's first tenant left before any monthly reading: each pays their own part", async () => {
+  const old = await let_("W-6", "W", "2026-10-02", 50);
+  const out = new Date("2026-10-12T09:00:00Z");
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "W-6", { to: "vacant", waterM3: 56 }, "me", out);
+  await billFinalWater(db, AG, old, out);
+  const fresh = await let_("W-6", "W", "2026-10-15", 57);
+  await read("W-6", "2026-10", 60);
+  await billWater(db, AG, "2026-10");
+  assert.deepEqual(await water(old), [["water-final", 6]]);
+  assert.deepEqual(await water(fresh), [["2026-10-water", 3]]);
 });
 
 const waterUse = async (leaseId: string) => (await A.collection("leases").doc(leaseId).get()).get("waterUse");

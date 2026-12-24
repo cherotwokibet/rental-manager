@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'call_error.dart';
 import 'email_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -570,7 +571,7 @@ class _SetPasswordDialogState extends State<SetPasswordDialog> {
         final r = await FirebaseFunctions.instanceFor(region: 'africa-south1').httpsCallable('prepareTenantPassword').call({'email': email});
         found = (r.data as Map?)?['found'] as bool?;
       } on FirebaseFunctionsException catch (e) {
-        if (e.code == 'resource-exhausted' || e.code == 'invalid-argument') return setState(() => _error = e.message);
+        if (e.code == 'resource-exhausted' || e.code == 'invalid-argument') return setState(() => _error = e.plain);
         // Any other failure: still try the reset email below.
       }
       if (found == false) {

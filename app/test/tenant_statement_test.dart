@@ -18,4 +18,12 @@ void main() {
     expect(p.tenantName, 'Tenant');
     expect(p.when, contains(' to '));
   });
+
+  test('tenancies from a spreadsheet take the name from their unit', () {
+    final names = tenantNamesByLease([
+      {'code': 'A1', 'currentLeaseId': 'A1-L1', 'tenantName': 'Jane Wanjiku'},
+      {'code': 'A2', 'currentLeaseId': null, 'tenantName': null},
+    ]);
+    expect(names, {'A1-L1': 'Jane Wanjiku'});
+  });
 }

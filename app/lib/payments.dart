@@ -11,6 +11,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'inbox_view.dart' show pickUnit, MatchPart;
 import 'models.dart';
 import 'statements.dart' show functions;
@@ -182,7 +183,7 @@ class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
       final like = e.details is Map && (e.details as Map)['possibleDuplicate'] == true;
-      setState(() => like ? _duplicate = e.message : _problem = e.message ?? e.code);
+      setState(() => like ? _duplicate = e.plain : _problem = e.plain);
     } on FirebaseException catch (_) {
       if (mounted) setState(() => _problem = 'Could not send the file, so nothing was recorded. Check the connection and try again.');
     } finally {
@@ -446,7 +447,7 @@ class _PaymentDialogState extends State<PaymentDialog> {
         ?laterStatement(p['period'] as String, r['statementPeriod']),
       ].join(' '))));
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => _problem = e.message ?? e.code);
+      if (mounted) setState(() => _problem = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -676,7 +677,7 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
       final cents = (a['billedCents'] as num? ?? 0).toInt();
       if (mounted) setState(() => _done = cents > 0 ? 'Saved. Water billed: ${kes(cents)}.' : 'Saved.');
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => _problem = e.message ?? e.code);
+      if (mounted) setState(() => _problem = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

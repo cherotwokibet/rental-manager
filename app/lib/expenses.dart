@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
@@ -29,7 +30,7 @@ Future<bool> _call(BuildContext context, String fn, Map<String, dynamic> data, S
     m.showSnackBar(SnackBar(content: Text(done)));
     return true;
   } on FirebaseFunctionsException catch (e) {
-    m.showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+    m.showSnackBar(SnackBar(content: Text(e.plain)));
     return false;
   }
 }
@@ -114,8 +115,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         final live = docs.where((d) => d.data()['cancelled'] != true);
         final total = live.fold<int>(0, (s, d) => s + (d['amountCents'] as num).toInt());
         return Panel(
-          title: 'Expenses for $_month',
-          subtitle: '${live.length} entries · ${kes(total)} · monthly costs are added on top when the statement is made',
+          title: 'Expenses for ${formatMonth(_month)}',
+          subtitle: '${live.length} ${live.length == 1 ? 'entry' : 'entries'} · ${kes(total)} · monthly costs are added on top when the statement is made',
           action: _monthPicker(),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: docs.isEmpty
@@ -337,7 +338,7 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_repeat ? 'Monthly cost added from $_month' : 'Expense added to $_month')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _err = e.message ?? e.code);
+      setState(() => _err = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -449,7 +450,7 @@ class _AdvanceDialogState extends State<_AdvanceDialog> {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Advance recorded')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _err = e.message ?? e.code);
+      setState(() => _err = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

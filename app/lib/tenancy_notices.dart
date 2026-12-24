@@ -13,6 +13,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
@@ -66,7 +67,7 @@ Future<void> openNoticePdf(BuildContext context, String? path) async {
     final url = await FirebaseStorage.instance.ref(path).getDownloadURL();
     await launchUrl(Uri.parse(url));
   } on FirebaseException catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not open the notice')));
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.plainOr('Could not open the notice'))));
   }
 }
 
@@ -366,7 +367,7 @@ class _OpenNotice extends StatelessWidget {
     try {
       await functions.httpsCallable('closeTenancyNotice').call({'agencyId': agency.id, 'noticeId': id, 'outcome': outcome, 'note': note.text});
     } on FirebaseFunctionsException catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not save')));
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.plainOr('Could not save'))));
     }
   }
 }
@@ -399,7 +400,7 @@ class _ServiceDialogState extends State<_ServiceDialog> {
         if (warning != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$warning'), duration: const Duration(seconds: 8)));
       }
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -521,7 +522,7 @@ class _NoticeFormState extends State<_NoticeForm> {
       });
       setState(() => _result = (r.data as Map).cast<String, dynamic>());
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

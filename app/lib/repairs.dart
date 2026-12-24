@@ -7,6 +7,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'call_error.dart';
 import 'models.dart' show kes;
 import 'ui/date_picker.dart';
 import 'ui/format.dart';
@@ -78,7 +79,7 @@ class _RepairListState extends State<RepairList> {
     try {
       await functions.httpsCallable('updateRepairTicket').call({'agencyId': agency.id, 'repairId': id, 'status': status});
     } on FirebaseFunctionsException catch (e) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? e.code)));
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.plain)));
     }
   }
 
@@ -369,7 +370,7 @@ class _ReportRepairSheetState extends State<ReportRepairSheet> {
         );
       }
     } on FirebaseException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -542,7 +543,7 @@ class _CostDialogState extends State<_CostDialog> {
         );
       }
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

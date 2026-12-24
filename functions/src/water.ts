@@ -4,6 +4,7 @@ import { checkReading, splitWater, waterChargeCents, waterLine, WaterShare, Wate
 import { nairobiDate } from "./domain/reminders";
 import { termsFromDocs } from "./domain/charges";
 import { AlreadyPosted, postInvoice } from "./ledger/post";
+import { longDay } from "./domain/rent";
 import { coversBuilding } from "./domain/team";
 import type { Invoice } from "./domain/types";
 
@@ -14,25 +15,39 @@ export async function processReading(db: Firestore, agencyId: string, readingId:
   const r = await ref.get();
   if (!r.exists || r.get("status")) return; // already processed (triggers can repeat)
   const { prev, recent } = await earlierReadings(a, r);
-  const check = checkReading(r.get("readingM3"), prev ? prev.get("readingM3") : null, recent);
-  await ref.update({ ...check, previousPeriod: prev?.get("period") ?? null, processedAt: new Date().toISOString() });
+  const check = checkReading(r.get("readingM3"), prev?.m3 ?? null, recent);
+  await ref.update({ ...check, ...startOf(prev), processedAt: new Date().toISOString() });
   await showTenant(a, await ref.get());
 }
 
 /**
  * The unit's last good reading and its recent use. A reading still held for checking is passed
  * over: the next good one then covers both months, instead of being compared with a mistake.
+ * A unit with no monthly reading yet starts from the meter as read when a tenant last moved in or
+ * out, so a new tenant's first weeks of water are billed too.
  */
-async function earlierReadings(a: DocumentReference, r: DocumentSnapshot) {
+async function earlierReadings(a: DocumentReference, r: DocumentSnapshot): Promise<{ prev: MeterStart | null; recent: number[] }> {
   const q = await a.collection("meterReadings")
     .where("unitId", "==", r.get("unitId")).where("period", "<", r.get("period"))
     .orderBy("period", "desc").limit(8).get();
   const good = q.docs.filter((d) => d.get("status") !== "check").slice(0, 4);
-  return {
-    prev: good[0] as DocumentSnapshot | undefined,
-    recent: good.map((d) => d.get("consumptionM3")).filter((c): c is number => typeof c === "number"),
-  };
+  const recent = good.map((d) => d.get("consumptionM3")).filter((c): c is number => typeof c === "number");
+  if (good[0]) return { prev: { m3: good[0].get("readingM3"), period: good[0].get("period"), day: null }, recent };
+  const readOn = dayOf(r.get("readAt"), `${r.get("period")}-28`);
+  const change = handovers(await waterTenancies(a, r.get("unitId"))).filter((h) => h.day <= readOn).at(-1);
+  return { prev: change ? { ...change, period: null } : null, recent };
 }
+
+/** Where a reading counts from: the last monthly reading (period), or the meter at a move-in or move-out (day). */
+interface MeterStart { m3: number; period: string | null; day: string | null }
+const startOf = (prev: MeterStart | null) => ({ previousPeriod: prev?.period ?? null, previousDay: prev?.day ?? null });
+
+/** The meter as read at each move-in and move-out, oldest first. */
+const handovers = (tenancies: WaterTenancy[]): { m3: number; day: string }[] =>
+  tenancies.flatMap((t) => [
+    ...(t.inM3 !== null && t.start ? [{ m3: t.inM3, day: t.start }] : []),
+    ...(t.outM3 !== null && t.end ? [{ m3: t.outM3, day: t.end }] : []),
+  ]).sort((x, y) => x.day.localeCompare(y.day) || x.m3 - y.m3);
 
 /** Who used the water of a checked reading (null: the tenant changed and nobody read the meter). */
 async function sharesOf(a: DocumentReference, r: DocumentSnapshot): Promise<WaterShare[] | null> {
@@ -40,7 +55,7 @@ async function sharesOf(a: DocumentReference, r: DocumentSnapshot): Promise<Wate
   const before = r.get("previousPeriod") as string | null;
   const prev = before ? await a.collection("meterReadings").doc(`${r.get("unitId")}_${before}`).get() : null;
   return splitWater(
-    { m3: wholeUnits(r.get("previousM3")), day: dayOf(prev?.get("readAt"), `${before ?? period}-28`) },
+    { m3: wholeUnits(r.get("previousM3")), day: r.get("previousDay") ?? dayOf(prev?.get("readAt"), `${before ?? period}-28`) },
     { m3: wholeUnits(r.get("readingM3")), day: dayOf(r.get("readAt"), `${period}-28`) },
     await waterTenancies(a, r.get("unitId")),
   );
@@ -192,7 +207,7 @@ export async function readAgain(
   const later = await a.collection("meterReadings").where("unitId", "==", unitId).where("period", ">", period).orderBy("period", "desc").limit(1).get();
   if (!later.empty) throw new ReadingError("A later month has been read since; it covers this one");
   const { prev, recent } = await earlierReadings(a, r);
-  let check = checkReading(m3, prev ? prev.get("readingM3") : null, recent);
+  let check = checkReading(m3, prev?.m3 ?? null, recent);
   const same = m3 === wholeUnits(r.get("readingM3"));
   if (check.status === "check" && same) {
     check = (check.consumptionM3 ?? 0) < 0
@@ -200,7 +215,7 @@ export async function readAgain(
       : { ...check, status: "ok", reason: null };
   }
   await ref.update({
-    ...check, readingM3: m3, previousPeriod: prev?.get("period") ?? null, readAt: now.toISOString(), processedAt: now.toISOString(),
+    ...check, readingM3: m3, ...startOf(prev), readAt: now.toISOString(), processedAt: now.toISOString(),
     readAgain: { by: who.uid, at: now.toISOString(), firstReadingM3: r.get("readAgain.firstReadingM3") ?? r.get("readingM3"), confirmed: same },
   });
   const fixed = await ref.get();
@@ -232,8 +247,8 @@ export async function checkHandover(
   const m3 = typeof readingM3 === "number" ? wholeUnits(readingM3) : Number.NaN;
   if (!Number.isFinite(m3) || m3 < 0 || m3 > 10_000_000) throw new ReadingError("Type the number on the water meter");
   const { last, next } = await meterRange(db.collection("agencies").doc(agencyId), unitId, day, own);
-  if (last && m3 < last.m3) throw new ReadingError(`The meter was already at ${last.m3} on ${last.day}. Check the number`);
-  if (next && m3 > next.m3) throw new ReadingError(`The meter was only at ${next.m3} on ${next.day}. Check the number`);
+  if (last && m3 < last.m3) throw new ReadingError(`The meter was already at ${last.m3} on ${longDay(last.day)}. Check the number`);
+  if (next && m3 > next.m3) throw new ReadingError(`The meter was only at ${next.m3} on ${longDay(next.day)}. Check the number`);
   return m3;
 }
 

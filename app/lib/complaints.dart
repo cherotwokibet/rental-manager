@@ -11,6 +11,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'call_error.dart';
 import 'complaint_text.dart';
 import 'statements.dart' show functions;
 import 'ui/format.dart';
@@ -99,7 +100,7 @@ class _ComplaintSheetState extends State<ComplaintSheet> {
         ),
       );
     } on FirebaseException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -497,7 +498,7 @@ class _ComplaintThreadState extends State<ComplaintThread> {
       _text.clear();
       setState(() => _sayingNo = false);
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

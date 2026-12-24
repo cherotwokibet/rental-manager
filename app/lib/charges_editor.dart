@@ -7,6 +7,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'call_error.dart';
 import 'statements.dart' show functions;
 import 'ui/live.dart';
 import 'ui/theme.dart';
@@ -283,7 +284,7 @@ class _NewChargeTypeDialogState extends State<NewChargeTypeDialog> {
       final d = Map<String, dynamic>.from(r.data as Map);
       if (mounted) Navigator.pop(context, ChargeType(d['id'] as String, d['name'] as String));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

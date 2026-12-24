@@ -9,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'board.dart' show showUnitDetail;
 import 'demo_people_view.dart' show matchTenants;
 import 'demo_sign_in.dart';
@@ -72,7 +73,7 @@ class _DemoScreenState extends State<DemoScreen> {
       final (detail, ok, unit) = describe(r.data);
       e = DemoEvent(step, title, detail, ok: ok, unitCode: unit);
     } on FirebaseFunctionsException catch (x) {
-      e = DemoEvent(step, title, 'Failed: ${x.message ?? x.code}', ok: false);
+      e = DemoEvent(step, title, 'Failed: ${x.plain}', ok: false);
     } catch (x) {
       e = DemoEvent(step, title, 'Failed: $x', ok: false);
     }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'ui/date_picker.dart' show formatMonth, formatDay, isoDay;
 import 'ui/format.dart';
@@ -258,7 +259,7 @@ class _MyUnitsState extends State<_MyUnits> {
       widget.home.widget.onSwitched?.call();
     } on FirebaseFunctionsException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Could not switch unit')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.plainOr('Could not switch unit'))));
         setState(() => _switching = null);
       }
     }
@@ -924,7 +925,7 @@ class _PaySheetState extends State<_PaySheet> {
         _sentTo = r.data['phone'];
       });
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

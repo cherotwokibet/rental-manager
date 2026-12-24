@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'inbox_view.dart';
 import 'models.dart';
 import 'statements.dart' show functions;
@@ -78,7 +79,7 @@ class _InboxScreenState extends State<InboxScreen> {
         });
       }
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => _suggError = e.message);
+      if (mounted) setState(() => _suggError = e.plain);
     } finally {
       if (mounted) setState(() => _suggLoading = false);
     }
@@ -89,7 +90,7 @@ class _InboxScreenState extends State<InboxScreen> {
       await functions.httpsCallable(fn).call({'agencyId': widget.agency.id, ...data});
       return null;
     } on FirebaseFunctionsException catch (e) {
-      return e.message ?? e.code;
+      return e.plain;
     }
   }
 

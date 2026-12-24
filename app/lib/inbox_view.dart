@@ -379,7 +379,7 @@ class _InboxViewState extends State<InboxView> {
     final amount = Column(crossAxisAlignment: phone ? CrossAxisAlignment.start : CrossAxisAlignment.end, children: [
       Text(i.amountUnknown ? 'Amount unknown' : kes(i.amountCents!),
           style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: i.amountUnknown ? b.danger : null)),
-      Text(i.when.isEmpty ? '' : 'Paid ${friendlyDay(i.when)}', style: t.bodySmall),
+      Text(i.when.isEmpty ? '' : 'Paid ${dayInLine(i.when)}', style: t.bodySmall),
     ]);
     final facts = Wrap(spacing: 6, runSpacing: 6, children: [
       for (final r in i.receipts) _Fact(icon: Icons.receipt_long_outlined, text: r, mono: true),

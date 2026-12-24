@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'board.dart' show LeaseLedger;
 import 'damage.dart' show DepositDialog;
 import 'invoices.dart' show TenantContactDialog;
@@ -14,7 +15,7 @@ import 'models.dart';
 import 'payments.dart' show RecordPaymentDialog;
 import 'statements.dart' show functions;
 import 'tenant_statement.dart' show StatementButton;
-import 'ui/format.dart' show friendlyDay;
+import 'ui/format.dart' show dayInLine, friendlyDay;
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -268,7 +269,7 @@ class _PastTenantsScreenState extends State<PastTenantsScreen> {
       leading: CodeBadge(p.unitId, width: 76),
       title: TenantName(agency: widget.agency, p: p, style: t.titleSmall),
       subtitle: Text(
-          [p.propertyName, if (p.endedAt != null) 'moved out ${friendlyDay(p.endedAt!)}'].whereType<String>().join(' · '),
+          [p.propertyName, if (p.endedAt != null) 'moved out ${dayInLine(p.endedAt!)}'].whereType<String>().join(' · '),
           style: t.bodySmall),
       trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
         money,
@@ -324,7 +325,7 @@ class PastTenancyDialog extends StatelessWidget {
                         [
                           '${p.unitId}${p.propertyName != null ? ' · ${p.propertyName}' : ''}',
                           if (p.startDate != null) 'moved in ${friendlyDay(p.startDate!)}',
-                          if (p.endedAt != null) 'moved out ${friendlyDay(p.endedAt!)}',
+                          if (p.endedAt != null) 'moved out ${dayInLine(p.endedAt!)}',
                         ].join(' · '),
                         style: t.bodySmall),
                   ]),
@@ -477,7 +478,7 @@ class _FormerTenantSmsDialogState extends State<FormerTenantSmsDialog> {
               '${(d['noPhone'] as num) > 0 ? '; ${d['noPhone']} have no phone number' : ''}'
               '${(d['queued'] as num) > (d['sent'] as num) ? '; the rest wait for the SMS provider' : ''}.')));
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

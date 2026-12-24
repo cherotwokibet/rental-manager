@@ -5,11 +5,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'models.dart';
 import 'statement_format.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
-import 'ui/format.dart' show friendlyDay;
+import 'ui/format.dart' show dayInLine;
 import 'ui/pager.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -83,7 +84,7 @@ class _StatementMakerState extends State<StatementMaker> {
         }
       });
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     }
   }
 
@@ -117,7 +118,7 @@ class _StatementMakerState extends State<StatementMaker> {
         ].join(' · '),
       );
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -343,6 +344,8 @@ class TenantStatementsScreen extends StatefulWidget {
 
 class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
   late final _stream = widget.agency.collection('leases').liveSnapshots();
+  // Tenancies loaded from a spreadsheet have no name of their own; the unit has it.
+  late final _units = widget.agency.collection('units').liveSnapshots();
   String _filter = 'all';
   String _search = '';
 
@@ -355,11 +358,16 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
       subtitle: 'A statement (PDF, Excel or CSV) for any tenant, current or moved out, or for everyone a unit has had. Pick the months you need.',
     );
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _units,
+      builder: (context, units) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _stream,
       builder: (context, snap) {
         if (snap.hasError) return ListView(padding: pagePadding(context), children: [header, Text('${snap.error}')]);
-        if (!snap.hasData) return ListView(padding: pagePadding(context), children: [header, const LinearProgressIndicator()]);
-        final all = snap.data!.docs.map((d) => (d, d.data())).toList()
+        if (!snap.hasData || (!units.hasData && !units.hasError)) return ListView(padding: pagePadding(context), children: [header, const LinearProgressIndicator()]);
+        final names = tenantNamesByLease([for (final u in units.data?.docs ?? const []) u.data() as Map<String, dynamic>]);
+        final all = [
+          for (final d in snap.data!.docs) (d, {...d.data(), 'tenantName': d.data()['tenantName'] ?? names[d.id]}),
+        ]
           ..sort((x, y) {
             final c = (x.$2['unitId'] ?? '').toString().compareTo((y.$2['unitId'] ?? '').toString());
             return c != 0 ? c : (y.$2['startDate'] ?? '').toString().compareTo((x.$2['startDate'] ?? '').toString());
@@ -422,8 +430,8 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
                           [
                             m['propertyName'],
                             ended
-                                ? 'moved out ${m['endedAt'] == null ? '' : friendlyDay(m['endedAt'])}'
-                                : (m['startDate'] == null ? 'current' : 'since ${friendlyDay(m['startDate'])}'),
+                                ? 'moved out ${m['endedAt'] == null ? '' : dayInLine(m['endedAt'])}'
+                                : (m['startDate'] == null ? 'current' : 'since ${dayInLine(m['startDate'])}'),
                             if (owes > 0) 'owes ${kes(owes)}',
                           ].whereType<String>().join(' · '),
                           style: t.bodySmall,
@@ -454,7 +462,7 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
           ],
         );
       },
-    );
+    ));
   }
 }
 
@@ -497,7 +505,7 @@ class _MyStatementSheetState extends State<MyStatementSheet> {
         ].join(' · '),
       );
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

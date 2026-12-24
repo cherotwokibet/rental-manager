@@ -33,6 +33,7 @@ export interface ChecksInputs {
   shared?: SharedDetail[];
 }
 
+import { shortDate } from "./alerts";
 import type { SharedDetail } from "./tenantIdentity";
 import { monthName } from "./statementEmail";
 import { unitsText } from "./water";
@@ -58,7 +59,7 @@ export function monthChecks(i: ChecksInputs): Check[] {
   out.push({
     id: "unmatched", title: "Payments waiting to be matched", severity: "fix", page: "unmatched",
     why: "Money received but not on any tenant's balance yet. Statements leave it out until it is matched.",
-    items: i.openInbox.map((p) => ({ ref: p.id, label: kes(p.amountCents), detail: `${p.account ? `Account typed "${p.account}"` : "No account number typed"} · ${p.receivedAt.slice(0, 10)}` })),
+    items: i.openInbox.map((p) => ({ ref: p.id, label: kes(p.amountCents), detail: `${p.account ? `Account typed "${p.account}"` : "No account number typed"} · ${shortDate(p.receivedAt)}` })),
   });
   out.push({
     id: "commission", title: "Landlords without an agreed commission", severity: "fix", page: "landlords",
@@ -108,7 +109,7 @@ export function monthChecks(i: ChecksInputs): Check[] {
     id: "sms-failed", title: "SMS that failed in the last 30 days", severity: "look", page: "messages",
     why: "The tenant did not get this message; check the number or send again.",
     items: i.failedMessages.filter((m) => daysBetween(m.at, i.today) <= 30)
-      .map((m) => ({ ref: m.id, label: m.unitId, detail: `${m.kind} · ${m.at.slice(0, 10)}` })),
+      .map((m) => ({ ref: m.id, label: m.unitId, detail: `${m.kind} · ${shortDate(m.at)}` })),
   });
   return out;
 }

@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'call_error.dart';
 import 'main.dart' show caretakerOnly, demoControls, residentOnly, tenantOnly, useEmulators;
 import 'ui/widgets.dart';
 
@@ -167,7 +168,7 @@ class _LinkTenancyState extends State<LinkTenancy> {
         setState(() => _choices = (r.data['choices'] as List).map((c) => (c as Map).cast<String, dynamic>()).toList());
       }
     } on FirebaseFunctionsException catch (e) {
-      setState(() => _error = e.message ?? e.code);
+      setState(() => _error = e.plain);
     }
   }
 
