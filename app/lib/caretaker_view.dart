@@ -652,7 +652,7 @@ class _UnitRow extends StatelessWidget {
 
 /// One occupied unit on the meters list.
 class MeterRow {
-  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false, this.billed = false, this.recent = const []});
+  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false, this.billed = false, this.recent = const [], this.newMeter = false, this.carried = 0});
   final Unit unit;
 
   /// Last earlier reading, and this month's (null: not read yet).
@@ -669,10 +669,15 @@ class MeterRow {
 
   /// Already on a bill: only the office can put it right.
   final bool billed;
+
+  /// The meter was replaced since the last reading: [last] is where the new one started, and
+  /// [carried] is what the old one had still counted.
+  final bool newMeter;
+  final int carried;
   bool get read => now != null;
 }
 
-/// The meter when a tenant moved in or out ([meterAt], units/{u}.meterAt), if that was after the
+/// The meter when the tenant or the meter itself changed ([meterAt], units/{u}.meterAt), if that was after the
 /// last reading and before this one: units are counted from there. Same rule as functions/src/water.ts.
 num? meterFrom(Map<String, dynamic>? meterAt, {String? after, String? before}) {
   if (meterAt == null) return null;
@@ -949,7 +954,7 @@ class _MeterRowTile extends StatelessWidget {
     final r = row;
     final now = r.now == null ? '' : '${wholeUnits(r.now!)}';
     final line = !r.read
-        ? (r.last == null ? 'No reading yet' : 'Last reading: ${wholeUnits(r.last!)}')
+        ? (r.last == null ? 'No reading yet' : r.newMeter ? 'New meter, started from ${wholeUnits(r.last!)}' : 'Last reading: ${wholeUnits(r.last!)}')
         : r.pending
         ? 'Meter $now · saved on phone, waiting for signal'
         : switch (r.status) {
@@ -1087,8 +1092,8 @@ class _ReadingSheetState extends State<ReadingSheet> {
     // A pasted or typed decimal point starts the red numbers: only whole units count.
     final v = double.tryParse(_c.text.trim())?.floorToDouble();
     final last = row.last == null ? null : wholeUnits(row.last!);
-    final used = v != null && last != null ? v.toInt() - last : null;
-    final low = used != null && used < 0;
+    final low = v != null && last != null && v < last;
+    final used = v != null && last != null ? v.toInt() - last + (low ? 0 : row.carried) : null;
     final high = used != null && tooManyUnits(used, row.recent);
     final again = row.status == 'check';
     // Typed wrong and noticed before it is billed.
@@ -1133,7 +1138,13 @@ class _ReadingSheetState extends State<ReadingSheet> {
               Text('Typed before: ${wholeUnits(row.now!)}. Type the right number.', style: t.bodyMedium),
               const SizedBox(height: 4),
             ],
-            if (last != null) Text('Last reading: $last', style: t.bodyMedium),
+            if (last != null)
+              Text(
+                row.newMeter
+                    ? 'New meter, started from $last.${row.carried > 0 ? ' ${unitsText(row.carried)} on the old one count too.' : ''}'
+                    : 'Last reading: $last',
+                style: t.bodyMedium,
+              ),
             const SizedBox(height: 8),
             TextField(
               key: const Key('meter-number'),
@@ -1149,7 +1160,7 @@ class _ReadingSheetState extends State<ReadingSheet> {
             if (used != null)
               Text(
                 low
-                    ? 'Lower than the last reading. Look at the meter again.'
+                    ? 'Lower than ${row.newMeter ? 'the new meter started from' : 'the last reading'}. Look at the meter again.'
                     : same && again
                     ? '${unitsText(used)} used. Same number as before: saving confirms it.'
                     : high

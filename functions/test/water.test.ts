@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReading, emptyWater, mostUnits, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
+import { checkReading, emptyWater, meterParts, mostUnits, onNewMeter, runningM3, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
 
 // Most cases are about who pays for how much; the meter numbers have their own test.
 const splitWater = (...a: Parameters<typeof split>) => split(...a)?.map(({ leaseId, usedM3, final }) => ({ leaseId, usedM3, final })) ?? null;
@@ -101,4 +101,27 @@ test("the most units that pass without asking: three times the usual, 100 with n
   assert.deepEqual(mostUnits([8]), { most: 100, usual: null });
   assert.deepEqual(mostUnits([8, 0, 12]), { most: 30, usual: 10 });
   assert.deepEqual(mostUnits([1, 3]), { most: 12, usual: 2 });
+});
+
+const swap = { day: "2026-10-10", oldM3: 130, newM3: 0 };
+test("a replaced meter: units on the old and the new one add up, and people see the real numbers", () => {
+  assert.equal(runningM3(120, "2026-09-28", [swap]), 120);
+  assert.equal(runningM3(5, "2026-10-28", [swap]), 135);
+  assert.deepEqual(meterParts(120, 135, [swap]), [{ from: 120, to: 130 }, { from: 0, to: 5 }]);
+  assert.deepEqual(meterParts(100, 120, [swap]), [{ from: 100, to: 120 }], "all on the old one");
+  assert.deepEqual(meterParts(130, 135, [swap]), [{ from: 0, to: 5 }], "from the day it was replaced");
+  assert.deepEqual(meterParts(135, 140, [swap]), [{ from: 5, to: 10 }], "all on the new one");
+  const second = { day: "2026-11-20", oldM3: 12, newM3: 500 };
+  assert.equal(runningM3(503, "2026-11-28", [swap, second]), 145);
+  assert.deepEqual(meterParts(120, 145, [swap, second]), [{ from: 120, to: 130 }, { from: 0, to: 12 }, { from: 500, to: 503 }]);
+  assert.equal(waterLine("2026-10", { units: 15, from: 120, to: 5, rateCents: 15_000, parts: meterParts(120, 135, [swap]) }),
+    "Water October 2026: 15 units at KES 150 each (old meter 120 to 130, new meter 0 to 5)");
+});
+
+test("read on the day the meter was replaced: the number says which meter it was", () => {
+  assert.equal(onNewMeter(130, "2026-10-10", swap), false);
+  assert.equal(onNewMeter(127, "2026-10-10", swap), false);
+  assert.equal(onNewMeter(1, "2026-10-10", swap), true);
+  assert.equal(onNewMeter(5000, "2026-10-10", { ...swap, newM3: 5000 }), true, "a second-hand meter starting higher");
+  assert.equal(onNewMeter(130, "2026-10-10", { ...swap, newM3: 5000 }), false);
 });

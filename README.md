@@ -521,6 +521,13 @@ Check: `cd functions && npm run e2e:terms` (Firestore emulator only).
   billed: the wrong bill is cancelled (`cancelInvoice`: reversal entries, `invoices/{i}.cancelled`) and the right one
   is made and sent (`…-water-final-2`, `corrects`). Settling a deposit warns when the last water is not billed yet.
   Not covered: a deposit already settled against the wrong bill is not settled again; the tenant shows in credit.
+- **A replaced water meter** (unit page, More, Water meter replaced; `recordMeterReplacement`, office only): the day, the
+  old meter's last number (or "could not be read") and the new one's first go on `units/{u}.meterSwaps`. All water is worked
+  out on a running scale (`runningM3` in `domain/water.ts`), so units on both meters add up in one bill, while bills, the
+  tenant's Home and statements show the real numbers ("old meter 120 to 125, new meter 0 to 3"). Readings held because the
+  new meter is lower are checked again at once, and billed when their bill day has passed. The last replacement can be
+  corrected or taken off: monthly water bills made from it are cancelled and made again (`…-water-2`, `corrects`). Refused
+  once a later tenant's last bill, or empty-unit water, was made from it, and when water after that day is already billed.
 - **Rent paid ahead** covers what a leaving tenant owes, then goes back with the deposit, and comes off
   the landlord's statement (a `payments` document with a minus amount, source `refund`).
 
@@ -554,7 +561,7 @@ only their own unit, lease, bills, payments and repair tickets.
   statement (`exportLandlordStatement`), so its figures match the PDF. Statements made earlier keep their old PDF.
 * **A reading that looks wrong** (lower than the last, over 3 times the usual, or over 100 units with
   no history) is not billed. The caretaker taps Read again (`readMeterAgain`): a new number replaces it,
-  the same number confirms it. One still lower stays held (changed meter). Left alone, the next good
+  the same number confirms it. One still lower stays held until the office types that the meter was replaced. Left alone, the next good
   reading covers both months. It also shows in the month-end checks. A reading below the number at the
   last move-in or move-out is held too. An accepted number typed wrong can be changed (the pencil on
   the Read list, same callable) until it is billed.

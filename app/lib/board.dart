@@ -23,6 +23,7 @@ import 'inbox.dart';
 import 'payment_terms.dart' show LateFeesDialog;
 import 'past_tenants.dart';
 import 'payments.dart';
+import 'meter_replaced.dart' show openMeterReplaced;
 import 'agreements.dart';
 import 'tenancy_terms.dart';
 import 'tenancy_notices.dart';
@@ -439,6 +440,7 @@ class UnitDetailBody extends StatelessWidget {
       if (lease != null || unit.lastLeaseId != null)
         ('Water meter at change of tenant', Icons.water_drop_outlined,
             () => open(MeterHandoverDialog(agency: agency, unitId: unit.code, leaseId: lease, lastLeaseId: unit.lastLeaseId))),
+      ('Water meter replaced', Icons.published_with_changes_outlined, () => openMeterReplaced(context, agency, unit)),
     ];
 
     final facts = [
