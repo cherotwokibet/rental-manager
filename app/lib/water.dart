@@ -1,10 +1,11 @@
 // Water in "units", as on a Kenyan water bill: 1 unit = 1,000 litres (1 m³), the black
 // numbers on the meter. Words, checks and the tenant's water card. Pure, no Firebase.
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import 'models.dart';
 import 'ui/date_picker.dart' show formatMonth;
-import 'ui/format.dart' show friendlyDay;
+import 'ui/format.dart' show onDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart' show Panel;
 
@@ -14,8 +15,10 @@ const meterHelp = 'Type the black numbers only. Leave out the red ones.';
 /// The black numbers of a reading: whole units.
 int wholeUnits(num reading) => reading.floor();
 
-/// "1 unit", "8 units".
-String unitsText(num n) => '${wholeUnits(n)} unit${wholeUnits(n) == 1 ? '' : 's'}';
+final _thousands = NumberFormat('#,##0', 'en');
+
+/// "1 unit", "8 units", "3,544 units".
+String unitsText(num n) => '${_thousands.format(wholeUnits(n))} unit${wholeUnits(n) == 1 ? '' : 's'}';
 
 /// What a water line says besides its month. Same as functions/src/domain/water.ts `waterDetail`:
 /// bills made before "units" (m³) read the same way.
@@ -36,17 +39,21 @@ bool tooManyUnits(int used, List<num> recent) {
 /// What a unit's meter showed last (callable `unitMeterNow`), so a move-out or move-in shows
 /// its units and amount before it is saved.
 class MeterBefore {
-  const MeterBefore({this.rateCents, this.last, this.day, this.outDue = false});
+  const MeterBefore({this.rateCents, this.last, this.day, this.outDue = false, this.recent = const []});
   MeterBefore.from(Map<String, dynamic> d)
       : rateCents = (d['rateCents'] as num?)?.toInt(),
         last = ((d['last'] as Map?)?['m3'] as num?)?.toInt(),
         day = (d['last'] as Map?)?['day'] as String?,
-        outDue = d['outDue'] == true;
+        outDue = d['outDue'] == true,
+        recent = [...(d['recent'] as List? ?? const []).whereType<num>()];
   final int? rateCents, last;
   final String? day;
 
   /// Nobody has typed the number from the day the last tenant left.
   final bool outDue;
+
+  /// Units used in the last few months, to notice a number typed wrong.
+  final List<num> recent;
 }
 
 /// The line under a move-out ([leaving]) or move-in number: what it comes to, and whose it is.
@@ -59,16 +66,17 @@ class MeterBefore {
       wrong: false,
     );
   }
-  final since = b.day == null ? '' : ' on ${friendlyDay(b.day!)}';
+  final since = b.day == null ? '' : ' ${onDay(b.day!)}';
   if (typed == null) return (text: 'The meter was at $last$since.', warn: false, wrong: false);
   final used = wholeUnits(typed) - last;
   if (used < 0) return (text: 'Lower than the last number ($last$since). Look at the meter again.', warn: true, wrong: true);
-  final lot = used > 100 ? ' That is a lot: were the red numbers typed too?' : '';
+  final high = tooManyUnits(used, b.recent);
+  final lot = high ? ' That is a lot: were the red numbers typed too?' : '';
   if (leaving) {
     final amount = b.rateCents == null ? '' : ', ${kes((used * b.rateCents! / 100).round() * 100)}';
     return (
       text: used == 0 ? 'Nothing used since the last number.' : '${unitsText(used)} used since the last number ($last$since)$amount. Billed to them now, so it can come off the deposit.$lot',
-      warn: used > 100,
+      warn: high,
       wrong: false,
     );
   }
@@ -84,7 +92,7 @@ class MeterBefore {
     text: used == 0
         ? 'Nothing used since the last number ($last$since).'
         : '${unitsText(used)} used since the last number ($last$since), while the unit was empty. The landlord\'s, not this tenant\'s.$lot',
-    warn: used > 100,
+    warn: high,
     wrong: false,
   );
 }
@@ -104,7 +112,7 @@ class WaterUseCard extends StatelessWidget {
     final readAt = use['readAt'] as String?;
     final period = use['period'] as String;
     final big = t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]);
-    final day = readAt == null ? '' : ', read ${friendlyDay(readAt).toLowerCase() == 'today' ? 'today' : 'on ${friendlyDay(readAt)}'}';
+    final day = readAt == null ? '' : ', read ${onDay(readAt)}';
     return Panel(
       key: const Key('water-use'),
       child: Column(

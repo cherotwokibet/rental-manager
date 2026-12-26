@@ -51,6 +51,10 @@ export interface Invoice {
   dueDate: string;
   /** Water bills: what the meter said and the price of a unit. */
   water?: { units: number; from: number; to: number; rateCents: Cents };
+  /** The cancelled bill this one takes the place of. */
+  corrects?: string;
+  /** Taken back off the tenant's balance (ledger/post cancelInvoice); it counts nowhere. */
+  cancelled?: boolean;
   source: "scheduler" | "import" | "manual" | "moveout";
 }
 

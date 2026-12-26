@@ -11,7 +11,7 @@ void main() {
   Future<void> show(WidgetTester t, Widget w) => t.pumpWidget(MaterialApp(theme: buildBrandTheme(), home: Scaffold(body: SingleChildScrollView(child: w))));
 
   test('units in words, and old m³ lines', () {
-    expect([unitsText(1), unitsText(8), unitsText(0), unitsText(8.7)], ['1 unit', '8 units', '0 units', '8 units']);
+    expect([unitsText(1), unitsText(8), unitsText(0), unitsText(8.7), unitsText(3544)], ['1 unit', '8 units', '0 units', '8 units', '3,544 units']);
     expect(waterDetail('Water November 2026: 8 units at KES 150 each (meter 120 to 128)'), '8 units at KES 150 each (meter 120 to 128)');
     expect(waterDetail('Water 2026-10: 12 m³ at KES 150/m³'), '12 units at KES 150 each');
     expect(waterDetail('Water 2026-11'), '');
@@ -44,6 +44,41 @@ void main() {
     await t.enterText(find.byKey(const Key('meter-number')), '160');
     await t.pump();
     expect(find.textContaining('saving confirms it'), findsOneWidget);
+  });
+
+  testWidgets('correcting an accepted number: it says what was typed, and the same number is not saved again', (t) async {
+    bool saves() => t.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed != null;
+    await show(t, const ReadingSheet(row: MeterRow(unit: unit, last: 110, now: 131, used: 21, status: 'ok'), period: '2026-12', hasNext: false));
+    expect(find.textContaining('Typed before: 131'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('meter-number')), '131');
+    await t.pump();
+    expect(saves(), isFalse);
+    await t.enterText(find.byKey(const Key('meter-number')), '113');
+    await t.pump();
+    expect(saves(), isTrue);
+  });
+
+  testWidgets('at a change of tenant the caretaker sees the last number, and a lower one is not saved', (t) async {
+    bool saves() => t.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed != null;
+    await show(t, const ReadingSheet(row: MeterRow(unit: unit, last: 359, recent: [7, 9]), period: '2026-12', hasNext: false, about: 'Moved out · Today'));
+    expect(find.text('Last reading: 359'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('meter-number')), '3670');
+    await t.pump();
+    expect(find.textContaining('much more than usual'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('meter-number')), '35');
+    await t.pump();
+    expect(saves(), isFalse);
+  });
+
+  test('units count from the meter at a change of tenant, when it is newer than the last reading', () {
+    const at = {'m3': 383, 'day': '2026-12-10', 'at': '2026-12-10T09:00:00.000Z'};
+    expect(meterFrom(null, after: '2026-11-28T08:00:00Z'), isNull);
+    expect(meterFrom(at, after: '2026-11-28T08:00:00Z'), 383);
+    expect(meterFrom(at), 383);
+    expect(meterFrom(at, after: '2026-12-10T08:00:00.000Z'), 383, reason: 'typed later the same day');
+    expect(meterFrom(at, after: '2026-12-28T08:00:00Z'), isNull);
+    expect(meterFrom(at, after: '2026-11-28T08:00:00Z', before: '2026-12-28T08:00:00Z'), 383);
+    expect(meterFrom(at, after: '2026-11-28T08:00:00Z', before: '2026-12-09T08:00:00Z'), isNull, reason: 'read before they moved in');
   });
 
   testWidgets('the tenant sees units, amount and the meter numbers', (t) async {

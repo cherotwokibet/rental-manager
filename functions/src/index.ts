@@ -25,7 +25,7 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
-import { billFinalWater, billFirstReading, billWater, checkHandover, lastMeter, processReading, readAgain, ReadingError, recordHandover, showStart } from "./water";
+import { billFinalWater, billFirstReading, billWater, checkHandover, lastMeter, noteMeterAt, processReading, readAgain, ReadingError, recordHandover, showStart, SureOfReading } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { cancelRentChange, changeTerms, NeedsAgreement, startDueRents } from "./tenancyTerms";
@@ -354,6 +354,7 @@ const listingErr = (e: unknown): never => {
   throw e;
 };
 const statusErr = (e: unknown): never => {
+  if (e instanceof SureOfReading) throw new HttpsError("failed-precondition", e.message, { askSure: true });
   if (e instanceof ReadingError) throw new HttpsError("failed-precondition", e.message);
   if (e instanceof StatusError) throw new HttpsError("failed-precondition", e.message);
   throw e;
@@ -361,29 +362,30 @@ const statusErr = (e: unknown): never => {
 
 /** Notice given, notice withdrawn, moved out, under repair, not rented. Caretakers may record these too. */
 export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, to, moveOutDate, note, waterM3 } = req.data ?? {};
+  const { agencyId, unitId, to, moveOutDate, note, waterM3, waterSure } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
-  const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date())).catch(statusErr);
+  const water = waterM3 == null ? undefined : await checkHandover(db, agencyId, String(unitId), waterM3, nairobiDate(new Date()), undefined, waterSure === true).catch(statusErr);
   const r = await changeUnitStatus(db, await listingSink(agencyId), agencyId, String(unitId), { to, moveOutDate, note, waterM3: water }, uid).catch(statusErr);
   // Still advertised (a notice given, or the tenant gone): when it is available from has changed.
   await syncAfterEdit(db, bucket, agencyId, { unitId: String(unitId) });
   // Their last water, billed now so it is there when the deposit is settled.
   const finalWaterCents = r.leaseEnded && water !== undefined ? await billFinalWater(db, agencyId, r.leaseEnded) : 0;
+  if (water !== undefined) await noteMeterAt(db, agencyId, String(unitId));
   return { ...r, finalWaterCents };
 });
 
 /** What the unit's water meter showed last, for the move-out and move-in pop-ups. */
 export const unitMeterNow = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId } = req.data ?? {};
+  const { agencyId, unitId, day } = req.data ?? {};
   requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
-  return lastMeter(db, agencyId, String(unitId), nairobiDate(new Date()));
+  return lastMeter(db, agencyId, String(unitId), /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? String(day) : nairobiDate(new Date()));
 });
 
 /** The water meter at a move-in or move-out, entered afterwards. Water held for it is billed. Caretakers fill in a missing number; only the office changes one. */
 export const recordMeterHandover = onCall({ region: REGION }, async (req) => {
-  const { agencyId, leaseId, kind, readingM3 } = req.data ?? {};
+  const { agencyId, leaseId, kind, readingM3, sure } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   if (kind !== "in" && kind !== "out") throw new HttpsError("invalid-argument", "kind must be in or out");
   if (claims(req).role === "caretaker") {
@@ -392,12 +394,12 @@ export const recordMeterHandover = onCall({ region: REGION }, async (req) => {
     await requireUnitAccess(req, agencyId, lease.get("unitId"));
     if (lease.get(kind === "in" ? "waterIn" : "waterOut")) throw new HttpsError("failed-precondition", "This number is already typed. Ask the office to change it");
   }
-  return recordHandover(db, agencyId, String(leaseId), kind, readingM3, uid).catch(statusErr);
+  return recordHandover(db, agencyId, String(leaseId), kind, readingM3, uid, new Date(), sure === true).catch(statusErr);
 });
 
 /** Let a vacant unit: new tenant and lease, move-in bill (deposit + first month), listing taken down. */
 export const letUnit = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, tenantId, takeFromFormer, waterM3 } = req.data ?? {};
+  const { agencyId, unitId, tenantName, phone, idNumber, email, rentKes, depositKes, startDate, endDate, tenantId, takeFromFormer, waterM3, waterSure } = req.data ?? {};
   const uid = requireStaff(req, agencyId, ["admin", "accounts"]);
   const leaseErr = (e: unknown) => { if (e instanceof LeaseError) throw new HttpsError("failed-precondition", e.message); throw e; };
   let charges;
@@ -405,7 +407,7 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   // The number belongs to the day they move in: entered late, it is checked against that day; ahead of time, it is read on the day.
   const today = nairobiDate(new Date()), start = String(startDate ?? "");
   const water = waterM3 == null || start > today ? undefined
-    : await checkHandover(db, agencyId, String(unitId), waterM3, /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : today).catch(statusErr);
+    : await checkHandover(db, agencyId, String(unitId), waterM3, /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : today, undefined, waterSure === true).catch(statusErr);
   const r = await startLease(db, await listingSink(agencyId), agencyId, String(unitId), {
     charges, waterM3: water,
     tenantName: String(tenantName ?? ""), phone: String(phone ?? ""), idNumber: idNumber ? String(idNumber) : undefined, email: email ? String(email) : null,
@@ -419,6 +421,7 @@ export const letUnit = onCall({ region: REGION }, async (req) => {
   if (water !== undefined) {
     await showStart(db, agencyId, r.leaseId);
     await billFirstReading(db, agencyId, String(unitId));
+    await noteMeterAt(db, agencyId, String(unitId));
   }
   return r;
 });
@@ -941,7 +944,7 @@ export const previewDepositSettlement = onCall({ region: REGION }, async (req) =
   const { agencyId, leaseId, items, deductUnpaid } = req.data ?? {};
   requireStaff(req, agencyId);
   const r = await previewSettlement(db, agencyId, String(leaseId), items, deductUnpaid === true).catch(damageErr);
-  return { settlement: r.settlement };
+  return { settlement: r.settlement, waterWaits: r.waterWaits };
 });
 export const settleTenantDeposit = onCall({ region: REGION, secrets: [atApiKey] }, async (req) => {
   const { agencyId, leaseId, items, deductUnpaid } = req.data ?? {};

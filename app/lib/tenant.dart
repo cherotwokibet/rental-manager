@@ -524,7 +524,7 @@ class _HowToPay extends StatelessWidget {
       ],
     );
     return Panel(
-      title: info['payInApp'] == true ? 'Or pay from your M-Pesa menu' : 'How to pay with M-Pesa',
+      title: info['payInApp'] == true && owedCents > 0 ? 'Or pay from your M-Pesa menu' : 'How to pay with M-Pesa',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

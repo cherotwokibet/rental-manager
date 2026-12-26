@@ -10,6 +10,7 @@ import {
   AdvanceRow, ExpenseError, locksStatement, nextStatus, PayoutAction, PayoutError, PayoutStatus, previousPeriod,
   validateAdvance, validateExpense, ExpenseInput, AdvanceInput,
 } from "./domain/payouts";
+import { nairobiDate } from "./domain/reminders";
 import { monthName } from "./domain/statementEmail";
 import { ClosedStatement, countedTwice } from "./domain/statementCarry";
 
@@ -217,7 +218,7 @@ export async function payoutStep(
       if (!["mpesa", "bank", "cheque", "cash"].includes(method)) throw new PayoutError("How was it paid? M-Pesa, bank, cheque or cash");
       const reference = String(d.reference ?? "").trim();
       if (method !== "cash" && reference.length < 4) throw new PayoutError("Enter the M-Pesa code, bank reference or cheque number");
-      const paidOn = String(d.paidOn ?? now.slice(0, 10));
+      const paidOn = String(d.paidOn ?? nairobiDate(new Date(now)));
       if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn)) throw new PayoutError("Paid on must be YYYY-MM-DD");
       Object.assign(update, { paidBy: by, paidAt: now, method, reference: reference.toUpperCase() || null, paidOn });
     }

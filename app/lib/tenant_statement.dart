@@ -391,7 +391,7 @@ class _TenantStatementsScreenState extends State<TenantStatementsScreen> {
                 width: 360,
                 child: TextField(
                   key: const Key('stmt-search'),
-                  decoration: const InputDecoration(labelText: 'Search tenant, unit or building', prefixIcon: Icon(Icons.search, size: 20)),
+                  decoration: toolbarInput(context, hint: 'Search tenant, unit or building', icon: Icons.search),
                   onChanged: (v) => setState(() => _search = v),
                 ),
               ),

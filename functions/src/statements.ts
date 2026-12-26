@@ -76,7 +76,7 @@ export async function gatherInputs(
       code: u.id, use: (u.get("use") ?? "unknown") as UnitUse, tenantName: u.get("tenantName") ?? null,
       balanceCents: u.get("balance.totalCents") ?? 0,
     })),
-    billed: invoices.docs.flatMap((d) =>
+    billed: invoices.docs.filter((d) => d.get("cancelled") !== true).flatMap((d) =>
       (d.get("lines") as { account: Account; amountCents: number }[]).map((l) => ({ 
         unitId: d.get("unitId"), account: l.account, amountCents: l.amountCents,
         ...(l.account === "water" && d.get("water") ? { waterUnits: d.get("water.units") as number } : {}),

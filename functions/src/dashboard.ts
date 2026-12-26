@@ -5,6 +5,7 @@ import { buildDashboard } from "./domain/dashboard";
 import { buildStatement } from "./domain/statement";
 import { allocationOf, gatherInputs } from "./statements";
 import { locksStatement } from "./domain/payouts";
+import { nairobiDate } from "./domain/reminders";
 import type { Account } from "./domain/types";
 
 type Alloc = { account: Account; amountCents: number };
@@ -38,8 +39,8 @@ export async function agencyDashboard(db: Firestore, agencyId: string, period: s
     });
   }
   return buildDashboard({
-    period, today: now.toISOString().slice(0, 10),
-    billed: invoices.docs.flatMap((d) => d.get("lines") as Alloc[]),
+    period, today: nairobiDate(now),
+    billed: invoices.docs.filter((d) => d.get("cancelled") !== true).flatMap((d) => d.get("lines") as Alloc[]),
     collected: payments.docs.filter((d) => d.get("reversed") !== true).flatMap(allocationOf),
     units: units.docs.map((u) => ({
       code: u.id, status: u.get("status"), baseRentCents: u.get("baseRentCents") ?? 0, vacantSince: u.get("vacantSince") ?? null,

@@ -7,6 +7,7 @@ import 'call_error.dart';
 import 'models.dart' show kes;
 import 'statements.dart' show functions;
 import 'ui/widgets.dart';
+import 'ui/theme.dart';
 
 /// Rows of "what was damaged" + cost in shillings.
 class _Items extends StatefulWidget {
@@ -120,6 +121,8 @@ class _DamageDialogState extends State<DamageDialog> {
   }
 }
 
+const _refundMethods = {'mpesa': 'M-Pesa', 'bank': 'bank', 'cash': 'cash'};
+
 /// Move-out: assess damage, take it from the deposit, refund the rest.
 class DepositDialog extends StatefulWidget {
   final DocumentReference agency;
@@ -134,6 +137,8 @@ class _DepositDialogState extends State<DepositDialog> {
   bool _deductUnpaid = false, _busy = false;
   String? _error;
   Map<String, dynamic>? _preview;
+  /// Their last water is not billed: nobody typed the meter at move-out.
+  bool _waterWaits = false;
   String _method = 'mpesa';
   final _reference = TextEditingController();
 
@@ -147,7 +152,12 @@ class _DepositDialogState extends State<DepositDialog> {
     });
     try {
       final r = await functions.httpsCallable(fn).call(args ?? _args);
-      if (fn == 'previewDepositSettlement') setState(() => _preview = (r.data['settlement'] as Map).cast<String, dynamic>());
+      if (fn == 'previewDepositSettlement') {
+        setState(() {
+          _preview = (r.data['settlement'] as Map).cast<String, dynamic>();
+          _waterWaits = r.data['waterWaits'] == true;
+        });
+      }
     } on FirebaseFunctionsException catch (e) {
       setState(() => _error = e.plain);
     } finally {
@@ -202,7 +212,7 @@ class _DepositDialogState extends State<DepositDialog> {
                   _sum(t, done),
                   const Divider(),
                   if (done['refundStatus'] == 'paid')
-                    Text('Refund paid by ${done['refundMethod']}${done['refundReference'] != null ? ' (${done['refundReference']})' : ''}',
+                    Text('Refund paid by ${_refundMethods[done['refundMethod']] ?? done['refundMethod']}${done['refundReference'] != null ? ' (${done['refundReference']})' : ''}',
                         style: t.bodyMedium)
                   else if (done['refundStatus'] == 'due') ...[
                     Text('Record the refund once it is paid to the tenant:', style: t.bodyMedium),
@@ -238,6 +248,16 @@ class _DepositDialogState extends State<DepositDialog> {
                     title: const Text('Also take unpaid rent and bills from the deposit'),
                   ),
                   if (_preview != null) _sum(t, _preview!),
+                  if (_preview != null && _waterWaits)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Their last water is not billed yet: nobody has typed the meter number at move-out. Type it first, so it can come off the deposit: '
+                        'open the unit, then More, Water meter at change of tenant.',
+                        key: const Key('deposit-water-waits'),
+                        style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: context.brand.warning),
+                      ),
+                    ),
                 ],
                 if (_error != null) Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -251,7 +271,7 @@ class _DepositDialogState extends State<DepositDialog> {
             if (snap.hasData && done == null)
               _preview == null
                   ? FilledButton(onPressed: _busy ? null : () => _call('previewDepositSettlement'), child: const Text('Work it out'))
-                  : FilledButton(onPressed: _busy ? null : () => _call('settleTenantDeposit'), child: const Text('Settle and tell the tenant')),
+                  : FilledButton(onPressed: _busy ? null : () => _call('settleTenantDeposit'), child: Text(_waterWaits ? 'Settle without the water' : 'Settle and tell the tenant')),
             if (done?['refundStatus'] == 'due')
               FilledButton(
                 onPressed: _busy

@@ -8,7 +8,7 @@ import 'advertise.dart';
 import 'charges_editor.dart';
 import 'main.dart' show demoControls;
 import 'models.dart';
-import 'payments.dart' show billsWaterByMeter, meterBefore, MoveOutDialog, parseAmount;
+import 'payments.dart' show billsWaterByMeter, callSure, meterBefore, MoveOutDialog, parseAmount;
 import 'tenancy_terms.dart';
 import 'ui/date_picker.dart';
 import 'ui/theme.dart';
@@ -37,7 +37,7 @@ Future<String?> _call(BuildContext context, String name, Map<String, dynamic> da
 /// Moves a unit to another status, asking first where it matters: the move-out
 /// date for a notice, a confirmation for a move-out. Returns whether it was saved.
 Future<bool> changeUnitStatus(BuildContext context,
-    {required DocumentReference agency, required String unitId, required String from, required String to, VoidCallback? onSaving}) async {
+    {required DocumentReference agency, required String unitId, required String from, required String to}) async {
   String? moveOut;
   num? waterM3;
   if (to == 'notice') {
@@ -70,15 +70,20 @@ Future<bool> changeUnitStatus(BuildContext context,
   }
   if (!context.mounted) return false;
   final messenger = ScaffoldMessenger.of(context);
-  onSaving?.call();
-  final failed = await _call(context, 'updateUnitStatus', {
-    'agencyId': agency.id,
-    'unitId': unitId,
-    'to': to,
-    'moveOutDate': ?moveOut,
-    'waterM3': ?waterM3,
-  });
-  if (failed != null) return false;
+  try {
+    final saved = await callSure(context, 'updateUnitStatus', {
+      'agencyId': agency.id,
+      'unitId': unitId,
+      'to': to,
+      'moveOutDate': ?moveOut,
+      'waterM3': ?waterM3,
+    }, 'waterSure');
+    // The meter number was wrong: ask for it again.
+    if (saved == null) return context.mounted && await changeUnitStatus(context, agency: agency, unitId: unitId, from: from, to: to);
+  } on FirebaseFunctionsException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.plain)));
+    return false;
+  }
   final done = switch (to) {
     'notice' => 'Notice recorded for $unitId: moves out ${friendlyDay(moveOut!)}.',
     'occupied' => 'Notice withdrawn. The tenant stays in $unitId.',
@@ -104,7 +109,7 @@ class StatusActions extends StatefulWidget {
 }
 
 class _StatusActionsState extends State<StatusActions> {
-  /// The change being saved: every button waits for it, so a second tap cannot send it twice.
+  /// The change being made, from the tap on: every button waits for it, so a second tap cannot send it twice.
   String? _busy;
 
   DocumentReference get agency => widget.agency;
@@ -112,9 +117,8 @@ class _StatusActionsState extends State<StatusActions> {
   String get status => widget.status;
 
   Future<void> _change(BuildContext context, String to) async {
-    await changeUnitStatus(context, agency: agency, unitId: unitId, from: status, to: to, onSaving: () {
-      if (mounted) setState(() => _busy = to);
-    });
+    setState(() => _busy = to);
+    await changeUnitStatus(context, agency: agency, unitId: unitId, from: status, to: to);
     if (mounted) setState(() => _busy = null);
   }
 
@@ -341,7 +345,7 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
       _clash = null;
     });
     try {
-      final r = await functions.httpsCallable('letUnit').call({
+      final r = await callSure(context, 'letUnit', {
         if (_same != null) 'tenantId': _same!.tenantId,
         if (takeFromFormer) 'takeFromFormer': true,
         'agencyId': widget.agency.id,
@@ -356,11 +360,12 @@ class _LetUnitDialogState extends State<LetUnitDialog> {
         if (_metered && !_later) 'waterM3': ?parseAmount(_water.text),
         'startDate': _d(_start),
         'endDate': _end == null ? null : _d(_end!),
-      });
+      }, 'waterSure');
+      if (r == null) return false;
       if (!mounted) return true;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${widget.unitId} let${_same != null ? ' to ${_same!.name}' : ''}. Move-in bill ${kes((r.data['moveInCents'] as num).toInt())} (deposit and first month).')));
+          content: Text('${widget.unitId} let${_same != null ? ' to ${_same!.name}' : ''}. Move-in bill ${kes((r['moveInCents'] as num).toInt())} (deposit and first month).')));
       return true;
     } on FirebaseFunctionsException catch (e) {
       final clash = ClashInfo.from(e);

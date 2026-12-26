@@ -543,7 +543,7 @@ class _TenantSmsScreenState extends State<TenantSmsScreen> {
               SizedBox(
                 width: 220,
                 child: TextField(
-                  decoration: const InputDecoration(labelText: 'Search unit or name', prefixIcon: Icon(Icons.search, size: 20)),
+                  decoration: toolbarInput(context, hint: 'Search unit or name', icon: Icons.search),
                   onChanged: (v) => setState(() => _search = v),
                 ),
               ),
