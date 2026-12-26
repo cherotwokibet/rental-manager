@@ -30,6 +30,15 @@ test("notice carries the building name", () => {
   assert.equal(noticeText("Sunrise Court", " Water off Tuesday 9am-1pm. "), "Sunrise Court: Water off Tuesday 9am-1pm.");
 });
 
+test("a bill SMS to someone who left says the tenancy number to pay to, and that a wrong bill is cancelled", () => {
+  const text = billText({
+    firstName: "Faith", unitCode: "SC-203", dueDate: "26 Dec", balanceAfterCents: 120_000, paybill: "600100", account: "SC-203-L1", corrects: true,
+    lines: [{ description: "Water December 2026: 8 units", amountCents: 120_000 }],
+  });
+  assert.match(text, /account SC-203-L1/i);
+  assert.match(text, /your last bill was wrong and is cancelled/);
+});
+
 test("a bill SMS has no raw dates in it", () => {
   const text = billText({
     firstName: "Faith", unitCode: "SC-103", dueDate: "24 Dec", balanceAfterCents: 880_600, paybill: "600100",

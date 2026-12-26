@@ -1,9 +1,10 @@
 // Damage charges for current tenants, and the deposit settlement at move-out.
 // Money goes through the ledger (postInvoice / postPayment) like everything else.
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { AlreadyPosted, postCreditRefund, postInvoice, postPayment } from "./ledger/post";
 import { damageItems, depositHeld, DamageItem, settle, Settlement, validateItems } from "./domain/deposit";
 import { nairobiPeriod } from "./domain/mpesa";
+import { nairobiDate } from "./domain/reminders";
 import type { LedgerEntry } from "./domain/types";
 
 export class DamageError extends Error {}
@@ -44,6 +45,15 @@ async function ledgerOf(db: Firestore, agencyId: string, leaseId: string): Promi
   return q.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LedgerEntry, "id">) }));
 }
 
+/** Water is billed by meter and nobody has typed the number at move-out: the last water is not on the balance yet. */
+async function lastWaterWaits(db: Firestore, agencyId: string, lease: DocumentSnapshot): Promise<boolean> {
+  if (lease.get("waterOut")) return false;
+  const a = db.collection("agencies").doc(agencyId);
+  const unit = await a.collection("units").doc(lease.get("unitId")).get();
+  const propertyId = unit.get("propertyId") as string | undefined;
+  return !!propertyId && !!(await a.collection("properties").doc(propertyId).get()).get("waterRateCents");
+}
+
 /** What settling would do, without posting anything (for the office to check first). */
 export async function previewSettlement(db: Firestore, agencyId: string, leaseId: string, raw: unknown, deductUnpaid: boolean) {
   const items = damageItems(raw);
@@ -52,7 +62,7 @@ export async function previewSettlement(db: Firestore, agencyId: string, leaseId
   const lease = await db.collection("agencies").doc(agencyId).collection("leases").doc(leaseId).get();
   if (!lease.exists) throw new DamageError(`no lease ${leaseId}`);
   const entries = await ledgerOf(db, agencyId, leaseId);
-  return { items, settlement: settle(entries, depositHeld(entries, lease.get("depositHeldCents") ?? 0), items, deductUnpaid), lease };
+  return { waterWaits: await lastWaterWaits(db, agencyId, lease), items, settlement: settle(entries, depositHeld(entries, lease.get("depositHeldCents") ?? 0), items, deductUnpaid), lease };
 }
 
 /**
@@ -87,7 +97,7 @@ export async function settleDeposit(
     await postInvoice(db, agencyId, {
       id: `${leaseId}-moveout-damage`, ...base, period,
       lines: items.map((i) => ({ account: "damage", amountCents: i.amountCents, description: `Damage at move-out: ${i.description}` })),
-      totalCents: items.reduce((t, i) => t + i.amountCents, 0), issuedAt: at, dueDate: at.slice(0, 10), source: "moveout",
+      totalCents: items.reduce((t, i) => t + i.amountCents, 0), issuedAt: at, dueDate: nairobiDate(now), source: "moveout",
     }).catch((e) => { if (!(e instanceof AlreadyPosted)) throw e; });
   }
   if (s.appliedCents > 0) {

@@ -2,7 +2,8 @@
 // as reminders (agencies/{a}/messages). Receipts and bills go out at once.
 import type { DocumentReference, Firestore } from "firebase-admin/firestore";
 import { billText, noticeText, receiptText, shortDate } from "./domain/alerts";
-import { firstName } from "./domain/reminders";
+import { payAccount } from "./domain/formerTenants";
+import { firstName, nairobiDate } from "./domain/reminders";
 import type { SmsProvider } from "./reminders";
 
 export async function tenantOf(a: DocumentReference, leaseId: string) {
@@ -46,7 +47,7 @@ export async function queueReceipt(db: Firestore, agencyId: string, paymentId: s
   const ref = a.collection("messages").doc(`receipt-${paymentId}`);
   const text = receiptText({
     firstName: firstName(t.tenant.get("name")), unitCode: p.get("unitId"), amountCents: p.get("amountCents"),
-    receipt: (p.get("mpesaReceipts") as string[] | undefined)?.[0] ?? null, paidOn: shortDate(p.get("paidAt")),
+    receipt: (p.get("mpesaReceipts") as string[] | undefined)?.[0] ?? null, paidOn: shortDate(nairobiDate(new Date(p.get("paidAt")))),
     balanceAfterCents: t.lease.get("balance.totalCents") ?? 0,
   });
   const made = await queue(ref, { leaseId: t.lease.id, unitId: p.get("unitId"), tenantId: t.tenant.id, to: t.phone, kind: "receipt", period: p.get("period"), text });
@@ -64,7 +65,8 @@ export async function queueBill(db: Firestore, agencyId: string, invoiceId: stri
   const text = billText({
     firstName: firstName(t.tenant.get("name")), unitCode: inv.get("unitId"), lines: inv.get("lines"),
     dueDate: shortDate(inv.get("dueDate")), balanceAfterCents: t.lease.get("balance.totalCents") ?? 0,
-    paybill: landlord.get("paybill.shortcode") ?? null,
+    paybill: landlord.get("paybill.shortcode") ?? null, corrects: !!inv.get("corrects"),
+    account: payAccount(t.lease.id, inv.get("unitId"), t.lease.get("status")),
   });
   const made = await queue(ref, { leaseId: t.lease.id, unitId: inv.get("unitId"), tenantId: t.tenant.id, to: t.phone, kind: "bill", period: inv.get("period"), text });
   return made ? ref : null;

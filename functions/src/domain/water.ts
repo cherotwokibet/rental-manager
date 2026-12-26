@@ -40,6 +40,14 @@ export interface ReadingCheck {
   reason: string | null;
 }
 
+/** The most units that pass without asking: three times the unit's usual use, once it has one. */
+export function mostUnits(recentConsumption: number[]): { most: number; usual: number | null } {
+  const used = recentConsumption.filter((c) => c > 0);
+  if (used.length < 2) return { most: MOST_UNITS_UNASKED, usual: null };
+  const usual = used.reduce((s, c) => s + c, 0) / used.length;
+  return { most: Math.max(usual * 3, usual + 10), usual };
+}
+
 /**
  * Compares a reading with the unit's last one. The first reading is a baseline
  * (nothing to bill). A lower reading, or one far above the unit's usual use,
@@ -51,14 +59,12 @@ export function checkReading(reading: number, previous: number | null, recentCon
   if (previousM3 == null) return { previousM3: null, consumptionM3: null, status: "baseline", reason: "First reading for this unit" };
   const used = readingM3 - previousM3;
   if (used < 0) return { previousM3, consumptionM3: used, status: "check", reason: "Lower than the last reading (meter changed, or a typing mistake?)" };
-  const usual = recentConsumption.filter((c) => c > 0);
-  if (usual.length >= 2) {
-    const avg = usual.reduce((s, c) => s + c, 0) / usual.length;
-    if (used > Math.max(avg * 3, avg + 10)) {
-      return { previousM3, consumptionM3: used, status: "check", reason: `${unitsText(used)} used, over 3 times the usual ${Math.round(avg)} here (leak?)` };
-    }
-  } else if (used > MOST_UNITS_UNASKED) {
-    return { previousM3, consumptionM3: used, status: "check", reason: `${unitsText(used)} used is a lot (were the red numbers typed too?)` };
+  const { most, usual } = mostUnits(recentConsumption);
+  if (used > most) {
+    return {
+      previousM3, consumptionM3: used, status: "check",
+      reason: usual === null ? `${unitsText(used)} used is a lot (were the red numbers typed too?)` : `${unitsText(used)} used, over 3 times the usual ${Math.round(usual)} here (leak?)`,
+    };
   }
   return { previousM3, consumptionM3: used, status: "ok", reason: null };
 }

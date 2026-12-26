@@ -16,7 +16,7 @@ import 'inbox_view.dart' show pickUnit, MatchPart;
 import 'models.dart';
 import 'statements.dart' show functions;
 import 'ui/date_picker.dart';
-import 'ui/format.dart' show friendlyDay;
+import 'ui/format.dart' show dayInLine, friendlyDay;
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 import 'picked_file.dart' if (dart.library.js_interop) 'web_files.dart';
@@ -27,6 +27,31 @@ typedef CallFunction = Future<Map<String, dynamic>> Function(String name, Map<St
 
 Future<Map<String, dynamic>> callFunction(String name, Map<String, dynamic> data) async =>
     ((await functions.httpsCallable(name).call(data)).data as Map? ?? {}).cast<String, dynamic>();
+
+/// Calls [name]; when the server asks whether a meter number is right (far more water than usual),
+/// asks the person, and sends it again with [sureKey] once they say so. Null: they went back to check it.
+Future<Map<String, dynamic>?> callSure(BuildContext context, String name, Map<String, dynamic> data, String sureKey, {CallFunction call = callFunction}) async {
+  try {
+    return await call(name, data);
+  } on FirebaseFunctionsException catch (e) {
+    final details = e.details;
+    if (details is Map && details['askSure'] == true && context.mounted) {
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: const Text('Is the meter number right?'),
+          content: SizedBox(width: 380, child: Text('${e.plain}.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('It is right, save it')),
+            FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Change the number')),
+          ],
+        ),
+      );
+      return sure == true ? call(name, {...data, sureKey: true}) : null;
+    }
+    rethrow;
+  }
+}
 
 num? parseAmount(String s) => num.tryParse(s.replaceAll(',', '').trim());
 
@@ -574,10 +599,10 @@ Future<bool> billsWaterByMeter(DocumentReference agency, String unitId) async {
   return ((p.data()?['waterRateCents'] as num?) ?? 0) > 0;
 }
 
-/// What the unit's meter showed last. Null with no signal: the pop-up then works without it.
-Future<MeterBefore?> meterBefore(String agencyId, String unitId) async {
+/// What the unit's meter showed last, by [day] (today when not given). Null with no signal: the pop-up then works without it.
+Future<MeterBefore?> meterBefore(String agencyId, String unitId, {String? day}) async {
   try {
-    return MeterBefore.from(await callFunction('unitMeterNow', {'agencyId': agencyId, 'unitId': unitId}));
+    return MeterBefore.from(await callFunction('unitMeterNow', {'agencyId': agencyId, 'unitId': unitId, 'day': ?day}));
   } catch (_) {
     return null;
   }
@@ -692,10 +717,17 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
       _problem = _done = null;
     });
     try {
-      final a = await callFunction('recordMeterHandover',
-          {'agencyId': widget.agency.id, 'leaseId': r.leaseId, 'kind': r.kind, 'readingM3': parseAmount(r.text.text)});
-      final cents = (a['billedCents'] as num? ?? 0).toInt();
-      if (mounted) setState(() => _done = cents > 0 ? 'Saved. Water billed: ${kes(cents)}.' : 'Saved.');
+      final a = await callSure(context, 'recordMeterHandover',
+          {'agencyId': widget.agency.id, 'leaseId': r.leaseId, 'kind': r.kind, 'readingM3': parseAmount(r.text.text)}, 'sure');
+      if (a == null) return;
+      final cents = (a['billedCents'] as num? ?? 0).toInt(), off = (a['cancelledCents'] as num? ?? 0).toInt();
+      if (mounted) {
+        setState(() => _done = [
+              'Saved.',
+              if (off > 0) 'The wrong water bill of ${kes(off)} is cancelled.',
+              if (cents > 0) 'Water billed: ${kes(cents)}.',
+            ].join(' '));
+      }
     } on FirebaseFunctionsException catch (e) {
       if (mounted) setState(() => _problem = e.plain);
     } finally {
@@ -731,7 +763,7 @@ class _MeterHandoverDialogState extends State<MeterHandoverDialog> {
                         controller: r.text,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: InputDecoration(
-                          labelText: '${r.tenant} moved ${r.kind}${r.day == null ? '' : ' ${friendlyDay(r.day!)}'}',
+                          labelText: '${r.tenant} moved ${r.kind}${r.day == null ? '' : ' ${dayInLine(r.day!)}'}',
                         ),
                         onChanged: (_) => setState(() {}),
                       ),

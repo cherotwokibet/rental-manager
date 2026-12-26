@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkReading, emptyWater, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
+import { checkReading, emptyWater, mostUnits, splitWater as split, unitsText, waterChargeCents, waterDetail, waterLine } from "../src/domain/water";
 
 // Most cases are about who pays for how much; the meter numbers have their own test.
 const splitWater = (...a: Parameters<typeof split>) => split(...a)?.map(({ leaseId, usedM3, final }) => ({ leaseId, usedM3, final })) ?? null;
@@ -94,4 +94,11 @@ test("tenancies outside the two readings do not matter", () => {
 test("each part carries the meter numbers it was worked out from", () => {
   assert.deepEqual(split(from, to, [T("L1", "2025-01-01", "2026-10-10", null, 108), T("L2", "2026-10-15", null, 110)])!.map((x) => [x.fromM3, x.toM3]),
     [[100, 108], [110, 120]]);
+});
+
+test("the most units that pass without asking: three times the usual, 100 with no history", () => {
+  assert.deepEqual(mostUnits([]), { most: 100, usual: null });
+  assert.deepEqual(mostUnits([8]), { most: 100, usual: null });
+  assert.deepEqual(mostUnits([8, 0, 12]), { most: 30, usual: 10 });
+  assert.deepEqual(mostUnits([1, 3]), { most: 12, usual: 2 });
 });

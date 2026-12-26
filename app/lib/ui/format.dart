@@ -45,6 +45,12 @@ String dayInLine(String iso) => switch (friendlyDay(iso)) {
   final d => d,
 };
 
+/// When something was so: "today", "yesterday", "on 15 Nov".
+String onDay(String iso) => switch (dayInLine(iso)) {
+  final d && ('today' || 'yesterday') => d,
+  final d => 'on $d',
+};
+
 /// "Fri 5 Dec".
 String weekdayDay(DateTime d) => _weekdayDay.format(d);
 

@@ -652,7 +652,7 @@ class _UnitRow extends StatelessWidget {
 
 /// One occupied unit on the meters list.
 class MeterRow {
-  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false, this.recent = const []});
+  const MeterRow({required this.unit, this.last, this.now, this.used, this.status, this.reason, this.pending = false, this.billed = false, this.recent = const []});
   final Unit unit;
 
   /// Last earlier reading, and this month's (null: not read yet).
@@ -666,7 +666,23 @@ class MeterRow {
 
   /// Saved on the phone, waiting for signal.
   final bool pending;
+
+  /// Already on a bill: only the office can put it right.
+  final bool billed;
   bool get read => now != null;
+}
+
+/// The meter when a tenant moved in or out ([meterAt], units/{u}.meterAt), if that was after the
+/// last reading and before this one: units are counted from there. Same rule as functions/src/water.ts.
+num? meterFrom(Map<String, dynamic>? meterAt, {String? after, String? before}) {
+  if (meterAt == null) return null;
+  final day = '${meterAt['day']}', at = '${meterAt['at']}';
+  // Times are stored in UTC; the days are Kenyan.
+  String dayOf(String iso) => (DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 3)).toIso8601String() ?? iso).substring(0, 10);
+  bool changedBy(String iso) => day.compareTo(dayOf(iso)) < 0 || (day == dayOf(iso) && at.compareTo(iso) <= 0);
+  if (after != null && changedBy(after)) return null;
+  if (before != null && !changedBy(before)) return null;
+  return meterAt['m3'] as num?;
 }
 
 /// A meter to read because the tenant changed: units/{u}.meterDue, set until someone types the number.
@@ -702,11 +718,15 @@ class CaretakerMetersView extends StatefulWidget {
     this.header,
     this.dues = const [],
     this.onReadDue,
+    this.dueBusy,
   });
 
   /// Meters to read because a tenant moved out or in.
   final List<MeterDue> dues;
   final void Function(MeterDue due)? onReadDue;
+
+  /// The one being loaded or saved.
+  final MeterDue? dueBusy;
   final String buildingId;
   final List<MeterRow> rows;
   final String period;
@@ -789,7 +809,9 @@ class _CaretakerMetersViewState extends State<CaretakerMetersView> {
                     trailing: FilledButton.tonal(
                       key: Key('due-${d.unit.code}-${d.kind}'),
                       onPressed: widget.onReadDue == null ? null : () => widget.onReadDue!(d),
-                      child: const Text('Read'),
+                      child: widget.dueBusy?.leaseId == d.leaseId && widget.dueBusy?.kind == d.kind
+                          ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Text('Read'),
                     ),
                   ),
                 ],
@@ -961,11 +983,19 @@ class _MeterRowTile extends StatelessWidget {
             FilledButton.tonal(onPressed: onRead, child: const Text('Read'))
           else if (r.status == 'check' && !r.pending && onReadAgain != null)
             OutlinedButton(onPressed: onReadAgain, child: const Text('Read again'))
-          else
+          else ...[
+            if (r.status != null && r.status != 'check' && !r.pending && !r.billed && onReadAgain != null)
+              IconButton(
+                key: Key('change-${r.unit.code}'),
+                tooltip: 'Change this number',
+                onPressed: onReadAgain,
+                icon: const Icon(Icons.edit_outlined, size: 20),
+              ),
             Icon(
               r.status == 'check' ? Icons.error_outline : (r.pending ? Icons.cloud_upload_outlined : Icons.check_circle),
               color: r.status == 'check' ? b.warning : b.success,
             ),
+          ],
         ],
       ),
     );
@@ -1061,9 +1091,13 @@ class _ReadingSheetState extends State<ReadingSheet> {
     final low = used != null && used < 0;
     final high = used != null && tooManyUnits(used, row.recent);
     final again = row.status == 'check';
-    final same = again && v != null && v.toInt() == wholeUnits(row.now!);
+    // Typed wrong and noticed before it is billed.
+    final fixing = row.read && !again;
+    final same = row.read && v != null && v.toInt() == wholeUnits(row.now!);
+    // At a change of tenant a lower number cannot be saved: the bill is made from it at once.
+    final ready = v != null && !(fixing && same) && !(widget.about != null && low);
     void done(bool next) {
-      if (v != null) Navigator.pop(context, (v, next));
+      if (ready) Navigator.pop(context, (v, next));
     }
 
     return SafeArea(
@@ -1095,6 +1129,10 @@ class _ReadingSheetState extends State<ReadingSheet> {
               Text('Look at the meter again. If it is the same number, type it again to confirm it.', style: t.bodySmall),
               const SizedBox(height: 6),
             ],
+            if (fixing) ...[
+              Text('Typed before: ${wholeUnits(row.now!)}. Type the right number.', style: t.bodyMedium),
+              const SizedBox(height: 4),
+            ],
             if (last != null) Text('Last reading: $last', style: t.bodyMedium),
             const SizedBox(height: 8),
             TextField(
@@ -1112,7 +1150,7 @@ class _ReadingSheetState extends State<ReadingSheet> {
               Text(
                 low
                     ? 'Lower than the last reading. Look at the meter again.'
-                    : same
+                    : same && again
                     ? '${unitsText(used)} used. Same number as before: saving confirms it.'
                     : high
                     ? '${unitsText(used)} used: much more than usual. Check the number, then look for a leak.'
@@ -1123,13 +1161,13 @@ class _ReadingSheetState extends State<ReadingSheet> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(onPressed: v == null ? null : () => done(false), child: const Text('Save')),
+                  child: OutlinedButton(onPressed: ready ? () => done(false) : null, child: const Text('Save')),
                 ),
                 if (widget.hasNext) ...[
                   const SizedBox(width: 10),
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: v == null ? null : () => done(true),
+                      onPressed: ready ? () => done(true) : null,
                       icon: const Icon(Icons.arrow_forward_rounded),
                       label: const Text('Save and next'),
                     ),

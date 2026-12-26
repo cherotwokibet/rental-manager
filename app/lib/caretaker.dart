@@ -22,7 +22,7 @@ import 'agreements.dart' show MyAgreementsCard;
 import 'tenancy_notices.dart' show CaretakerNoticesCard, NoticeBanner;
 import 'vacancies.dart' show StatusActions;
 import 'ui/live.dart';
-import 'payments.dart' show callFunction;
+import 'payments.dart' show callFunction, callSure, meterBefore;
 import 'water.dart';
 
 String thisPeriod() {
@@ -559,20 +559,38 @@ class _ReadingsState extends State<_Readings> {
     }
   }
 
+  /// The tenant change whose meter is being loaded or saved, so a second tap does nothing.
+  MeterDue? _dueBusy;
+
   /// The number at a move-out or move-in. Needs signal: water waiting for it is billed at once.
   Future<void> _readDue(MeterDue d) async {
+    setState(() => _dueBusy = d);
+    var again = true;
+    while (again && mounted) {
+      again = await _askDue(d);
+    }
+    if (mounted) setState(() => _dueBusy = null);
+  }
+
+  /// One go at it. True when the number was wrong and should be typed again.
+  Future<bool> _askDue(MeterDue d) async {
+    final before = await meterBefore(widget.agency.id, d.unit.code, day: d.day);
+    if (!mounted) return false;
     final got = await showAdaptiveSheet<(double, bool)>(
       context,
-      builder: (_) => ReadingSheet(row: MeterRow(unit: d.unit), period: thisPeriod(), hasNext: false, about: 'Moved ${d.kind} · ${friendlyDay(d.day)}'),
+      builder: (_) => ReadingSheet(
+          row: MeterRow(unit: d.unit, last: before?.last, recent: before?.recent ?? const []), period: thisPeriod(), hasNext: false, about: 'Moved ${d.kind} · ${friendlyDay(d.day)}'),
     );
-    if (got == null || !mounted) return;
+    if (got == null || !mounted) return false;
     final m = ScaffoldMessenger.of(context);
     try {
-      await callFunction('recordMeterHandover', {'agencyId': widget.agency.id, 'leaseId': d.leaseId, 'kind': d.kind, 'readingM3': got.$1});
+      final a = await callSure(context, 'recordMeterHandover', {'agencyId': widget.agency.id, 'leaseId': d.leaseId, 'kind': d.kind, 'readingM3': got.$1}, 'sure');
+      if (a == null) return true;
       m.showSnackBar(SnackBar(content: Text('${d.unit.code} saved: meter ${wholeUnits(got.$1)} at move-${d.kind}.')));
     } on FirebaseFunctionsException catch (e) {
       m.showSnackBar(SnackBar(content: Text(e.code == 'unavailable' || e.code == 'internal' ? 'No signal. Try again when you are online.' : e.plain)));
     }
+    return false;
   }
 
   @override
@@ -600,16 +618,19 @@ class _ReadingsState extends State<_Readings> {
               final before = mine.where((r) => (r['period'] as String).compareTo(period) < 0 && r.data()['status'] != 'check').take(4).toList();
               final last = before.firstOrNull;
               final d = now?.data();
+              // A tenant changed since the last reading: this one counts from the meter that day.
+              final from = meterFrom(u.meterAt, after: last?['readAt'] as String?, before: d?['readAt'] as String?);
               rows.add(
                 MeterRow(
                   unit: u,
-                  last: last?['readingM3'] as num?,
+                  last: from ?? last?['readingM3'] as num?,
                   now: d?['readingM3'] as num?,
-                  used: d?['consumptionM3'] as num?,
+                  used: d?['status'] == 'ok' && from != null ? wholeUnits(d!['readingM3'] as num) - wholeUnits(from) : d?['consumptionM3'] as num?,
                   status: d?['status'] as String?,
                   reason: d?['reason'] as String?,
                   recent: [for (final b in before) ?b.data()['consumptionM3'] as num?],
                   pending: now?.metadata.hasPendingWrites == true,
+                  billed: d?['billedInvoiceId'] != null || d?['emptyWater'] != null,
                 ),
               );
             }
@@ -624,7 +645,8 @@ class _ReadingsState extends State<_Readings> {
               onRead: (todo) => _enter(todo, period),
               onReadAgain: (r) => _readAgain(r, period),
               dues: MeterDue.of(us.data!.docs.map(Unit.fromDoc), DateTime.now().toIso8601String().substring(0, 10)),
-              onReadDue: _readDue,
+              onReadDue: _dueBusy == null ? _readDue : null,
+              dueBusy: _dueBusy,
             );
           },
         ),

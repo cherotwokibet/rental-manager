@@ -516,6 +516,11 @@ Check: `cd functions && npm run e2e:terms` (Firestore emulator only).
   page and in the month-end checks, and that water is held until it is typed there or under More, Water meter
   at change of tenant. One number serves both only when the next tenant came the same or the next day. A
   move-in number typed after the first monthly reading bills that first water then.
+  Far more water than usual is asked about before it is saved ("Is the meter number right?"; the server throws
+  `SureOfReading` until it is sent with `sure`). The office can correct a move-out number until later water is
+  billed: the wrong bill is cancelled (`cancelInvoice`: reversal entries, `invoices/{i}.cancelled`) and the right one
+  is made and sent (`…-water-final-2`, `corrects`). Settling a deposit warns when the last water is not billed yet.
+  Not covered: a deposit already settled against the wrong bill is not settled again; the tenant shows in credit.
 - **Rent paid ahead** covers what a leaving tenant owes, then goes back with the deposit, and comes off
   the landlord's statement (a `payments` document with a minus amount, source `refund`).
 
@@ -550,7 +555,9 @@ only their own unit, lease, bills, payments and repair tickets.
 * **A reading that looks wrong** (lower than the last, over 3 times the usual, or over 100 units with
   no history) is not billed. The caretaker taps Read again (`readMeterAgain`): a new number replaces it,
   the same number confirms it. One still lower stays held (changed meter). Left alone, the next good
-  reading covers both months. It also shows in the month-end checks.
+  reading covers both months. It also shows in the month-end checks. A reading below the number at the
+  last move-in or move-out is held too. An accepted number typed wrong can be changed (the pencil on
+  the Read list, same callable) until it is billed.
 * **Meter readings**: caretakers write `meterReadings/{unit}_{YYYY-MM}` straight
   to Firestore (create-only), so readings save on the phone with no signal and
   sync later. A function compares each with the last one: first reading is a

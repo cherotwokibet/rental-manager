@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { settleDeposit } from "../src/damage";
+import { previewSettlement, settleDeposit } from "../src/damage";
 import { agencyDashboard } from "../src/dashboard";
 import { matchPayment } from "../src/inbox";
 import { startLease } from "../src/leases";
@@ -294,6 +294,53 @@ test("a new tenant's first water counts from the meter at move-in, and a typing 
   assert.equal((await waterUse(m)).units, 9);
 });
 
+test("a move-out number typed wrong: asked about first, then corrected by cancelling the bill", async () => {
+  await A.collection("landlords").doc("Y").set({ name: "Y", commissionBps: 1000 });
+  const old = await let_("Y-1", "Y");
+  await read("Y-1", "2026-09", 100);
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "Y-1", { to: "vacant" }, "me", new Date("2026-10-10T09:00:00Z"));
+  assert.equal((await previewSettlement(db, AG, old, [], true)).waterWaits, true, "the office is told before it settles the deposit");
+  await assert.rejects(recordHandover(db, AG, old, "out", 1080, "me"), /980 units since 28 September 2026 is a lot/);
+  assert.equal((await recordHandover(db, AG, old, "out", 1080, "me", new Date(), true)).billedCents, 980 * 15_000);
+  assert.equal((await previewSettlement(db, AG, old, [], true)).waterWaits, false);
+  assert.deepEqual(await recordHandover(db, AG, old, "out", 108, "me"), { billedCents: 8 * 15_000, cancelledCents: 980 * 15_000 });
+  assert.equal((await A.collection("units").doc("Y-1").get()).get("meterAt.m3"), 108);
+  assert.equal(await balance(old), 20 * K + 8 * 15_000);
+  const [first, second] = await Promise.all(["water-final", "water-final-2"].map((x) => A.collection("invoices").doc(`${old}-${x}`).get()));
+  assert.deepEqual([first.get("cancelled"), second.get("corrects"), second.get("water.to")], [true, first.id, 108]);
+  const t = await totals("Y", "2026-10");
+  assert.deepEqual([t.waterUnits, t.waterBilledCents], [8, 8 * 15_000], "the cancelled bill is not on the landlord's statement");
+  assert.deepEqual(await recordHandover(db, AG, old, "out", 108, "me"), { billedCents: 0, cancelledCents: 0 }, "the same number again changes nothing");
+  await recordHandover(db, AG, old, "out", 100, "me");
+  assert.equal(await balance(old), 20 * K, "nothing used: no bill");
+  assert.equal((await recordHandover(db, AG, old, "out", 105, "me")).billedCents, 5 * 15_000);
+  // Billing the month later neither bills them again nor changes it.
+  const fresh = await let_("Y-1", "Y", "2026-10-15", 106);
+  await read("Y-1", "2026-10", 110);
+  await billWater(db, AG, "2026-10");
+  assert.equal(await balance(old), 20 * K + 5 * 15_000);
+  assert.deepEqual(await water(fresh), [["2026-10-water", 4]]);
+  await assert.rejects(recordHandover(db, AG, old, "out", 104, "me"), /already billed/);
+});
+
+test("a monthly reading below the move-in number is asked about, and one noticed as wrong is corrected before it is billed", async () => {
+  await let_("Y-2", "Y");
+  await read("Y-2", "2026-09", 100);
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "Y-2", { to: "vacant", waterM3: 110 }, "me", new Date("2026-10-10T09:00:00Z"));
+  const l = await let_("Y-2", "Y", "2026-10-11", 110);
+  await read("Y-2", "2026-10", 107); // over September's number, under the move-in one
+  const r = await A.collection("meterReadings").doc("Y-2_2026-10").get();
+  assert.deepEqual([r.get("status"), r.get("reason")], ["check", "Lower than the meter when a tenant moved in (110 on 11 October 2026)"]);
+  const oct = new Date("2026-10-29T08:00:00Z");
+  assert.equal((await readAgain(db, AG, caretaker, "Y-2", "2026-10", 117, oct)).status, "ok");
+  assert.equal((await waterUse(l)).units, 7);
+  assert.equal((await readAgain(db, AG, caretaker, "Y-2", "2026-10", 113, oct)).status, "ok", "a slip noticed the same day");
+  assert.equal((await waterUse(l)).units, 3);
+  await billWater(db, AG, "2026-10");
+  assert.deepEqual(await water(l), [["2026-10-water", 3]]);
+  await assert.rejects(readAgain(db, AG, caretaker, "Y-2", "2026-10", 114, oct), /already billed/);
+});
+
 test("the unit's first tenant left before any monthly reading: each pays their own part", async () => {
   const old = await let_("W-6", "W", "2026-10-02", 50);
   const out = new Date("2026-10-12T09:00:00Z");
@@ -337,7 +384,7 @@ test("a reading that looks wrong: read again to correct or confirm it", async ()
   const r = await readAgain(db, AG, caretaker, "U-2", "2026-10", 128, new Date("2026-11-03T08:00:00Z"));
   assert.deepEqual([r.status, r.units], ["ok", 8]);
   assert.deepEqual(await water(l), [["2026-10-water", 8]]);
-  await assert.rejects(readAgain(db, AG, caretaker, "U-2", "2026-10", 129), /already accepted/);
+  await assert.rejects(readAgain(db, AG, caretaker, "U-2", "2026-10", 129), /already billed/);
 
   const leak = await let_("U-3", "U");
   await read("U-3", "2026-09", 10);

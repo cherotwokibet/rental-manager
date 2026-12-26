@@ -201,6 +201,34 @@ void main() {
     expect(handoverLine(const MeterBefore(last: 100, outDue: true), 115, leaving: false).text, contains('nobody typed it when the last tenant left'));
   });
 
+  testWidgets('a meter number far too high is asked about, and saved only when they say it is right', (t) async {
+    final sent = <Map<String, dynamic>>[];
+    Future<Map<String, dynamic>> call(String name, Map<String, dynamic> data) async {
+      sent.add(data);
+      if (data['sure'] == true) return {'billedCents': 100};
+      throw FirebaseFunctionsException(message: '3,311 units since 28 November 2026 is a lot', code: 'failed-precondition', details: {'askSure': true});
+    }
+
+    late BuildContext context;
+    await show(t, Builder(builder: (c) {
+      context = c;
+      return const SizedBox();
+    }));
+    var answer = callSure(context, 'recordMeterHandover', {'readingM3': 3670}, 'sure', call: call);
+    await t.pumpAndSettle();
+    expect(find.textContaining('3,311 units'), findsOneWidget);
+    await t.tap(find.text('Change the number'));
+    await t.pumpAndSettle();
+    expect(await answer, isNull);
+    expect(sent.length, 1);
+    answer = callSure(context, 'recordMeterHandover', {'readingM3': 3670}, 'sure', call: call);
+    await t.pumpAndSettle();
+    await t.tap(find.text('It is right, save it'));
+    await t.pumpAndSettle();
+    expect(await answer, {'billedCents': 100});
+    expect(sent.last, {'readingM3': 3670, 'sure': true});
+  });
+
   testWidgets('payments on a statement open; a reversed one is struck out, its reversal is a plain line', (t) async {
     final opened = <String>[];
     LedgerLine l(String id, String type, int cents, {String? ref, String? reverses}) => LedgerLine(

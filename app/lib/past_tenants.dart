@@ -57,6 +57,19 @@ class PastTenancy {
     return 'closed';
   }
 
+  bool get refundDue => refundStatus == 'due';
+  bool get depositOpen => !depositSettled && depositHeldCents > 0;
+
+  /// Is it in this list? Someone who still owes can also have a deposit to settle or a refund to be
+  /// paid, so they show in both; [state] names only the first.
+  bool isIn(String filter) => switch (filter) {
+    'open' => state != 'closed',
+    'owes' => balanceCents > 0,
+    'refund_due' => refundDue,
+    'deposit_open' => depositOpen,
+    _ => true,
+  };
+
   String get keepUntil {
     if (endedAt == null || endedAt!.length < 10) return '—';
     final d = DateTime.parse(endedAt!.substring(0, 10));
@@ -158,13 +171,12 @@ class _PastTenantsScreenState extends State<PastTenantsScreen> {
         if (snap.hasError) return ListView(padding: pagePadding(context), children: [header, Text('${snap.error}')]);
         if (!snap.hasData) return ListView(padding: pagePadding(context), children: [header, const LinearProgressIndicator()]);
         final all = snap.data!;
-        final owing = all.where((p) => p.state == 'owes').toList();
-        final refunds = all.where((p) => p.state == 'refund_due').toList();
-        final deposits = all.where((p) => p.state == 'deposit_open').toList();
+        final owing = all.where((p) => p.isIn('owes')).toList();
+        final refunds = all.where((p) => p.isIn('refund_due')).toList();
+        final deposits = all.where((p) => p.isIn('deposit_open')).toList();
         final q = _search.trim().toLowerCase();
         final shown = all.where((p) {
-          if (_filter == 'open' && p.state == 'closed') return false;
-          if (_filter != 'open' && _filter != 'all' && p.state != _filter) return false;
+          if (!p.isIn(_filter)) return false;
           if (q.isNotEmpty && !'${p.unitId} ${p.tenantName ?? ''} ${p.propertyName ?? ''}'.toLowerCase().contains(q)) return false;
           return true;
         }).toList();
@@ -200,10 +212,10 @@ class _PastTenantsScreenState extends State<PastTenantsScreen> {
           const SizedBox(height: 16),
           Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
             SizedBox(
-              width: 260,
+              width: 300,
               child: TextField(
                 key: const Key('past-search'),
-                decoration: const InputDecoration(labelText: 'Search name, unit or building', prefixIcon: Icon(Icons.search, size: 20)),
+                decoration: toolbarInput(context, hint: 'Search name, unit or building', icon: Icons.search),
                 onChanged: (v) => setState(() => _search = v),
               ),
             ),
@@ -269,7 +281,12 @@ class _PastTenantsScreenState extends State<PastTenantsScreen> {
       leading: CodeBadge(p.unitId, width: 76),
       title: TenantName(agency: widget.agency, p: p, style: t.titleSmall),
       subtitle: Text(
-          [p.propertyName, if (p.endedAt != null) 'moved out ${dayInLine(p.endedAt!)}'].whereType<String>().join(' · '),
+          [
+            p.propertyName,
+            if (p.endedAt != null) 'moved out ${dayInLine(p.endedAt!)}',
+            if (p.state == 'owes' && p.refundDue) 'refund of ${kes(p.refundCents)} to pay',
+            if (p.state == 'owes' && p.depositOpen) 'deposit of ${kes(p.depositHeldCents)} not settled',
+          ].whereType<String>().join(' · '),
           style: t.bodySmall),
       trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
         money,

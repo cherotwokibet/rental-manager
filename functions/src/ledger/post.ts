@@ -210,6 +210,23 @@ export async function movePayment(
   return moved;
 }
 
+/** Takes a wrong bill off the tenant's balance. The bill stays on record, marked as cancelled. */
+export async function cancelInvoice(db: Firestore, agencyId: string, invoiceId: string, reason: string, by: string): Promise<void> {
+  const a = agency(db, agencyId);
+  const ref = a.collection("invoices").doc(invoiceId);
+  const inv = await ref.get();
+  if (!inv.exists) throw new ReversalError("No such bill");
+  const at = new Date().toISOString();
+  await commitParts(db, agencyId, [{
+    leaseId: inv.get("leaseId"), unitId: inv.get("unitId"),
+    docs: [{ ref: a.collection("reversals").doc(`invoice-${invoiceId}`), data: { invoiceId, leaseId: inv.get("leaseId"), reason, by } }],
+    entries: (existing) => existing
+      .filter((x) => x.type === "invoice" && x.ref === `invoices/${invoiceId}` && !isReversed(existing, x.id))
+      .map((x) => reversalOf(x, reason, at)),
+    marks: [{ ref, data: { cancelled: true, cancelledAt: at, cancelledReason: reason, cancelledBy: by } }],
+  }]);
+}
+
 /** Cancels one ledger entry (a waived late fee, a wrong bill). An entry made by a payment reverses the whole payment. */
 export async function reverseEntry(
   db: Firestore, agencyId: string, leaseId: string, entryId: string, reason: string, by: string,
