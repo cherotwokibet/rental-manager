@@ -70,6 +70,27 @@ void main() {
     expect(saves(), isFalse);
   });
 
+  testWidgets('after the meter is replaced the caretaker reads from the new one, and the old units count', (t) async {
+    await show(t, const ReadingSheet(row: MeterRow(unit: unit, last: 0, newMeter: true, carried: 6), period: '2026-12', hasNext: false));
+    expect(find.text('New meter, started from 0. 6 units on the old one count too.'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('meter-number')), '3');
+    await t.pump();
+    expect(find.text('9 units used'), findsOneWidget);
+    await show(t, const ReadingSheet(key: Key('b'), row: MeterRow(unit: unit, last: 40, newMeter: true, carried: 6), period: '2026-12', hasNext: false));
+    await t.enterText(find.byKey(const Key('meter-number')), '38');
+    await t.pump();
+    expect(find.textContaining('Lower than the new meter started from'), findsOneWidget);
+  });
+
+  testWidgets('the tenant sees the numbers of both meters when theirs was replaced', (t) async {
+    await show(t, const WaterUseCard(use: {
+      'period': '2026-10', 'from': 120, 'to': 3, 'units': 8, 'amountCents': 120000, 'rateCents': 15000, 'billed': true,
+      'parts': [{'from': 120, 'to': 125}, {'from': 0, 'to': 3}],
+    }));
+    expect(find.textContaining('Your meter was replaced: old meter 120 to 125, new meter 0 to 3'), findsOneWidget);
+    expect(find.text('8 units used'), findsOneWidget);
+  });
+
   test('units count from the meter at a change of tenant, when it is newer than the last reading', () {
     const at = {'m3': 383, 'day': '2026-12-10', 'at': '2026-12-10T09:00:00.000Z'};
     expect(meterFrom(null, after: '2026-11-28T08:00:00Z'), isNull);

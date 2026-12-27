@@ -80,6 +80,9 @@ class Unit {
   final Map<String, dynamic>? meterDue;
   /// The water meter when a tenant last moved in or out: {m3, day, at (when it was typed)}.
   final Map<String, dynamic>? meterAt;
+
+  /// Times the unit's water meter was replaced, oldest first (functions/src/water.ts UnitSwap).
+  final List<Map<String, dynamic>> meterSwaps;
   Unit.fromDoc(DocumentSnapshot<Map<String, dynamic>> d)
       : code = d.id,
         label = d.data()?['label'] ?? d.id,
@@ -100,7 +103,8 @@ class Unit {
         legalNotice = (d.data()?['legalNotice'] as Map?)?.cast<String, dynamic>(),
         nextRent = (d.data()?['nextRent'] as Map?)?.cast<String, dynamic>(),
         meterDue = (d.data()?['meterDue'] as Map?)?.cast<String, dynamic>(),
-        meterAt = (d.data()?['meterAt'] as Map?)?.cast<String, dynamic>();
+        meterAt = (d.data()?['meterAt'] as Map?)?.cast<String, dynamic>(),
+        meterSwaps = [for (final s in (d.data()?['meterSwaps'] as List? ?? const []).whereType<Map>()) s.cast<String, dynamic>()];
 
   /// A unit built in code (previews and tests).
   const Unit({
@@ -124,6 +128,7 @@ class Unit {
     this.nextRent,
     this.meterDue,
     this.meterAt,
+    this.meterSwaps = const [],
   });
 
   /// A tenant is in the unit (including one who has given notice).

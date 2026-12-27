@@ -25,7 +25,7 @@ import { defineSecret, defineString } from "firebase-functions/params";
 import { africasTalking } from "./sms/africastalking";
 import { mockSms } from "./sms/mock";
 import { generateInvoices } from "./invoicing";
-import { billFinalWater, billFirstReading, billWater, checkHandover, lastMeter, noteMeterAt, processReading, readAgain, ReadingError, recordHandover, showStart, SureOfReading } from "./water";
+import { billFinalWater, billFirstReading, billWater, checkHandover, lastMeter, noteMeterAt, processReading, readAgain, ReadingError, recordHandover, replaceMeter, showStart, SureOfReading } from "./water";
 import { recordRepairCost, RepairError, reportRepair, updateRepair } from "./repairs";
 import { LeaseError, leaseCharges, setLeaseCharges, startLease } from "./leases";
 import { cancelRentChange, changeTerms, NeedsAgreement, startDueRents } from "./tenancyTerms";
@@ -377,10 +377,20 @@ export const updateUnitStatus = onCall({ region: REGION }, async (req) => {
 
 /** What the unit's water meter showed last, for the move-out and move-in pop-ups. */
 export const unitMeterNow = onCall({ region: REGION }, async (req) => {
-  const { agencyId, unitId, day } = req.data ?? {};
+  const { agencyId, unitId, day, withoutSwap } = req.data ?? {};
   requireStaff(req, agencyId, ["admin", "accounts", "caretaker"]);
   await requireUnitAccess(req, agencyId, String(unitId));
-  return lastMeter(db, agencyId, String(unitId), /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? String(day) : nairobiDate(new Date()));
+  return lastMeter(db, agencyId, String(unitId), /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? String(day) : nairobiDate(new Date()), withoutSwap ? String(withoutSwap) : undefined);
+});
+
+/** The unit's water meter was replaced: the old one's last number and the new one's first. `replaces` corrects the last one typed; `remove` takes it off. */
+export const recordMeterReplacement = onCall({ region: REGION }, async (req) => {
+  const { agencyId, unitId, day, oldM3, newM3, replaces, remove, sure } = req.data ?? {};
+  const uid = requireStaff(req, agencyId);
+  if (remove === true && !replaces) throw new HttpsError("invalid-argument", "replaces is needed to remove");
+  return replaceMeter(db, agencyId, String(unitId), uid, {
+    swap: remove === true ? null : { day: String(day ?? ""), oldM3: oldM3 ?? null, newM3 }, replaces: replaces ? String(replaces) : undefined, sure: sure === true,
+  }).catch(statusErr);
 });
 
 /** The water meter at a move-in or move-out, entered afterwards. Water held for it is billed. Caretakers fill in a missing number; only the office changes one. */

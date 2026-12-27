@@ -87,7 +87,7 @@ export function monthChecks(i: ChecksInputs): Check[] {
   });
   out.push({
     id: "water-check", title: "Water meter readings to read again", severity: "fix", page: "units",
-    why: "The number looks wrong, so this water is not billed yet. The caretaker taps Read again on their Meters page: a new number replaces it, the same number confirms it.",
+    why: "The number looks wrong, so this water is not billed yet. The caretaker taps Read again on their Meters page: a new number replaces it, the same number confirms it. If the meter was replaced, open the unit, then More, Water meter replaced.",
     items: (i.waterChecks ?? []).map((w) => ({ ref: w.unitId, label: w.unitId, detail: `${monthName(w.period)}, meter ${w.reading}: ${w.reason}` })),
   });
   out.push({

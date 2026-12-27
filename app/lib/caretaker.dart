@@ -579,7 +579,8 @@ class _ReadingsState extends State<_Readings> {
     final got = await showAdaptiveSheet<(double, bool)>(
       context,
       builder: (_) => ReadingSheet(
-          row: MeterRow(unit: d.unit, last: before?.last, recent: before?.recent ?? const []), period: thisPeriod(), hasNext: false, about: 'Moved ${d.kind} · ${friendlyDay(d.day)}'),
+          row: MeterRow(
+              unit: d.unit, last: before?.last, recent: before?.recent ?? const [], newMeter: before?.swap != null, carried: before?.swap?.units ?? 0), period: thisPeriod(), hasNext: false, about: 'Moved ${d.kind} · ${friendlyDay(d.day)}'),
     );
     if (got == null || !mounted) return false;
     final m = ScaffoldMessenger.of(context);
@@ -618,16 +619,20 @@ class _ReadingsState extends State<_Readings> {
               final before = mine.where((r) => (r['period'] as String).compareTo(period) < 0 && r.data()['status'] != 'check').take(4).toList();
               final last = before.firstOrNull;
               final d = now?.data();
-              // A tenant changed since the last reading: this one counts from the meter that day.
+              // The tenant or the meter changed since the last reading: this one counts from the number that day.
               final from = meterFrom(u.meterAt, after: last?['readAt'] as String?, before: d?['readAt'] as String?);
+              final newMeter = from != null && u.meterAt?['swap'] == true;
+              final carried = newMeter ? (u.meterAt?['carried'] as num? ?? 0).toInt() : 0;
               rows.add(
                 MeterRow(
                   unit: u,
                   last: from ?? last?['readingM3'] as num?,
                   now: d?['readingM3'] as num?,
-                  used: d?['status'] == 'ok' && from != null ? wholeUnits(d!['readingM3'] as num) - wholeUnits(from) : d?['consumptionM3'] as num?,
+                  used: d?['status'] == 'ok' && from != null ? wholeUnits(d!['readingM3'] as num) - wholeUnits(from) + carried : d?['consumptionM3'] as num?,
                   status: d?['status'] as String?,
                   reason: d?['reason'] as String?,
+                  newMeter: newMeter,
+                  carried: carried,
                   recent: [for (final b in before) ?b.data()['consumptionM3'] as num?],
                   pending: now?.metadata.hasPendingWrites == true,
                   billed: d?['billedInvoiceId'] != null || d?['emptyWater'] != null,

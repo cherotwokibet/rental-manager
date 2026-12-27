@@ -15,9 +15,53 @@ export const wholeUnits = (reading: number) => Math.floor(reading);
 /** More than this in one go, with no history to compare with, is asked about before it is billed. */
 export const MOST_UNITS_UNASKED = 100;
 
+/** The meter at each end of some water. More than one part: the meter was replaced in between. */
+export interface MeterPart { from: number; to: number }
+
+/** "meter 120 to 128", or "old meter 120 to 130, new meter 0 to 5" when it was replaced in between. */
+export function meterText(w: { from: number; to: number; parts?: MeterPart[] }): string {
+  const parts = w.parts ?? [];
+  if (parts.length < 2) return `meter ${w.from} to ${w.to}`;
+  return parts.map((p, i) => `${i < parts.length - 1 ? "old" : "new"} meter ${p.from} to ${p.to}`).join(", ");
+}
+
 /** The line on the bill, SMS and statement: "Water November 2026: 8 units at KES 150 each (meter 120 to 128)". */
-export function waterLine(period: string, w: { units: number; from: number; to: number; rateCents: Cents }, final = false): string {
-  return `Water ${monthName(period)}: ${unitsText(w.units)} at ${formatKes(w.rateCents)} each (meter ${w.from} to ${w.to}${final ? ", up to moving out" : ""})`;
+export function waterLine(period: string, w: { units: number; from: number; to: number; rateCents: Cents; parts?: MeterPart[] }, final = false): string {
+  return `Water ${monthName(period)}: ${unitsText(w.units)} at ${formatKes(w.rateCents)} each (${meterText(w)}${final ? ", up to moving out" : ""})`;
+}
+
+/** A water meter taken out: its last number, and the number the new one started from. */
+export interface MeterSwap { day: string; oldM3: number; newM3: number }
+
+/**
+ * Was this number read on the new meter? By the day; on the day itself, the nearer of the two
+ * numbers says which meter it was.
+ */
+export const onNewMeter = (m3: number, day: string, s: MeterSwap): boolean =>
+  day > s.day || (day === s.day && (m3 > s.oldM3 || (m3 >= s.newM3 && m3 - s.newM3 < s.oldM3 - m3)));
+
+/**
+ * The number the meter would show had it never been replaced. All water is worked out on this
+ * scale, so units on the old and the new meter simply add up; people only see the real numbers
+ * (meterParts). `swaps`: oldest first.
+ */
+export const runningM3 = (m3: number, day: string, swaps: MeterSwap[]): number =>
+  swaps.reduce((n, s) => (onNewMeter(m3, day, s) ? n + s.oldM3 - s.newM3 : n), m3);
+
+/** Two running numbers as the real numbers on each meter: one part, or one for each meter used. */
+export function meterParts(from: number, to: number, swaps: MeterSwap[]): MeterPart[] {
+  const parts: MeterPart[] = [];
+  let ahead = 0, at = from;
+  for (const s of swaps) {
+    const end = s.oldM3 + ahead;
+    if (end >= to) break;
+    if (end > at) {
+      parts.push({ from: at - ahead, to: s.oldM3 });
+      at = end;
+    }
+    ahead += s.oldM3 - s.newM3;
+  }
+  return [...parts, { from: at - ahead, to: to - ahead }];
 }
 
 /**
@@ -58,7 +102,7 @@ export function checkReading(reading: number, previous: number | null, recentCon
   const previousM3 = previous == null ? null : wholeUnits(previous);
   if (previousM3 == null) return { previousM3: null, consumptionM3: null, status: "baseline", reason: "First reading for this unit" };
   const used = readingM3 - previousM3;
-  if (used < 0) return { previousM3, consumptionM3: used, status: "check", reason: "Lower than the last reading (meter changed, or a typing mistake?)" };
+  if (used < 0) return { previousM3, consumptionM3: used, status: "check", reason: "Lower than the last reading (meter replaced, or a typing mistake?)" };
   const { most, usual } = mostUnits(recentConsumption);
   if (used > most) {
     return {

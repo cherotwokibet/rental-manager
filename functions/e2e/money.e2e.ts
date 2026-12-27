@@ -21,7 +21,7 @@ import { gatherInputs, generateStatement } from "../src/statements";
 import { buildStatement } from "../src/domain/statement";
 import { changeUnitStatus } from "../src/vacancy";
 import { agencyChecks } from "../src/checks";
-import { billFinalWater, billFirstReading, billWater, processReading, readAgain, recordHandover, showStart } from "../src/water";
+import { billFinalWater, billFirstReading, billWater, processReading, readAgain, lastMeter, recordHandover, replaceMeter, showStart } from "../src/water";
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("emulator only");
 initializeApp({ projectId: "demo-rental-manager" });
@@ -397,6 +397,113 @@ test("a reading that looks wrong: read again to correct or confirm it", async ()
   await read("U-4", "2026-09", 500);
   await read("U-4", "2026-10", 3);
   assert.equal((await readAgain(db, AG, caretaker, "U-4", "2026-10", 3)).status, "check", "a changed meter is for the office");
+});
+
+test("a replaced meter: held readings are billed, old and new units together, in one bill a month", async () => {
+  await A.collection("landlords").doc("M").set({ name: "M", commissionBps: 1000 });
+  const l = await let_("M-1", "M");
+  await read("M-1", "2026-09", 120);
+  await read("M-1", "2026-10", 3); // new meter, nobody told the office
+  await read("M-1", "2026-11", 11);
+  await billWater(db, AG, "2026-10");
+  assert.deepEqual(await water(l), []);
+  const nov = new Date("2026-11-29T08:00:00Z");
+  const swap = (day: string, oldM3: number | null, newM3 = 0) => ({ swap: { day, oldM3, newM3 } });
+  await assert.rejects(replaceMeter(db, AG, "M-1", "me", swap("2026-10-15", 110), nov), /already at 120 on 28 September 2026/);
+  await assert.rejects(replaceMeter(db, AG, "M-1", "me", swap("2026-12-15", 125), nov), /cannot be in the future/);
+  await assert.rejects(replaceMeter(db, AG, "M-1", "me", swap("2026-10-15", 1250), nov), /1,130 units on the old meter since 28 September 2026 is a lot/);
+  const r = await replaceMeter(db, AG, "M-1", "me", swap("2026-10-15", 125), nov);
+  assert.deepEqual(r, { oldUnits: 5, billedCents: 8 * 15_000, cancelledCents: 0, stillHeld: [] });
+  assert.deepEqual(await water(l), [["2026-10-water", 8]], "November waits for the 1st like everyone's");
+  const inv = await A.collection("invoices").doc(`${l}-2026-10-water`).get();
+  assert.equal(inv.get("lines")[0].description, "Water October 2026: 8 units at KES 150 each (old meter 120 to 125, new meter 0 to 3)");
+  const u = await waterUse(l);
+  assert.deepEqual([u.period, u.from, u.to, u.units, u.parts], ["2026-11", 3, 11, 8, undefined]);
+  assert.equal((await agencyChecks(db, AG, "2026-11", "2026-11-29")).find((c) => c.id === "water-check")!.items.filter((i) => i.label === "M-1").length, 0);
+  await assert.rejects(replaceMeter(db, AG, "M-1", "me", swap("2026-10-15", 125), nov), /already replaced on 15 October 2026/);
+  await billWater(db, AG, "2026-11");
+  assert.deepEqual(await water(l), [["2026-10-water", 8], ["2026-11-water", 8]]);
+
+  // Typed wrong: the bill made from it is cancelled and made again; November's is right already.
+  const id = (await A.collection("units").doc("M-1").get()).get("meterSwaps")[0].id;
+  const fixed = await replaceMeter(db, AG, "M-1", "me", { ...swap("2026-10-15", 122), replaces: id }, nov);
+  assert.deepEqual([fixed.cancelledCents, fixed.billedCents], [8 * 15_000, 5 * 15_000]);
+  assert.equal(await balance(l), 20 * K + 13 * 15_000);
+  assert.equal((await A.collection("invoices").doc(`${l}-2026-10-water-2`).get()).get("corrects"), `${l}-2026-10-water`);
+  assert.equal((await billWater(db, AG, "2026-10")).billed, 0, "running it again bills nothing");
+  assert.equal(await balance(l), 20 * K + 13 * 15_000);
+  // A later replacement cannot reach back over billed water.
+  await assert.rejects(replaceMeter(db, AG, "M-1", "me", swap("2026-11-10", 6), nov), /already billed/);
+});
+
+test("a meter replaced before the reading: the caretaker's next number is right first time; unreadable and taken off again", async () => {
+  const l = await let_("M-2", "M");
+  await read("M-2", "2026-09", 120);
+  await replaceMeter(db, AG, "M-2", "me", { swap: { day: "2026-10-15", oldM3: 126, newM3: 40 } }, new Date("2026-10-16T08:00:00Z"));
+  const at = (await A.collection("units").doc("M-2").get()).get("meterAt");
+  assert.deepEqual([at.m3, at.day, at.carried], [40, "2026-10-15", 6]);
+  const m = await lastMeter(db, AG, "M-2", "2026-10-20");
+  assert.deepEqual([m.last, m.swap], [{ m3: 40, day: "2026-10-15" }, { units: 6, sinceM3: 120, sinceDay: "2026-09-28" }]);
+  await read("M-2", "2026-10", 38);
+  const r = () => A.collection("meterReadings").doc("M-2_2026-10").get();
+  assert.match((await r()).get("reason"), /Lower than the new meter started from \(40 on 15 October 2026\)/);
+  assert.equal((await readAgain(db, AG, caretaker, "M-2", "2026-10", 43, new Date("2026-10-29T08:00:00Z"))).units, 9);
+  assert.deepEqual((await waterUse(l)).parts, [{ from: 120, to: 126 }, { from: 40, to: 43 }]);
+  const id = (await A.collection("units").doc("M-2").get()).get("meterSwaps")[0].id;
+  const oct = new Date("2026-10-30T08:00:00Z");
+  await replaceMeter(db, AG, "M-2", "me", { swap: { day: "2026-10-15", oldM3: null, newM3: 40 }, replaces: id }, oct);
+  assert.equal((await waterUse(l)).units, 3, "the old meter could not be read: only the new one's units");
+  const again = (await A.collection("units").doc("M-2").get()).get("meterSwaps");
+  assert.deepEqual([again.length, again[0].oldM3, again[0].oldRead], [1, 120, false]);
+  const off = await replaceMeter(db, AG, "M-2", "me", { swap: null, replaces: again[0].id }, oct);
+  assert.deepEqual(off.stillHeld.map((h) => h.readingM3), [43]);
+  assert.equal(await waterUse(l), undefined, "the tenant is not shown units in doubt");
+  assert.equal((await A.collection("units").doc("M-2").get()).get("meterAt"), undefined);
+});
+
+test("replaced on the day of the monthly reading: correcting it still counts from the old meter's last number", async () => {
+  const l = await let_("M-5", "M");
+  await read("M-5", "2026-09", 120);
+  await read("M-5", "2026-10", 11);
+  const oct = new Date("2026-10-28T14:00:00Z");
+  await replaceMeter(db, AG, "M-5", "me", { swap: { day: "2026-10-28", oldM3: 135, newM3: 0 } }, oct);
+  assert.equal((await waterUse(l)).units, 26);
+  const id = async () => (await A.collection("units").doc("M-5").get()).get("meterSwaps")[0].id;
+  assert.deepEqual((await lastMeter(db, AG, "M-5", "2026-10-28", await id())).last, { m3: 120, day: "2026-09-28" });
+  await replaceMeter(db, AG, "M-5", "me", { swap: { day: "2026-10-28", oldM3: 125, newM3: 0 }, replaces: await id() }, oct);
+  assert.equal((await waterUse(l)).units, 16);
+  await replaceMeter(db, AG, "M-5", "me", { swap: { day: "2026-10-28", oldM3: null, newM3: 0 }, replaces: await id() }, oct);
+  assert.equal((await waterUse(l)).units, 11, "could not be read: from 120, not from the new meter's 11");
+});
+
+test("a replaced meter and a change of tenant in the same month: each pays their own part", async () => {
+  const old = await let_("M-3", "M");
+  await read("M-3", "2026-09", 100);
+  await replaceMeter(db, AG, "M-3", "me", { swap: { day: "2026-10-05", oldM3: 104, newM3: 0 } }, new Date("2026-10-06T08:00:00Z"));
+  const out = new Date("2026-10-10T09:00:00Z");
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "M-3", { to: "vacant", waterM3: 2 }, "me", out);
+  assert.equal(await billFinalWater(db, AG, old, out), 6 * 15_000);
+  const fresh = await let_("M-3", "M", "2026-10-15", 3);
+  await read("M-3", "2026-10", 10);
+  await billWater(db, AG, "2026-10");
+  assert.deepEqual(await water(old), [["water-final", 6]]);
+  assert.deepEqual(await water(fresh), [["2026-10-water", 7]]);
+  assert.deepEqual((await emptyOf("M")).filter((e) => e.unitId === "M-3").map((e) => [e.units, e.parts]), [[1, [{ from: 2, to: 3 }]]]);
+  const id = (await A.collection("units").doc("M-3").get()).get("meterSwaps")[0].id;
+  await assert.rejects(replaceMeter(db, AG, "M-3", "me", { swap: null, replaces: id }), /last water bill/);
+
+  // Replaced while the unit stood empty: the landlord's part runs over both meters.
+  const gone = await let_("M-4", "M");
+  await read("M-4", "2026-09", 100);
+  await changeUnitStatus(db, NO_LISTING_APP, AG, "M-4", { to: "vacant", waterM3: 105 }, "me", out);
+  await billFinalWater(db, AG, gone, out);
+  await replaceMeter(db, AG, "M-4", "me", { swap: { day: "2026-10-12", oldM3: 107, newM3: 0 } }, new Date("2026-10-12T12:00:00Z"));
+  await assert.rejects(recordHandover(db, AG, gone, "out", 108, "me"), /only at 107 when it was replaced/);
+  const next = await let_("M-4", "M", "2026-10-15", 1);
+  await read("M-4", "2026-10", 5);
+  await billWater(db, AG, "2026-10");
+  assert.deepEqual([await water(gone), await water(next)], [[["water-final", 5]], [["2026-10-water", 4]]]);
+  assert.deepEqual((await emptyOf("M")).filter((e) => e.unitId === "M-4").map((e) => [e.units, e.parts]), [[3, [{ from: 105, to: 107 }, { from: 0, to: 1 }]]]);
 });
 
 test("a held reading nobody fixed: the next good one covers both months, once", async () => {

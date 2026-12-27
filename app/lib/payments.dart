@@ -600,9 +600,9 @@ Future<bool> billsWaterByMeter(DocumentReference agency, String unitId) async {
 }
 
 /// What the unit's meter showed last, by [day] (today when not given). Null with no signal: the pop-up then works without it.
-Future<MeterBefore?> meterBefore(String agencyId, String unitId, {String? day}) async {
+Future<MeterBefore?> meterBefore(String agencyId, String unitId, {String? day, String? withoutSwap}) async {
   try {
-    return MeterBefore.from(await callFunction('unitMeterNow', {'agencyId': agencyId, 'unitId': unitId, 'day': ?day}));
+    return MeterBefore.from(await callFunction('unitMeterNow', {'agencyId': agencyId, 'unitId': unitId, 'day': ?day, 'withoutSwap': ?withoutSwap}));
   } catch (_) {
     return null;
   }
